@@ -1,5 +1,7 @@
 package com.savegram.app.data
 
+import com.savegram.app.data.extractor.FacebookExtractor
+import com.savegram.app.data.extractor.PAGE_HEADERS
 import com.savegram.app.data.extractor.InstagramExtractor
 import com.savegram.app.data.extractor.MediaExtractor
 import com.savegram.app.data.extractor.ProfileExtractor
@@ -22,6 +24,7 @@ import com.savegram.app.domain.repository.MediaRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -33,10 +36,11 @@ internal class MediaRepositoryImpl @Inject constructor(
     client: OkHttpClient,
     tiktok: TikTokExtractor,
     instagram: InstagramExtractor,
+    facebook: FacebookExtractor,
     private val fallback: YtDlpFallbackExtractor,
     private val gate: RequestGate,
 ) : MediaRepository {
-    private val extractors: List<ProfileExtractor> = listOf(tiktok, instagram)
+    private val extractors: List<ProfileExtractor> = listOf(tiktok, instagram, facebook)
     private val noRedirects = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     override suspend fun resolve(input: String): LinkTarget = guarded {
@@ -46,15 +50,15 @@ internal class MediaRepositoryImpl @Inject constructor(
             if (hops++ == MAX_HOPS) throw AppException(ErrorKind.BAD_LINK, "too many redirects")
             gate.await(target.platform)
             val location = location(target.url) ?: throw AppException(ErrorKind.BAD_LINK, "no redirect")
-            if ("/accounts/login" in location) throw AppException(ErrorKind.LOGIN_REQUIRED)
-            // parse() only knows TikTok and Instagram hosts, so a redirect cannot lead anywhere else.
+            if ("/accounts/login" in location || "facebook.com/login" in location) throw AppException(ErrorKind.LOGIN_REQUIRED)
+            // parse() only knows the hosts of the platforms, so a redirect cannot lead anywhere else.
             target = LinkParser.parse(location) ?: throw AppException(ErrorKind.BAD_LINK, "unknown redirect")
         }
         target
     }
 
     private suspend fun location(url: String): String? = withContext(Dispatchers.IO) {
-        noRedirects.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        noRedirects.newCall(Request.Builder().url(url).headers(PAGE_HEADERS.toHeaders()).build()).execute().use { response ->
             response.header("Location")?.let { response.request.url.resolve(it)?.toString() }
         }
     }

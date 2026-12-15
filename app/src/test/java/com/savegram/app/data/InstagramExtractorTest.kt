@@ -241,7 +241,7 @@ class InstagramExtractorTest {
 
     /** Guests are only told that an account is private, not whether the person using the app follows it. */
     @Test fun privateAccountsAreOpenToTheirFollowers() = runBlocking {
-        settings.update { it.copy(instagramGuestOnly = true) } // is about public content
+        settings.update { it.copy(guestOnly = true) } // is about public content
         answers["/demo/"] = profilePage(private = true)
         answers["/demo/#2"] = memberPage("demo", following = true)
         answers["/api/v1/feed/user/7/"] = 200 to """{"items":[${item(private = true, following = true)}]}"""
@@ -278,7 +278,7 @@ class InstagramExtractorTest {
     }
 
     @Test fun theAccountStaysOutOfPublicContentIfTheUserWants() = runBlocking {
-        settings.update { it.copy(instagramGuestOnly = true) }
+        settings.update { it.copy(guestOnly = true) }
         answers["/demo/"] = profilePage()
         answers["/stories/demo/"] = 200 to """<script type="application/json">{"xdt_api__v1__feed__reels_media":{"reels_media":[
             {"user":{"username":"demo"},"items":[${storyItem("501")}]}]}}</script>"""

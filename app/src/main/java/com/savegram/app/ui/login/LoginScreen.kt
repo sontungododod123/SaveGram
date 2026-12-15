@@ -99,7 +99,7 @@ fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltView
                         layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        // Instagram gets the WebView's real name and answers with its phone layout. TikTok's phone
+                        // Instagram and Facebook get the WebView's real name and answer with its phone layout. TikTok's phone
                         // page only wants to open its app, so it is asked for the desktop one.
                         if (platform == Platform.TIKTOK) settings.userAgentString = Http.USER_AGENT
                         settings.useWideViewPort = true
@@ -117,7 +117,11 @@ fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltView
                                 passkey = "/passkey" in url.substringBefore('?')
                             }
                         }
-                        val start = if (platform == Platform.INSTAGRAM) "https://www.instagram.com/accounts/login/" else "https://www.tiktok.com/login"
+                        val start = when (platform) {
+                            Platform.TIKTOK -> "https://www.tiktok.com/login"
+                            Platform.INSTAGRAM -> "https://www.instagram.com/accounts/login/"
+                            Platform.FACEBOOK -> "https://m.facebook.com/login/"
+                        }
                         // A second account needs a clean page, otherwise the first one is simply still logged in.
                         CookieManager.getInstance().removeAllCookies { loadUrl(start) }
                     }

@@ -40,8 +40,8 @@ import javax.inject.Singleton
 /** Id of the Instagram website, sent with every call it makes. */
 internal const val INSTAGRAM_WEB_APP_ID = "936619743392459"
 
-/** Marks a request as opening a page. Without it Instagram leaves the data out of the page. */
-internal val INSTAGRAM_NAVIGATE =
+/** Marks a request as opening a page. Without it Instagram and Facebook leave the data out of the page. */
+internal val PAGE_HEADERS =
     mapOf("Accept" to "text/html", "Accept-Language" to "en-US,en;q=0.9", "Sec-Fetch-Mode" to "navigate")
 
 /** The endpoints instagram.com itself calls. Bodies stay raw because errors often arrive as HTML. */
@@ -111,7 +111,7 @@ internal class InstagramExtractor @Inject constructor(
         requireAccount()
         val item = unlessUnreadable { call { api.media(it, InstagramParser.mediaId(code)) } }.list("items").firstOrNull()
         return read(item)
-            ?: read(InstagramParser.embeddedPost(fetch { api.page(INSTAGRAM_NAVIGATE, path) }.text, code))
+            ?: read(InstagramParser.embeddedPost(fetch { api.page(PAGE_HEADERS, path) }.text, code))
             ?: throw AppException(ErrorKind.PARSE, "no post data")
     }
 
@@ -127,7 +127,7 @@ internal class InstagramExtractor @Inject constructor(
     /** Null when Instagram does not want to show the page to a guest; that says nothing about the account in use. */
     private suspend fun guestPage(path: String): String? {
         gate.await(platform, guest = true)
-        val request = Request.Builder().url(platform.homeUrl + path).headers(INSTAGRAM_NAVIGATE.toHeaders()).build()
+        val request = Request.Builder().url(platform.homeUrl + path).headers(PAGE_HEADERS.toHeaders()).build()
         return guest.newCall(request).execute().use {
             AppLog.d("instagram", "guest page: HTTP ${it.code}")
             if (it.isSuccessful) it.body.string() else null
@@ -167,7 +167,7 @@ internal class InstagramExtractor @Inject constructor(
 
     /** What the profile page tells the logged-in user about [username]. */
     private suspend fun member(username: String, area: Area): JsonObject? =
-        InstagramParser.member(fetch(RequestGate.PROFILE_PAGE, area) { api.page(INSTAGRAM_NAVIGATE, "$username/") }.text, username)
+        InstagramParser.member(fetch(RequestGate.PROFILE_PAGE, area) { api.page(PAGE_HEADERS, "$username/") }.text, username)
             ?: InstagramParser.member(watch("$username/", InstagramParser.MEMBER, scroll = false, area), username)
 
     override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage {
@@ -210,7 +210,7 @@ internal class InstagramExtractor @Inject constructor(
     private suspend fun watch(path: String, keys: List<String>, scroll: Boolean, area: Area = Area.ACCOUNT): String {
         gate.await(platform, RequestGate.PROFILE_PAGE, area = area)
         try {
-            return web.readInstagram(platform.homeUrl + path, keys, scroll)
+            return web.readPage(platform.homeUrl + path, keys, scroll)
         } catch (e: AppException) {
             throw if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT) gate.block(platform, e.kind, area) else e
         }
@@ -222,7 +222,7 @@ internal class InstagramExtractor @Inject constructor(
      */
     private suspend fun reels(path: String, read: (String) -> List<MediaPost>?): List<MediaPost> {
         requireLogin()
-        val page = fetch(RequestGate.PROFILE_PAGE) { api.page(INSTAGRAM_NAVIGATE, path) }
+        val page = fetch(RequestGate.PROFILE_PAGE) { api.page(PAGE_HEADERS, path) }
         read(page.text)?.let { return it }
         // Whoever has no story is shown with their profile instead.
         if (!page.path.startsWith("/stories/")) return emptyList()
@@ -260,7 +260,7 @@ internal class InstagramExtractor @Inject constructor(
         if (!loggedIn) throw AppException(ErrorKind.LOGIN_REQUIRED)
     }
 
-    private suspend fun guestOnly() = settings.settings.first().instagramGuestOnly
+    private suspend fun guestOnly() = settings.settings.first().guestOnly
 
     /** For content that is public as a rule: the user may have decided that the account stays out of it. */
     private suspend fun requireAccount() {

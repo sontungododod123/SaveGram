@@ -28,7 +28,7 @@
     <string name="no_app">Không có ứng dụng nào mở được liên kết này</string>
     <string name="storage_denied">Cần quyền bộ nhớ để lưu file vào thư viện</string>
 
-    <string name="home_hint">Dán link TikTok hoặc Instagram, mỗi dòng một link. Nhập @username để quét cả trang.</string>
+    <string name="home_hint">Dán link TikTok, Instagram hoặc Facebook, mỗi dòng một link. Nhập @username để quét cả trang.</string>
     <string name="input_placeholder" translatable="false">https://…</string>
     <string name="clip_question">Tải link này?</string>
     <string name="searches">Tìm gần đây</string>
@@ -110,8 +110,8 @@
     <string name="folder">Thư mục lưu</string>
     <string name="folder_hint">Pictures/%1$s và Movies/%1$s</string>
     <string name="name_template">Mẫu tên file</string>
-    <string name="guest_only">Không dùng tài khoản Instagram cho nội dung công khai</string>
-    <string name="guest_only_hint">Chỉ xem được 12 bài mới nhất và các Reels đầu tiên của mỗi trang, ảnh đại diện là bản nhỏ. Story, highlight và tài khoản riêng tư bạn theo dõi vẫn dùng tài khoản.</string>
+    <string name="guest_only">Không dùng tài khoản cho nội dung công khai</string>
+    <string name="guest_only_hint">Áp dụng cho Instagram và Facebook. Chỉ xem được các bài và Reels mới nhất của mỗi trang, ảnh đại diện Instagram là bản nhỏ. Story, highlight và tài khoản riêng tư bạn theo dõi vẫn dùng tài khoản.</string>
     <string name="cool_down">Khoá an toàn: %1$d phút</string>
     <string name="cool_down_hint">Khi nền tảng báo giới hạn, app ngừng dùng tài khoản trong thời gian này. Đặt càng ngắn thì tài khoản càng dễ bị khoá.</string>
     <string name="parallel">Số file tải cùng lúc: %1$d</string>
@@ -143,7 +143,7 @@
     <string name="error_deleted">Không tìm thấy nội dung. Có thể bài đã bị xoá, story đã hết hạn hoặc tài khoản không tồn tại.</string>
     <string name="error_private">Tài khoản riêng tư – không thể tải</string>
     <string name="error_login">Nội dung này cần đăng nhập mới xem được</string>
-    <string name="error_account_off">Không xem được phần này nếu không dùng tài khoản, hoặc nội dung không còn tồn tại. Bạn đang tắt việc dùng tài khoản Instagram cho nội dung công khai, có thể bật lại trong Cài đặt.</string>
+    <string name="error_account_off">Không xem được phần này nếu không dùng tài khoản, hoặc nội dung không còn tồn tại. Bạn đang tắt việc dùng tài khoản cho nội dung công khai, có thể bật lại trong Cài đặt.</string>
     <string name="error_rate_limited">Nền tảng đang tạm giới hạn tài khoản này. App tạm ngừng dùng tài khoản một lúc để tránh bị khoá. Thời gian nghỉ chỉnh được trong Cài đặt.</string>
     <string name="error_checkpoint">Nền tảng yêu cầu xác minh tài khoản. Hãy mở ứng dụng chính thức để xác minh, rồi đăng nhập lại ở đây.</string>
     <string name="error_verify">Nền tảng chưa cho tải trang này. Hãy thử lại, hoàn tất bước xác minh nếu được hỏi, hoặc đăng nhập.</string>

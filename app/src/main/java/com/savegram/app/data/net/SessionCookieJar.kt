@@ -9,7 +9,12 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-val Platform.domain: String get() = if (this == Platform.TIKTOK) "tiktok.com" else "instagram.com"
+val Platform.domain: String
+    get() = when (this) {
+        Platform.TIKTOK -> "tiktok.com"
+        Platform.INSTAGRAM -> "instagram.com"
+        Platform.FACEBOOK -> "facebook.com"
+    }
 val Platform.homeUrl: String get() = "https://www.$domain/"
 
 fun platformOfHost(host: String): Platform? =
@@ -57,6 +62,6 @@ class SessionCookieJar @Inject constructor(private val accounts: AccountStore) :
     fun reset(platform: Platform) = extra.getValue(platform).clear()
 
     private companion object {
-        val IDENTITY = setOf("sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss", "ds_user_id")
+        val IDENTITY = setOf("sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss", "ds_user_id", "c_user", "xs")
     }
 }

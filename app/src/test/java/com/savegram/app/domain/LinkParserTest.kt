@@ -8,6 +8,7 @@ import com.savegram.app.domain.link.LinkTarget.Post
 import com.savegram.app.domain.link.LinkTarget.Profile
 import com.savegram.app.domain.link.LinkTarget.ShortLink
 import com.savegram.app.domain.link.LinkTarget.Story
+import com.savegram.app.domain.model.Platform.FACEBOOK
 import com.savegram.app.domain.model.Platform.INSTAGRAM
 import com.savegram.app.domain.model.Platform.TIKTOK
 import org.junit.Assert.assertEquals
@@ -39,6 +40,38 @@ class LinkParserTest {
         "https://www.tiktok.com/@user/story/7301234567890123456" to Story(TIKTOK, "user", "7301234567890123456"),
         "https://www.tiktok.com/@user/live" to null,
         "https://www.tiktok.com/foryou" to null,
+    )
+
+    private fun fb(id: String, path: String, user: String? = null) = Post(FACEBOOK, id, user, "https://www.facebook.com/$path")
+
+    @Test fun facebookPosts() = check(
+        "https://www.facebook.com/reel/1167305395752889/?s=1" to fb("1167305395752889", "reel/1167305395752889/"),
+        "https://m.facebook.com/watch/?v=1167305395752889&ref=sharing" to fb("1167305395752889", "watch/?v=1167305395752889"),
+        "https://www.facebook.com/NASA/videos/a-title/1167305395752889/" to fb("1167305395752889", "watch/?v=1167305395752889", "NASA"),
+        "https://www.facebook.com/photo.php?fbid=1720325992796103&set=a.41666&type=3" to fb("1720325992796103", "photo/?fbid=1720325992796103"),
+        "https://www.facebook.com/NASA/photos/a.416661/1720325992796103" to fb("1720325992796103", "photo/?fbid=1720325992796103", "NASA"),
+        "https://www.facebook.com/some.one/posts/pfbid06KXuP67UybqmBGmdSN8n?rdid=x" to
+            fb("pfbid06KXuP67UybqmBGmdSN8n", "some.one/posts/pfbid06KXuP67UybqmBGmdSN8n", "some.one"),
+        "https://www.facebook.com/permalink.php?story_fbid=171155583700&id=100044561550831" to
+            fb("171155583700", "permalink.php?story_fbid=171155583700&id=100044561550831", "100044561550831"),
+        "https://www.facebook.com/groups/some.group/permalink/171155583700/" to fb("171155583700", "groups/some.group/posts/171155583700/"),
+        "https://www.facebook.com/media/set/?set=pcb.171155583700" to fb("171155583700", "media/set/?set=pcb.171155583700"),
+    )
+
+    @Test fun facebookOther() = check(
+        "https://www.facebook.com/share/r/1AbCdEfG/?mibextid=x" to ShortLink(FACEBOOK, "https://www.facebook.com/share/r/1AbCdEfG/"),
+        "https://fb.watch/abC-12_x/" to ShortLink(FACEBOOK, "https://fb.watch/abC-12_x/"),
+        // base64("S:_ISC:750911882449630")
+        "https://www.facebook.com/stories/103929181171706/UzpfSVNDOjc1MDkxMTg4MjQ0OTYzMA==/?source=profile_highlight" to
+            Story(FACEBOOK, "103929181171706", "750911882449630"),
+        "https://www.facebook.com/stories/103929181171706/" to Story(FACEBOOK, "103929181171706", null),
+        "https://www.facebook.com/NASA" to Profile(FACEBOOK, "NASA"),
+        "https://www.facebook.com/NASA/photos" to Profile(FACEBOOK, "NASA"),
+        "https://www.facebook.com/profile.php?id=100044561550831&sk=photos" to Profile(FACEBOOK, "100044561550831"),
+        "https://www.facebook.com/people/Some-One/100044561550831/" to Profile(FACEBOOK, "100044561550831"),
+        "https://www.facebook.com/marketplace/item/123456/" to null,
+        "https://www.facebook.com/groups/some.group/" to null,
+        "https://notfacebook.com/NASA" to null,
     )
 
     @Test fun instagramPosts() = check(

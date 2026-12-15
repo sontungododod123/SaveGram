@@ -37,7 +37,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             prefs[AUTO_SHARE] = s.autoDownloadOnShare
             prefs[THEME] = s.theme.name
             prefs[DEBUG_LOG] = s.debugLog
-            prefs[GUEST_ONLY] = s.instagramGuestOnly
+            prefs[GUEST_ONLY] = s.guestOnly
             prefs[COOL_DOWN] = s.coolDownMinutes.coerceIn(1, 30)
             prefs[SEARCHES] = s.searches.joinToString("\n")
         }
@@ -55,7 +55,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             autoDownloadOnShare = p[AUTO_SHARE] ?: d.autoDownloadOnShare,
             theme = ThemeMode.entries.find { it.name == p[THEME] } ?: d.theme,
             debugLog = p[DEBUG_LOG] ?: d.debugLog,
-            instagramGuestOnly = p[GUEST_ONLY] ?: d.instagramGuestOnly,
+            guestOnly = p[GUEST_ONLY] ?: d.guestOnly,
             coolDownMinutes = p[COOL_DOWN] ?: d.coolDownMinutes,
             searches = p[SEARCHES].orEmpty().lines().filter { it.isNotEmpty() },
         )

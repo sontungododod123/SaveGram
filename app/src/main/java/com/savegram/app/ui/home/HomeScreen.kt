@@ -98,12 +98,15 @@ class HomeViewModel @Inject constructor(
     fun forgetAll() = viewModelScope.launch { settings.update { it.copy(searches = emptyList()) } }
 }
 
-private fun link(platform: Platform, name: String) =
-    if (platform == Platform.TIKTOK) "https://www.tiktok.com/@$name" else "https://www.instagram.com/$name/"
+private fun link(platform: Platform, name: String) = when (platform) {
+    Platform.TIKTOK -> "https://www.tiktok.com/@$name"
+    Platform.INSTAGRAM -> "https://www.instagram.com/$name/"
+    Platform.FACEBOOK -> "https://www.facebook.com/$name"
+}
 
 private fun label(link: String): String = when (val target = LinkParser.parse(link)) {
     is LinkTarget.Profile -> "@${target.username} · ${target.platform.label}"
-    is LinkTarget.Story -> "Story @${target.username}"
+    is LinkTarget.Story -> if (target.platform == Platform.FACEBOOK) "Story · Facebook" else "Story @${target.username}"
     is LinkTarget.Highlight -> "Highlight ${target.id}"
     is LinkTarget.Post -> "${target.platform.label} · ${target.username?.let { "@$it" } ?: target.id}"
     else -> link.substringAfter("://")
@@ -268,8 +271,7 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
             onDismissRequest = { askPlatform = null },
             title = { Text(stringResource(R.string.which_platform)) },
             text = { Text(links.filter { LinkParser.parse(it) is LinkTarget.Handle }.joinToString(", ") { "@" + it.removePrefix("@") }) },
-            confirmButton = { TextButton({ choose(Platform.INSTAGRAM) }) { Text(Platform.INSTAGRAM.label) } },
-            dismissButton = { TextButton({ choose(Platform.TIKTOK) }) { Text(Platform.TIKTOK.label) } },
+            confirmButton = { FlowRow { Platform.entries.forEach { TextButton({ choose(it) }) { Text(it.label) } } } },
         )
     }
 }

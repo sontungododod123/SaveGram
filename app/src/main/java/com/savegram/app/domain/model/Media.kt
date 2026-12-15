@@ -1,6 +1,6 @@
 package com.savegram.app.domain.model
 
-enum class Platform(val label: String) { TIKTOK("TikTok"), INSTAGRAM("Instagram") }
+enum class Platform(val label: String) { TIKTOK("TikTok"), INSTAGRAM("Instagram"), FACEBOOK("Facebook") }
 
 enum class MediaType { IMAGE, VIDEO, AUDIO }
 
@@ -104,7 +104,7 @@ data class Profile(
     val followers: Long,
     val following: Long,
     val isPrivate: Boolean,
-    /** TikTok's opaque user id, needed by some of its pages. */
+    /** A second id some pages need: TikTok's opaque user id, or where Facebook keeps the stories. */
     val secUid: String? = null,
 )
 
@@ -117,5 +117,5 @@ enum class ProfileTab { POSTS, REELS, STORY, HIGHLIGHTS }
 val Platform.tabs: List<ProfileTab>
     get() = when (this) {
         Platform.TIKTOK -> listOf(ProfileTab.POSTS, ProfileTab.STORY)
-        Platform.INSTAGRAM -> ProfileTab.entries
+        Platform.INSTAGRAM, Platform.FACEBOOK -> ProfileTab.entries
     }

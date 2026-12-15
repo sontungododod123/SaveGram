@@ -148,7 +148,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                     Column {
                         ErrorView(
                             failure.kind, retryAt = failure.retryAt, onRetry = { vm.retry(failure) },
-                            onLogin = { go.login(if ("tiktok" in failure.input) Platform.TIKTOK else Platform.INSTAGRAM) },
+                            onLogin = { go.login(platformOf(failure.input)) },
                         )
                         Text(
                             failure.input, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall,
@@ -172,9 +172,15 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
     }
 }
 
+private fun platformOf(input: String) = when {
+    "tiktok" in input -> Platform.TIKTOK
+    "facebook" in input || "fb." in input -> Platform.FACEBOOK
+    else -> Platform.INSTAGRAM
+}
+
 private fun owner(input: String): Pair<Platform, String>? = when (val t = LinkParser.parse(input)) {
     is LinkTarget.Post -> t.username?.let { t.platform to it }
-    is LinkTarget.Story -> t.platform to t.username
+    is LinkTarget.Story -> (t.platform to t.username).takeIf { t.platform != Platform.FACEBOOK } // only knows a number there
     else -> null
 }
 

@@ -199,21 +199,6 @@ internal object InstagramParser {
             find(block) { it.str("code") == code && it.str("user", "username") != null && ("image_versions2" in it || "carousel_media" in it) }
         }
 
-    /** JSON that contains [text], from a web page or from an answer with one object per line. */
-    private fun objects(page: String, text: String): Sequence<JsonObject> =
-        blocks(page, "\"$text") + page.lineSequence().filter { text in it }.mapNotNull(::parseJsonObject)
-
-    /** The JSON in those scripts of a web page that contain [text]. */
-    private fun blocks(html: String?, text: String): Sequence<JsonObject> =
-        html.orEmpty().splitToSequence("</script>").filter { text in it }
-            .mapNotNull { parseJsonObject(it.substring(it.indexOf('>', it.lastIndexOf("<script")) + 1)) }
-
-    private fun find(node: JsonElement, matches: (JsonObject) -> Boolean): JsonObject? = when (node) {
-        is JsonObject -> if (matches(node)) node else node.values.firstNotNullOfOrNull { find(it, matches) }
-        is JsonArray -> node.firstNotNullOfOrNull { find(it, matches) }
-        else -> null
-    }
-
     private val SIZE = Regex("""_([ps])(\d{2,5})x\d""")
     private val POSTS = Regex("""([\d,]+) Posts""")
 

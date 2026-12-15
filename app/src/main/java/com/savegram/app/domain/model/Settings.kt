@@ -15,8 +15,8 @@ data class AppSettings(
     val autoDownloadOnShare: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val debugLog: Boolean = false,
-    /** Public Instagram content is only looked at as a guest; stories and highlights still need the account. */
-    val instagramGuestOnly: Boolean = false,
+    /** Public Instagram and Facebook content is only looked at as a guest; stories and highlights still need the account. */
+    val guestOnly: Boolean = false,
     /** How long an account rests after the platform asked to slow down. */
     val coolDownMinutes: Int = 10,
     /** Links the user looked up, latest first. */

@@ -81,6 +81,7 @@ import coil3.compose.AsyncImage
 import com.savegram.app.R
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.ui.Navigator
@@ -207,7 +208,12 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
             item("tabs", { full() }) {
                 PrimaryTabRow(vm.tabs.indexOf(ui.tab)) {
                     vm.tabs.forEach { tab ->
-                        val label = if (tab == ProfileTab.POSTS && vm.platform == com.savegram.app.domain.model.Platform.TIKTOK) R.string.tab_videos else tab.label
+                        val label = when {
+                            tab == ProfileTab.POSTS && vm.platform == Platform.TIKTOK -> R.string.tab_videos
+                            tab == ProfileTab.POSTS && vm.platform == Platform.FACEBOOK -> R.string.filter_photos
+                            tab == ProfileTab.REELS && vm.platform == Platform.FACEBOOK -> R.string.tab_videos
+                            else -> tab.label
+                        }
                         Tab(tab == ui.tab, { vm.show(tab) }, text = { Text(stringResource(label), maxLines = 1) })
                     }
                 }
@@ -215,7 +221,10 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
             if (ui.tab == ProfileTab.HIGHLIGHTS) {
                 items(ui.highlights, key = { "h" + it.id }) { highlight ->
                     Column(
-                        Modifier.pressable { go.result("https://www.instagram.com/stories/highlights/${highlight.id}/") }.padding(8.dp),
+                        Modifier.pressable {
+                            val site = if (vm.platform == Platform.FACEBOOK) "https://www.facebook.com/stories" else "https://www.instagram.com/stories/highlights"
+                            go.result("$site/${highlight.id}/")
+                        }.padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         MediaThumb(highlight.coverUrl, MediaType.IMAGE, Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape))

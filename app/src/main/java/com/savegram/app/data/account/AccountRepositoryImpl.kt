@@ -1,7 +1,8 @@
 package com.savegram.app.data.account
 
 import android.webkit.CookieManager
-import com.savegram.app.data.extractor.INSTAGRAM_NAVIGATE
+import com.savegram.app.data.extractor.FacebookParser
+import com.savegram.app.data.extractor.PAGE_HEADERS
 import com.savegram.app.data.extractor.InstagramApi
 import com.savegram.app.data.extractor.InstagramParser
 import com.savegram.app.data.extractor.TikTokParser
@@ -41,8 +42,13 @@ internal class AccountRepositoryImpl @Inject constructor(
     override suspend fun captureLogin(platform: Platform): Boolean = withContext(Dispatchers.IO) {
         val header = CookieManager.getInstance().getCookie(platform.homeUrl).orEmpty()
         val cookies = parseCookieHeader(header)
-        if (cookies["sessionid"].isNullOrEmpty()) return@withContext false
-        val userId = cookies[if (platform == Platform.INSTAGRAM) "ds_user_id" else "uid_tt"] ?: return@withContext false
+        val (session, user) = when (platform) {
+            Platform.TIKTOK -> "sessionid" to "uid_tt"
+            Platform.INSTAGRAM -> "sessionid" to "ds_user_id"
+            Platform.FACEBOOK -> "xs" to "c_user"
+        }
+        if (cookies[session].isNullOrEmpty()) return@withContext false
+        val userId = cookies[user] ?: return@withContext false
         val account = StoredAccount(platform, userId, "${platform.label} ${userId.takeLast(4)}", header, active = true)
         store.save(account)
         switched(platform)
@@ -66,10 +72,11 @@ internal class AccountRepositoryImpl @Inject constructor(
 
     private suspend fun username(platform: Platform, userId: String): String? {
         gate.await(platform)
-        return if (platform == Platform.INSTAGRAM) {
-            instagram.page(INSTAGRAM_NAVIGATE, platform.homeUrl).body()?.string()?.let { InstagramParser.viewer(it, userId) }
-        } else {
-            TikTokParser.viewer(TikTokParser.scope(web.readData(platform.homeUrl)))
+        suspend fun home() = instagram.page(PAGE_HEADERS, platform.homeUrl).body()?.string()
+        return when (platform) {
+            Platform.TIKTOK -> TikTokParser.viewer(TikTokParser.scope(web.readData(platform.homeUrl)))
+            Platform.INSTAGRAM -> home()?.let { InstagramParser.viewer(it, userId) }
+            Platform.FACEBOOK -> FacebookParser.viewer(home())
         }
     }
 

@@ -24,3 +24,30 @@ internal fun JsonElement?.list(vararg path: String): List<JsonElement> = at(*pat
 
 internal fun parseJsonObject(text: String): JsonObject? =
     runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+
+/** JSON that contains [text], from a web page or from an answer with one object per line. */
+internal fun objects(page: String, text: String): Sequence<JsonObject> =
+    blocks(page, "\"$text") + page.lineSequence().filter { text in it }.mapNotNull(::parseJsonObject)
+
+/** The JSON in those scripts of a web page that contain [text]. */
+internal fun blocks(html: String?, text: String): Sequence<JsonObject> =
+    html.orEmpty().splitToSequence("</script>").filter { text in it }
+        .mapNotNull { parseJsonObject(it.substring(it.indexOf('>', it.lastIndexOf("<script")) + 1)) }
+
+internal fun find(node: JsonElement, matches: (JsonObject) -> Boolean): JsonObject? = when (node) {
+    is JsonObject -> if (matches(node)) node else node.values.firstNotNullOfOrNull { find(it, matches) }
+    is JsonArray -> node.firstNotNullOfOrNull { find(it, matches) }
+    else -> null
+}
+
+/** [node] and everything inside it, outermost first. */
+internal fun walk(node: JsonElement?): Sequence<JsonObject> = sequence {
+    when (node) {
+        is JsonObject -> {
+            yield(node)
+            node.values.forEach { yieldAll(walk(it)) }
+        }
+        is JsonArray -> node.forEach { yieldAll(walk(it)) }
+        else -> Unit
+    }
+}

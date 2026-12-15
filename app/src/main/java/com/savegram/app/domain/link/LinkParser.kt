@@ -1,6 +1,7 @@
 package com.savegram.app.domain.link
 
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.model.Platform.FACEBOOK
 import com.savegram.app.domain.model.Platform.INSTAGRAM
 import com.savegram.app.domain.model.Platform.TIKTOK
 import java.net.URI
@@ -10,7 +11,7 @@ import java.util.Base64
 sealed interface LinkTarget {
     data class Post(val platform: Platform, val id: String, val username: String?, val url: String) : LinkTarget
 
-    /** [id] is null for "all current stories of this user". */
+    /** [id] is null for "all current stories of this user". On Facebook [username] is the number of the story tray, also for highlights. */
     data class Story(val platform: Platform, val username: String, val id: String?) : LinkTarget
 
     data class Highlight(val id: String) : LinkTarget
@@ -26,7 +27,7 @@ sealed interface LinkTarget {
 
 object LinkParser {
     private val URL = Regex(
-        """(?<![\w.@-])(?:https?://)?(?:[\w-]+\.)*(?:tiktok\.com|instagram\.com|instagr\.am)/[^\s"'<>]+""",
+        """(?<![\w.@-])(?:https?://)?(?:[\w-]+\.)*(?:tiktok\.com|instagram\.com|instagr\.am|facebook\.com|fb\.com|fb\.watch)/[^\s"'<>]+""",
         RegexOption.IGNORE_CASE,
     )
     private val HANDLE = Regex("""@?[A-Za-z0-9_][A-Za-z0-9._]{1,29}""")
@@ -37,6 +38,15 @@ object LinkParser {
     private val IG_RESERVED = setOf(
         "explore", "accounts", "direct", "about", "developer", "legal", "web", "api", "graphql", "static",
         "challenge", "privacy", "directory", "emails", "session", "qr", "ar", "archive", "nametag", "your_activity",
+    )
+
+    private val FB_NAME = Regex("""[\w.-]{2,100}""")
+    private val FB_POST = Regex("""pfbid\w{20,100}|\d{5,25}""")
+    private val FB_RESERVED = setOf(
+        "groups", "watch", "marketplace", "gaming", "events", "login", "login.php", "help", "policies", "privacy", "settings",
+        "hashtag", "search", "messages", "notifications", "friends", "bookmarks", "ads", "business", "recover", "checkpoint", "dialog",
+        "plugins", "sharer", "sharer.php", "pages", "photo", "photo.php", "photos", "media", "permalink.php", "story.php", "stories",
+        "reel", "reels", "share", "profile.php", "people", "l.php", "home.php", "public", "legal", "about", "careers", "video.php",
     )
 
     /** Every link or handle in [text], one or many per line, without duplicates and in order. */
@@ -65,13 +75,15 @@ object LinkParser {
         return when {
             host.isIn("tiktok.com") -> tiktok(host, path)
             host.isIn("instagram.com") || host.isIn("instagr.am") -> instagram(path, uri.path.orEmpty())
+            host.isIn("fb.watch") -> path.firstOrNull()?.let { LinkTarget.ShortLink(FACEBOOK, "https://fb.watch/$it/") }
+            host.isIn("facebook.com") || host.isIn("fb.com") -> facebook(path, query(uri.rawQuery), uri.path.orEmpty())
             else -> null
         }
     }
 
     private fun String.isIn(domain: String) = this == domain || endsWith(".$domain")
 
-    private fun isKnownHost(text: String) = listOf("tiktok.com", "instagram.com", "instagr.am").any { text.isIn(it) }
+    private fun isKnownHost(text: String) = listOf("tiktok.com", "instagram.com", "instagr.am", "facebook.com", "fb.com", "fb.watch").any { text.isIn(it) }
 
     private fun tiktok(host: String, path: List<String>): LinkTarget? {
         val first = path.firstOrNull() ?: return null
@@ -128,4 +140,50 @@ object LinkParser {
         val segment = if (kind == "reels") "reel" else kind
         return LinkTarget.Post(INSTAGRAM, code, user, "https://www.instagram.com/$segment/$code/")
     }
+
+    private fun query(raw: String?): Map<String, String> =
+        raw.orEmpty().split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
+
+    private fun facebook(path: List<String>, query: Map<String, String>, rawPath: String): LinkTarget? {
+        fun number(text: String?) = text?.takeIf(DIGITS::matches)
+        fun post(text: String?) = text?.takeIf(FB_POST::matches)
+        fun video(text: String?, user: String? = null) = number(text)?.let { fbPost(it, user, "watch/?v=$it") }
+        fun photo(text: String?, user: String? = null) = number(text)?.let { fbPost(it, user, "photo/?fbid=$it") }
+        val first = path.firstOrNull()?.lowercase() ?: return null
+        when (first) {
+            "share" -> return if (path.size > 1) LinkTarget.ShortLink(FACEBOOK, "https://www.facebook.com$rawPath") else null
+            "reel", "reels" -> return number(path.getOrNull(1))?.let { fbPost(it, null, "reel/$it/") }
+            "watch", "video.php" -> return video(query["v"])
+            "photo", "photo.php" -> return photo(query["fbid"])
+            "stories" -> return number(path.getOrNull(1))?.let { LinkTarget.Story(FACEBOOK, it, path.getOrNull(2)?.let(::facebookStoryId)) }
+            "permalink.php", "story.php" -> {
+                val id = post(query["story_fbid"]) ?: return null
+                val owner = number(query["id"]) ?: return null
+                return fbPost(id, owner, "permalink.php?story_fbid=$id&id=$owner")
+            }
+            "media" -> return query["set"]?.removePrefix("pcb.")?.let(::number)?.let { fbPost(it, null, "media/set/?set=pcb.$it") }
+            "groups" -> {
+                val group = path.getOrNull(1)?.takeIf(FB_NAME::matches) ?: return null
+                if (path.getOrNull(2) !in setOf("posts", "permalink")) return null
+                return post(path.getOrNull(3))?.let { fbPost(it, null, "groups/$group/posts/$it/") }
+            }
+            "profile.php" -> return number(query["id"])?.let { LinkTarget.Profile(FACEBOOK, it) }
+            "people" -> return number(path.getOrNull(2))?.let { LinkTarget.Profile(FACEBOOK, it) }
+        }
+        val name = path.first()
+        if (first in FB_RESERVED || !FB_NAME.matches(name)) return null
+        // /name/posts/some-words/ID, /name/videos/some-words/ID and /name/photos/a.SET/ID all end with the id.
+        return when (path.getOrNull(1)?.takeIf { path.size > 2 }) {
+            "posts" -> post(path.last())?.let { fbPost(it, name, "$name/posts/$it") }
+            "videos" -> video(path.last(), name)
+            "photos" -> photo(path.last(), name)
+            else -> LinkTarget.Profile(FACEBOOK, name)
+        }
+    }
+
+    private fun fbPost(id: String, user: String?, path: String) = LinkTarget.Post(FACEBOOK, id, user, "https://www.facebook.com/$path")
+
+    /** Facebook writes a story's id as base64 of "S:_ISC:number"; the number is enough to tell stories apart. */
+    fun facebookStoryId(raw: String): String? = raw.takeIf(DIGITS::matches)
+        ?: runCatching { String(Base64.getDecoder().decode(raw.trimEnd('='))) }.getOrNull()?.substringAfterLast(':')?.takeIf(DIGITS::matches)
 }

@@ -1,6 +1,6 @@
 # SaveGram
 
-App Android tải video, ảnh, story từ TikTok và Instagram. Viết bằng Kotlin, Jetpack Compose, không cần server riêng.
+App Android tải video, ảnh, story từ TikTok, Instagram và Facebook. Viết bằng Kotlin, Jetpack Compose, không cần server riêng.
 
 > Chỉ dùng cho mục đích cá nhân. Tôn trọng bản quyền của chủ nội dung. App không vượt qua tài khoản riêng tư và không tự giải CAPTCHA.
 
@@ -140,8 +140,8 @@ app/src/main/java/com/savegram/app/
 │   ├── repository/    Interface mà UI sử dụng
 │   └── FileNamer.kt   Đặt tên file theo mẫu
 ├── data/
-│   ├── extractor/     TikTok, Instagram, yt-dlp. Nền tảng đổi API thì sửa ở đây
-│   ├── net/           OkHttp, cookie, giãn cách request, WebView chạy trang TikTok
+│   ├── extractor/     TikTok, Instagram, Facebook, yt-dlp. Nền tảng đổi API thì sửa ở đây
+│   ├── net/           OkHttp, cookie, giãn cách request, WebView chạy trang của nền tảng
 │   ├── account/       Phiên đăng nhập, mã hoá bằng Android Keystore
 │   ├── download/      Hàng đợi, tải tiếp bằng HTTP Range, tách audio, lưu MediaStore
 │   ├── update/        Tìm, tải và xác minh bản mới của app
@@ -153,7 +153,7 @@ app/src/main/java/com/savegram/app/
 
 File được lưu vào `Pictures/SaveGram/<nền tảng>/<username>/`, video vào `Movies/SaveGram/…`, âm thanh vào `Music/SaveGram/…`.
 
-## Khi TikTok hoặc Instagram thay đổi
+## Khi TikTok, Instagram hoặc Facebook thay đổi
 
 Trước tiên vào **Cài đặt → Cập nhật yt-dlp**. Việc này thường đủ để tải lại được bài đơn mà không cần build lại app.
 
@@ -161,22 +161,24 @@ Nếu vẫn lỗi: bật **Cài đặt → Ghi log gỡ lỗi**, thử lại tha
 
 | Triệu chứng | Nơi cần sửa |
 |---|---|
-| Thiếu ảnh/video, sai caption, lỗi "không đọc được dữ liệu" | `InstagramParser.kt` hoặc `TikTokParser.kt` |
+| Thiếu ảnh/video, sai caption, lỗi "không đọc được dữ liệu" | `InstagramParser.kt`, `TikTokParser.kt` hoặc `FacebookParser.kt` |
 | Instagram báo lỗi khi gọi một chức năng | `InstagramApi` và hàm `problem()` trong `InstagramExtractor.kt` |
-| Không mở được bài Instagram nào | `embeddedPost()` trong `InstagramParser.kt` và `NAVIGATE` trong `InstagramExtractor.kt`: app đọc dữ liệu nhúng trong trang bài viết |
+| Không mở được bài Instagram nào | `embeddedPost()` trong `InstagramParser.kt` và `PAGE_HEADERS` trong `InstagramExtractor.kt`: app đọc dữ liệu nhúng trong trang bài viết |
 | Quét profile TikTok không ra video | `WATCH_LISTS` và `SCROLL` trong `WebHost.kt` |
 | Story TikTok không ra | `OPEN_STORY` trong `WebHost.kt` |
+| Highlight Facebook không hiện | `HIGHLIGHTS` trong `WebHost.kt` |
 | Dạng link mới | `LinkParser.kt` |
 
 Cách làm: lưu JSON mới vào `app/src/test/resources/` (nhớ xoá thông tin cá nhân), thêm trường hợp vào `ParserTest.kt`, sửa parser cho tới khi test đạt. Muốn thêm nền tảng khác thì cài đặt interface `MediaExtractor` hoặc `ProfileExtractor` rồi thêm vào danh sách trong `MediaRepositoryImpl.kt`.
 
 ## Giới hạn đã biết
 
-- **Instagram:** khách chưa đăng nhập hầu như luôn bị chặn. Cần đăng nhập để quét profile, xem reels, story và highlight.
+- **Instagram:** khách xem được 12 bài mới nhất, các Reels đầu tiên và bài lẻ. Cần đăng nhập để xem bài cũ hơn, story và highlight.
+- **Facebook:** khách xem được bài lẻ, video, Reels, 8 ảnh và 9 video mới nhất của một trang công khai. Cần đăng nhập để xem thêm, xem story và highlight. Video tải về tối đa 720p, vì bản lớn hơn có hình và tiếng tách riêng.
 - **TikTok:** trang được mở trong WebView thật. Nếu TikTok hiện CAPTCHA, app đưa trang lên để bạn tự giải.
 - App giãn cách request và dừng 10 phút khi gặp lỗi 429 hoặc checkpoint. Quét profile rất lớn vẫn có rủi ro cho tài khoản, nên cân nhắc dùng tài khoản phụ.
 - Âm thanh tách từ video là M4A, không phải MP3: app chép nguyên luồng AAC gốc, không nén lại. Nhạc của bài ảnh TikTok giữ đúng định dạng gốc, thường là MP3.
-- Bài của tài khoản riêng tư luôn bị từ chối, kể cả khi bạn đang theo dõi tài khoản đó. Ngoại lệ duy nhất là tài khoản của chính bạn khi đang đăng nhập.
+- Nội dung riêng tư chỉ mở được khi tài khoản đang đăng nhập vốn được phép xem, ví dụ bạn đang theo dõi tài khoản đó. App không vượt qua giới hạn này.
 
 ## GitHub Actions
 

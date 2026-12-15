@@ -2,6 +2,7 @@ package com.savegram.app.data.net
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -43,7 +44,7 @@ import kotlin.coroutines.resume
  * page does the talking; this class only watches. It never answers a CAPTCHA: when one blocks the page, [needsUser]
  * turns true and the activity brings the page to the front for the person to solve.
  *
- * Instagram profiles are read the same way once their data addresses stop answering, see [readInstagram].
+ * Instagram and Facebook lists are read the same way, see [readPage].
  */
 @Singleton
 class WebHost @Inject constructor(
@@ -110,14 +111,31 @@ class WebHost @Inject constructor(
     }
 
     /**
-     * JSON that the Instagram page at [url] brings along or receives under one of [keys]. With [scroll] the page stays open
+     * JSON that the Instagram or Facebook page at [url] brings along or receives under one of [keys]. With [scroll] the page stays open
      * and every call returns the next list, without it the page is closed at once.
      */
-    suspend fun readInstagram(url: String, keys: List<String>, scroll: Boolean): String = onMain {
+    suspend fun readPage(url: String, keys: List<String>, scroll: Boolean): String = onMain {
         try {
             nextBody(url, keys.map { "\"$it\":{" }, scroll)
         } finally {
             if (!scroll) closeFeed()
+        }
+    }
+
+    /** The highlights shown on the Facebook profile at [url] as {"list":[{id,title,cover}]}, or null if it shows none. */
+    suspend fun readHighlights(url: String): String? = onMain {
+        val (web, _) = open(url, emptyList())
+        try {
+            withTimeoutOrNull(PAGE_TIMEOUT_MS) {
+                var found: String? = null
+                while (found == null) {
+                    delay(1_000)
+                    found = evaluate(web, HIGHLIGHTS)
+                }
+                found
+            } ?: if ("/login" in web.url.orEmpty()) throw AppException(ErrorKind.LOGIN_REQUIRED) else null
+        } finally {
+            close(web)
         }
     }
 
@@ -150,12 +168,12 @@ class WebHost @Inject constructor(
                 body = next.getOrNull()
             }
             body
-        }?.also { adoptCookies(Platform.INSTAGRAM) } ?: run {
+        }?.also { platformOfHost(Uri.parse(url).host.orEmpty())?.let(::adoptCookies) } ?: run {
             val page = current.web.url.orEmpty()
             closeFeed()
             throw AppException(
                 when {
-                    "/accounts/login" in page -> ErrorKind.LOGIN_REQUIRED
+                    "/login" in page -> ErrorKind.LOGIN_REQUIRED
                     "/challenge/" in page || "/checkpoint/" in page -> ErrorKind.CHECKPOINT
                     else -> ErrorKind.PARSE
                 },
@@ -234,14 +252,15 @@ class WebHost @Inject constructor(
     private fun adoptCookies(platform: Platform = Platform.TIKTOK) =
         jar.adopt(platform, parseCookieHeader(CookieManager.getInstance().getCookie(platform.homeUrl)))
 
-    private fun open(url: String, marks: List<String>) = open(url, Platform.INSTAGRAM) { _, body -> marks.any { it in body } }
+    private fun open(url: String, marks: List<String>) =
+        open(url, platformOfHost(Uri.parse(url).host.orEmpty())!!) { _, body -> marks.any { it in body } }
 
     private fun open(url: String, lists: Regex = VIDEO_LIST) = open(url, Platform.TIKTOK) { address, _ -> lists.containsMatchIn(address) }
 
     /** [wanted] picks from the address and the text of what the page receives. */
     @SuppressLint("SetJavaScriptEnabled")
     private fun open(url: String, platform: Platform, wanted: (String, String) -> Boolean): Pair<WebView, Channel<String>> {
-        val instagram = platform == Platform.INSTAGRAM
+        val tiktok = platform == Platform.TIKTOK
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         ) {
@@ -259,16 +278,19 @@ class WebHost @Inject constructor(
             allowFileAccess = false
             allowContentAccess = false
         }
-        web.webViewClient = if (!instagram) SiteClient() else object : SiteClient() {
+        web.webViewClient = if (tiktok) SiteClient() else object : SiteClient() {
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                 if (errorResponse.statusCode == 429 && "/graphql" in request.url.path.orEmpty()) bodies.close(AppException(ErrorKind.RATE_LIMITED, "HTTP 429 in page"))
             }
         }
-        val origins = setOf(if (instagram) "https://www.instagram.com" else "https://www.tiktok.com")
+        val origins = setOf(platform.homeUrl.removeSuffix("/"))
         WebViewCompat.addWebMessageListener(web, "SaveGram", origins) { _, message, _, isMainFrame, _ ->
             val json = parseJsonObject(message.data.orEmpty())
             val body = json.str("b")
-            if (isMainFrame && !instagram) AppLog.d("web", "list ${json.str("u")?.substringBefore('?')}: ${body?.length ?: 0} characters")
+            if (isMainFrame && platform == Platform.FACEBOOK) {
+                AppLog.d("web", "answer: ${body?.length ?: 0} characters, wanted: ${body != null && wanted("", body)}")
+            }
+            if (isMainFrame && tiktok) AppLog.d("web", "list ${json.str("u")?.substringBefore('?')}: ${body?.length ?: 0} characters")
             if (isMainFrame && body != null && wanted(json.str("u").orEmpty(), body)) bodies.trySend(body)
         }
         WebViewCompat.addDocumentStartJavaScript(web, WATCH_LISTS, origins)
@@ -348,6 +370,18 @@ class WebHost @Inject constructor(
               window.scrollBy(0,-200);
               if(n.length)n[n.length-1].scrollIntoView({block:'end'});
               window.scrollTo(0,document.documentElement.scrollHeight);
+            })()"""
+
+        const val HIGHLIGHTS = """
+            (function(){
+              window.scrollBy(0,300);
+              var r=[],seen={},a=document.querySelectorAll('a[href*="/stories/"][href*="profile_highlight"]');
+              for(var i=0;i<a.length;i++){
+                var m=/\/stories\/(\d+)/.exec(a[i].href),g=a[i].querySelector('img');
+                if(!m||seen[m[1]])continue; seen[m[1]]=1;
+                r.push({id:m[1],title:(a[i].innerText||a[i].getAttribute('aria-label')||'').trim(),cover:g?g.src:''});
+              }
+              return r.length?JSON.stringify({list:r}):null;
             })()"""
 
         const val OPEN_STORY = """
