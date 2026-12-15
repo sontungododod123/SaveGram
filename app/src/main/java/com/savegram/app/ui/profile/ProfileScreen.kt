@@ -164,7 +164,7 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
     }
 
     ui.plan?.let { plan ->
-        val count = plan.requests.size
+        val count = plan.files
         AlertDialog(
             onDismissRequest = vm::dismissPlan,
             title = { Text(stringResource(R.string.confirm_title)) },
@@ -220,7 +220,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                 item("filters", { full() }) { Filters(ui.filter, vm::setFilter) }
                 items(ui.visible, key = { it.id }) { post ->
                     PostCell(
-                        post, ui.selecting, post.id in ui.selected, post.items.all { it.key in done },
+                        post, ui.selecting, post.id in ui.selected, post.savedIn(done),
                         Modifier.animateItem().clickable {
                             when {
                                 press.long -> Unit
@@ -306,7 +306,7 @@ private fun Header(profile: Profile, onAvatar: () -> Unit) {
 
 @Composable
 private fun Stat(value: Long, label: Int) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(NumberFormat.getInstance().format(value), fontWeight = FontWeight.Bold)
+    Text(if (value < 0) "–" else NumberFormat.getInstance().format(value), fontWeight = FontWeight.Bold)
     Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -367,7 +367,7 @@ private const val DAY_MS = 86_400_000L
 private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, done: Boolean, modifier: Modifier) {
     val first = post.items.first()
     Box(modifier.aspectRatio(1f)) {
-        MediaThumb(post.thumbnailUrl, first.type, Modifier.fillMaxSize(), duration(first.durationSec), many = post.items.size > 1)
+        MediaThumb(post.thumbnailUrl, first.type, Modifier.fillMaxSize(), duration(first.durationSec), many = post.fileCount > 1)
         if (selected) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
         if (selecting) {
             Icon(

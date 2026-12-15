@@ -136,9 +136,9 @@
     <string name="error_deleted">Không tìm thấy nội dung. Có thể bài đã bị xoá, story đã hết hạn hoặc tài khoản không tồn tại.</string>
     <string name="error_private">Tài khoản riêng tư – không thể tải</string>
     <string name="error_login">Nội dung này cần đăng nhập mới xem được</string>
-    <string name="error_rate_limited">Bạn đang thao tác quá nhanh. Hãy đợi khoảng 10 phút rồi thử lại để tránh bị khoá tài khoản.</string>
+    <string name="error_rate_limited">Nền tảng đang tạm giới hạn tài khoản này. Hãy đợi khoảng 10 phút rồi thử lại để tránh bị khoá.</string>
     <string name="error_checkpoint">Nền tảng yêu cầu xác minh tài khoản. Hãy mở ứng dụng chính thức để xác minh, rồi đăng nhập lại ở đây.</string>
-    <string name="error_verify">TikTok chưa cho tải trang này. Hãy thử lại, hoàn tất bước xác minh nếu được hỏi, hoặc đăng nhập.</string>
+    <string name="error_verify">Nền tảng chưa cho tải trang này. Hãy thử lại, hoàn tất bước xác minh nếu được hỏi, hoặc đăng nhập.</string>
     <string name="error_network">Lỗi kết nối. Hãy kiểm tra mạng và thử lại.</string>
     <string name="error_no_space">Máy đã hết dung lượng. Hãy giải phóng bộ nhớ rồi thử lại.</string>
     <string name="error_no_audio">Video này không có âm thanh</string>

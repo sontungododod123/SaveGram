@@ -4,6 +4,7 @@ import com.savegram.app.data.account.AccountStore
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.data.net.RequestGate
 import com.savegram.app.data.net.SessionCookieJar
+import com.savegram.app.data.net.WebHost
 import com.savegram.app.data.net.homeUrl
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
@@ -84,13 +85,16 @@ internal class InstagramExtractor @Inject constructor(
     private val accounts: AccountStore,
     private val cookies: SessionCookieJar,
     private val gate: RequestGate,
+    private val web: WebHost,
     client: OkHttpClient,
 ) : ProfileExtractor {
     private val guest = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
     override val platform = Platform.INSTAGRAM
 
-    /** Posts that came with the last profile response, for users who are not logged in. */
-    @Volatile private var embedded: Pair<String, List<MediaPost>>? = null
+    /** What came along with the last profile, so that showing it takes no further request. */
+    private class Seen(val id: String, val posts: MediaPage, val highlights: List<Highlight>? = null)
+
+    @Volatile private var seen: Seen? = null
 
     private val loggedIn get() = accounts.active(platform) != null
 
@@ -139,9 +143,12 @@ internal class InstagramExtractor @Inject constructor(
 
     /** Null when Instagram does not want to show the page to a guest; that says nothing about the account in use. */
     private suspend fun guestPage(path: String): String? {
-        gate.await(platform)
+        gate.await(platform, guest = true)
         val request = Request.Builder().url(platform.homeUrl + path).headers(NAVIGATE.toHeaders()).build()
-        return guest.newCall(request).execute().use { if (it.isSuccessful) it.body.string() else null }
+        return guest.newCall(request).execute().use {
+            AppLog.d("instagram", "guest page: HTTP ${it.code}")
+            if (it.isSuccessful) it.body.string() else null
+        }
     }
 
     private inline fun unlessUnreadable(request: () -> JsonObject): JsonObject? = try {
@@ -151,29 +158,30 @@ internal class InstagramExtractor @Inject constructor(
         null
     }
 
+    /** The public page first, as with posts. Looking a name up as JSON is last: Instagram answers 429 to that at once. */
     override suspend fun profile(username: String): Profile {
-        val json = try {
-            call { api.profile(it, username) }
-        } catch (e: AppException) {
-            // Instagram answers 400 for many business accounts. Their page still tells the id, which works everywhere.
-            if (!loggedIn || e.kind != ErrorKind.DELETED && e.kind != ErrorKind.PARSE) throw e
-            val id = InstagramParser.profileId(guestPage("$username/")) ?: throw e
-            call { api.user(it, id) }
+        val html = guestPage("$username/")
+        val page = InstagramParser.profilePage(html)
+        val profile = if (page != null) {
+            seen = Seen(page.profile.id, page.posts, page.highlights)
+            page.profile
+        } else {
+            val id = InstagramParser.profileId(html)?.takeIf { loggedIn }
+            val json = if (id != null) call { api.user(it, id) } else call { api.profile(it, username) }
+            (InstagramParser.profile(json) ?: throw AppException(ErrorKind.DELETED, "no such user"))
+                .also { seen = Seen(it.id, InstagramParser.embeddedPosts(json)) }
         }
-        val profile = InstagramParser.profile(json) ?: throw AppException(ErrorKind.DELETED, "no such user")
-        embedded = profile.id to InstagramParser.embeddedPosts(json)
         return if (profile.id == accounts.active(platform)?.userId) profile.copy(isPrivate = false) else profile
     }
 
     override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage {
         requirePublic(profile)
-        if (!loggedIn) {
-            val posts = embedded?.takeIf { it.first == profile.id && tab == ProfileTab.POSTS && cursor == null }?.second
-            return MediaPage(posts?.ifEmpty { null } ?: throw AppException(ErrorKind.LOGIN_REQUIRED), null)
+        if (tab == ProfileTab.POSTS && cursor == null) {
+            seen?.takeIf { it.id == profile.id && it.posts.posts.isNotEmpty() }?.let { return it.posts }
         }
+        requireLogin()
         return when (tab) {
-            ProfileTab.POSTS ->
-                InstagramParser.feedPage(call(RequestGate.PROFILE_PAGE) { api.feed(it, profile.id, 30, cursor) }, profile.username)
+            ProfileTab.POSTS -> posts(profile, cursor)
             ProfileTab.REELS ->
                 InstagramParser.reelsPage(call(RequestGate.PROFILE_PAGE) { api.reels(it, profile.id, 30, true, cursor) }, profile.username)
             ProfileTab.STORY -> MediaPage(stories(profile), null)
@@ -181,9 +189,29 @@ internal class InstagramExtractor @Inject constructor(
         }
     }
 
+    /** Where the address for lists is closed as well, the real page is opened and scrolled. A 429 is never worked around. */
+    private suspend fun posts(profile: Profile, cursor: String?): MediaPage {
+        if (cursor != InstagramParser.SCROLL) {
+            try {
+                return InstagramParser.feedPage(call(RequestGate.PROFILE_PAGE) { api.feed(it, profile.id, 30, cursor) }, profile.username)
+            } catch (e: AppException) {
+                if (e.kind != ErrorKind.DELETED && e.kind != ErrorKind.PARSE) throw e
+            }
+        }
+        gate.await(platform, RequestGate.PROFILE_PAGE)
+        val body = try {
+            web.nextPosts("${platform.homeUrl}${profile.username}/")
+        } catch (e: AppException) {
+            if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT) gate.block(platform, e.kind)
+            throw e
+        }
+        return InstagramParser.timelinePage(body, profile.username) ?: throw AppException(ErrorKind.PARSE, "no timeline")
+    }
+
     override suspend fun highlights(profile: Profile): List<Highlight> {
-        requireLogin()
         requirePublic(profile)
+        seen?.takeIf { it.id == profile.id }?.highlights?.let { return it }
+        requireLogin()
         return InstagramParser.highlights(call { api.highlights(it, profile.id) })
     }
 
@@ -254,6 +282,6 @@ internal class InstagramExtractor @Inject constructor(
 
     private companion object {
         /** Marks a request as opening a page. Without it Instagram leaves the post out of the page. */
-        val NAVIGATE = mapOf("Accept" to "text/html", "Sec-Fetch-Mode" to "navigate")
+        val NAVIGATE = mapOf("Accept" to "text/html", "Accept-Language" to "en-US,en;q=0.9", "Sec-Fetch-Mode" to "navigate")
     }
 }

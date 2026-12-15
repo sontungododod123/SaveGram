@@ -60,24 +60,12 @@ class DownloadRepositoryImpl @Inject constructor(
         val known = if (skipExisting) dao.knownKeys().toSet() else emptySet()
         val now = System.currentTimeMillis()
         var count = 0
-        requests.asSequence().map { task(it, now) }.filter { it.mediaKey !in known }.distinctBy { it.mediaKey }.chunked(200).forEach {
+        requests.asSequence().map { it.toTask(now) }.filter { it.mediaKey !in known }.distinctBy { it.mediaKey }.chunked(200).forEach {
             dao.insert(it)
             count += it.size
         }
         if (count > 0) start()
         return count
-    }
-
-    private fun task(request: DownloadRequest, now: Long): DownloadTask {
-        val item = request.item
-        val type = if (request.extractAudio) MediaType.AUDIO else item.type
-        return DownloadTask(
-            mediaKey = mediaKey(item.platform, item.postId, item.index, type),
-            platform = item.platform, username = item.username, postId = item.postId, itemIndex = item.index,
-            type = type, extractAudio = request.extractAudio,
-            url = request.variant?.url.orEmpty(), sourceUrl = item.sourceUrl, thumbnailUrl = item.thumbnailUrl,
-            caption = item.caption, takenAt = item.takenAt, createdAt = now,
-        )
     }
 
     override suspend fun pause(id: Long) {
@@ -130,4 +118,15 @@ class DownloadRepositoryImpl @Inject constructor(
     private companion object {
         const val WORK_NAME = "downloads"
     }
+}
+
+internal fun DownloadRequest.toTask(now: Long): DownloadTask {
+    val type = if (extractAudio) MediaType.AUDIO else item.type
+    return DownloadTask(
+        mediaKey = mediaKey(item.platform, item.postId, item.index, type),
+        platform = item.platform, username = item.username, postId = item.postId, itemIndex = item.index,
+        type = type, extractAudio = extractAudio,
+        url = variant?.url.orEmpty(), sourceUrl = item.sourceUrl, thumbnailUrl = item.thumbnailUrl,
+        caption = item.caption, takenAt = item.takenAt, createdAt = now,
+    )
 }

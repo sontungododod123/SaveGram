@@ -25,6 +25,15 @@ interface DownloadDao {
     @Query("SELECT mediaKey FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED','DONE')")
     suspend fun knownKeys(): List<String>
 
+    /** Puts the files of a post in the place of the row that stood for all of them, unless that was paused or cancelled. */
+    @Transaction
+    suspend fun expand(id: Long, files: List<DownloadTask>) {
+        if (status(id) != DownloadStatus.RUNNING) return
+        delete(id)
+        val known = knownKeys().toSet()
+        insert(files.filter { it.mediaKey !in known })
+    }
+
     @Query("SELECT DISTINCT mediaKey FROM downloads WHERE status = 'DONE'")
     fun doneKeys(): Flow<List<String>>
 

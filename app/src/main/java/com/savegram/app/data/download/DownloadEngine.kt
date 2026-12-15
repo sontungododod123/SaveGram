@@ -13,9 +13,12 @@ import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
+import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Progress
 import com.savegram.app.domain.model.QueueSnapshot
+import com.savegram.app.domain.model.WHOLE_POST
+import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -138,6 +141,7 @@ class DownloadEngine @Inject constructor(
         if (dao.status(task.id) != DownloadStatus.RUNNING) return
         val part = part(task.id)
         try {
+            if (task.itemIndex < 0) return expand(task)
             transfer(task, part)
             // Once the file goes to the gallery the row must follow, or a late "pause" would save it twice.
             withContext(Dispatchers.IO + NonCancellable) { finish(task, part) }
@@ -156,6 +160,18 @@ class DownloadEngine @Inject constructor(
             if (kind == ErrorKind.NO_SPACE) dao.pauseAll()
         }
     }
+
+    /** Looks a whole post up once and queues its files. */
+    private suspend fun expand(task: DownloadTask) {
+        val config = settings.settings.first()
+        val files = post(LinkParser.parse(task.sourceUrl), task).items
+            .filter { task.itemIndex == WHOLE_POST || it.type == task.type }
+            .map { DownloadRequest(it, it.pick(config.quality, config.watermark)).toTask(task.createdAt) }
+        dao.expand(task.id, files)
+    }
+
+    private suspend fun post(target: LinkTarget?, task: DownloadTask): MediaPost =
+        media.extract(target ?: throw AppException(ErrorKind.BAD_LINK)).find { it.id == task.postId } ?: throw AppException(ErrorKind.DELETED)
 
     private suspend fun transfer(task: DownloadTask, part: File) {
         var url = task.url
@@ -211,7 +227,7 @@ class DownloadEngine @Inject constructor(
         val item = if (target is LinkTarget.Profile) {
             media.avatar(media.profile(target.platform, target.username)) // the only file whose source is a profile
         } else {
-            val post = media.extract(target).find { it.id == task.postId } ?: throw AppException(ErrorKind.DELETED)
+            val post = post(target, task)
             if (task.type == MediaType.AUDIO && !task.extractAudio) post.audio else post.items.find { it.index == task.itemIndex }
         }
         val config = settings.settings.first()

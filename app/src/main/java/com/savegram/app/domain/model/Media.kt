@@ -16,6 +16,12 @@ data class MediaVariant(
     val watermark: Boolean = false,
 )
 
+/** [MediaItem.index] of a stand-in for all files of a post, for lists that do not tell what is inside. */
+const val WHOLE_POST = -1
+
+/** Like [WHOLE_POST], but only the files of [MediaItem.type] are wanted. */
+const val WHOLE_POST_ONE_TYPE = -2
+
 /** One downloadable file: a photo, a video, or a soundtrack. [variants] is sorted best first. */
 data class MediaItem(
     val platform: Platform,
@@ -29,6 +35,8 @@ data class MediaItem(
     val durationSec: Int = 0,
     val takenAt: Long = 0,
     val caption: String = "",
+    /** More than one only for [WHOLE_POST]. */
+    val files: Int = 1,
 ) {
     val key: String get() = mediaKey(platform, postId, index, type)
 
@@ -67,6 +75,16 @@ data class MediaPost(
     val audio: MediaItem? = null,
 ) {
     val thumbnailUrl: String? get() = items.firstOrNull()?.let { it.thumbnailUrl ?: it.variants.firstOrNull()?.url }
+    val fileCount: Int get() = items.sumOf { it.files }
+
+    /** Whether every file is among the saved [keys]. A stand-in does not know its files' types, so either counts. */
+    fun savedIn(keys: Set<String>): Boolean = items.all { item ->
+        if (item.index >= 0) item.key in keys
+        else (0 until item.files).all { i ->
+            mediaKey(platform, id, i, MediaType.IMAGE) in keys || mediaKey(platform, id, i, MediaType.VIDEO) in keys
+        }
+    }
+
     val hashtags: List<String> get() = HASHTAG.findAll(caption).map { it.value }.distinct().toList()
 
     private companion object {
@@ -81,6 +99,7 @@ data class Profile(
     val fullName: String,
     val bio: String,
     val avatarUrl: String?,
+    /** -1 when the platform does not tell. */
     val posts: Long,
     val followers: Long,
     val following: Long,

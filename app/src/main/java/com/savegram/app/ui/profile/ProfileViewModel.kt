@@ -11,6 +11,7 @@ import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
+import com.savegram.app.domain.model.WHOLE_POST_ONE_TYPE
 import com.savegram.app.domain.model.tabs
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
@@ -45,13 +46,15 @@ data class Filter(
     val oldestFirst: Boolean = false,
 ) {
     fun apply(posts: List<MediaPost>): List<MediaPost> = posts
-        .filter { post -> type == null || post.items.any { it.type == type } }
+        .filter { post -> type == null || post.items.any { it.type == type || it.index < 0 } }
         .filter { (from == null || it.takenAt >= from) && (to == null || it.takenAt <= to) }
         .let { list -> if (oldestFirst) list.sortedBy { it.takenAt } else list.sortedByDescending { it.takenAt } }
 }
 
 /** What a tap on "download" would fetch, shown before anything starts. */
-data class Plan(val requests: List<DownloadRequest>, val bytes: Long)
+data class Plan(val requests: List<DownloadRequest>, val bytes: Long) {
+    val files: Int get() = requests.sumOf { it.item.files }
+}
 
 data class ProfileUi(
     val profile: Profile? = null,
@@ -193,11 +196,13 @@ class ProfileViewModel @Inject constructor(
             val config = settings.settings.first()
             val ui = _ui.value
             val done = downloaded.value
+            val type = ui.filter.type
             val requests = pick(ui).flatMap { post ->
-                post.items.filter { ui.filter.type == null || it.type == ui.filter.type } +
-                    listOfNotNull(post.audio.takeIf { ui.filter.type == null })
+                post.items.filterNot { it.index < 0 && post.savedIn(done) }.map { if (it.index < 0 && type != null) it.copy(index = WHOLE_POST_ONE_TYPE, type = type) else it }
+                    .filter { type == null || it.type == type } +
+                    listOfNotNull(post.audio.takeIf { type == null })
             }.filter { it.key !in done }.map { DownloadRequest(it, it.pick(config.quality, config.watermark)) }
-            _ui.update { it.copy(plan = Plan(requests, requests.sumOf { r -> r.item.estimatedBytes(r.variant) })) }
+            _ui.update { it.copy(plan = Plan(requests, requests.sumOf { r -> r.item.estimatedBytes(r.variant) * r.item.files })) }
         }
     }
 

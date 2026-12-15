@@ -6,11 +6,13 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.savegram.app.data.account.AccountStore
+import com.savegram.app.data.extractor.InstagramParser
 import com.savegram.app.data.extractor.TikTokParser
 import com.savegram.app.data.extractor.parseJsonObject
 import com.savegram.app.data.extractor.str
@@ -39,6 +41,8 @@ import kotlin.coroutines.resume
  * Opens TikTok pages in a real browser engine and reads what they loaded. TikTok refuses plain HTTP clients, so its own
  * page does the talking; this class only watches. It never answers a CAPTCHA: when one blocks the page, [needsUser]
  * turns true and the activity brings the page to the front for the person to solve.
+ *
+ * Instagram profiles are read the same way once their data addresses stop answering, see [nextPosts].
  */
 @Singleton
 class WebHost @Inject constructor(
@@ -104,6 +108,41 @@ class WebHost @Inject constructor(
         }.also { adoptCookies() }
     }
 
+    /** Next posts the Instagram profile at [url] receives while it is scrolled. The page is opened first if needed. */
+    suspend fun nextPosts(url: String): String = onMain {
+        val current = feed?.takeIf { it.url == url } ?: run {
+            closeFeed()
+            val (web, bodies) = open(url, platform = Platform.INSTAGRAM)
+            Feed(url, web, bodies).also { feed = it }
+        }
+        withTimeoutOrNull(PAGE_TIMEOUT_MS) {
+            var polls = 0
+            var body: String? = null
+            while (body == null) {
+                if (polls++ % 4 == 0) current.web.evaluateJavascript(SCROLL, null)
+                delay(500)
+                val next = current.bodies.tryReceive()
+                next.exceptionOrNull()?.let {
+                    closeFeed()
+                    throw it
+                }
+                body = next.getOrNull()
+            }
+            body
+        }?.also { adoptCookies(Platform.INSTAGRAM) } ?: run {
+            val page = current.web.url.orEmpty()
+            closeFeed()
+            throw AppException(
+                when {
+                    "/accounts/login" in page -> ErrorKind.LOGIN_REQUIRED
+                    "/challenge/" in page || "/checkpoint/" in page -> ErrorKind.CHECKPOINT
+                    else -> ErrorKind.PARSE
+                },
+                "no posts while scrolling",
+            )
+        }
+    }
+
     /** Opens a profile, taps the avatar like a visitor would and returns the story list it loads, or null if there is none. */
     suspend fun readStories(url: String): String? = onMain {
         val (web, bodies) = open(url, STORY_LIST)
@@ -167,17 +206,18 @@ class WebHost @Inject constructor(
         }
     }
 
-    private fun adoptCookies() =
-        jar.adopt(Platform.TIKTOK, parseCookieHeader(CookieManager.getInstance().getCookie(Platform.TIKTOK.homeUrl)))
+    private fun adoptCookies(platform: Platform = Platform.TIKTOK) =
+        jar.adopt(platform, parseCookieHeader(CookieManager.getInstance().getCookie(platform.homeUrl)))
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun open(url: String, lists: Regex = VIDEO_LIST): Pair<WebView, Channel<String>> {
+    private fun open(url: String, lists: Regex = VIDEO_LIST, platform: Platform = Platform.TIKTOK): Pair<WebView, Channel<String>> {
+        val instagram = platform == Platform.INSTAGRAM
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         ) {
             throw AppException(ErrorKind.VERIFY, "Android System WebView is too old")
         }
-        syncSession(Platform.TIKTOK)
+        syncSession(platform)
         val bodies = Channel<String>(Channel.UNLIMITED)
         val web = WebView(container?.context ?: app)
         web.settings.apply {
@@ -189,11 +229,18 @@ class WebHost @Inject constructor(
             allowFileAccess = false
             allowContentAccess = false
         }
-        web.webViewClient = SiteClient()
-        val origins = setOf("https://www.tiktok.com")
+        web.webViewClient = if (!instagram) SiteClient() else object : SiteClient() {
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                if (errorResponse.statusCode == 429 && "/graphql" in request.url.path.orEmpty()) bodies.close(AppException(ErrorKind.RATE_LIMITED, "HTTP 429 in page"))
+            }
+        }
+        val origins = setOf(if (instagram) "https://www.instagram.com" else "https://www.tiktok.com")
         WebViewCompat.addWebMessageListener(web, "SaveGram", origins) { _, message, _, isMainFrame, _ ->
             val json = parseJsonObject(message.data.orEmpty())
-            if (isMainFrame && lists.containsMatchIn(json.str("u").orEmpty())) json.str("b")?.let { bodies.trySend(it) }
+            val body = json.str("b")
+            // Instagram sends everything through one address, so there the content decides.
+            val wanted = if (instagram) InstagramParser.TIMELINE in body.orEmpty() else lists.containsMatchIn(json.str("u").orEmpty())
+            if (isMainFrame && wanted && body != null) bodies.trySend(body)
         }
         WebViewCompat.addDocumentStartJavaScript(web, WATCH_LISTS, origins)
         container?.addView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -240,7 +287,7 @@ class WebHost @Inject constructor(
         const val WATCH_LISTS = """
             (function(){
               if(window.__sg)return; window.__sg=1;
-              var hit=function(u){return /\/api\/(post|creator|story)\/item_list/.test(u)};
+              var hit=function(u){return /\/api\/(post|creator|story)\/item_list|\/graphql/.test(u)};
               var send=function(u,t){try{if(t)SaveGram.postMessage(JSON.stringify({u:u,b:t}))}catch(e){}};
               var f=window.fetch;
               window.fetch=function(){

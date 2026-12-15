@@ -8,12 +8,15 @@ import com.savegram.app.data.extractor.InstagramApi
 import com.savegram.app.data.extractor.InstagramExtractor
 import com.savegram.app.data.net.RequestGate
 import com.savegram.app.data.net.SessionCookieJar
+import com.savegram.app.data.net.WebHost
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.model.ProfileTab
+import com.savegram.app.domain.model.WHOLE_POST
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -34,6 +37,7 @@ import retrofit2.Retrofit
 class InstagramExtractorTest {
     private val asked = mutableListOf<String>()
     private val home = 200 to "<!DOCTYPE html><html>home</html>" // what closed addresses answer with
+    private val gate = RequestGate()
     private val answers = mutableMapOf<String, Pair<Int, String>>()
 
     private fun item(private: Boolean = false) =
@@ -55,7 +59,7 @@ class InstagramExtractorTest {
         val jar = SessionCookieJar(store)
         val client = OkHttpClient.Builder().cookieJar(jar).answering().build()
         val api = Retrofit.Builder().baseUrl("https://www.instagram.com/").client(client).build().create(InstagramApi::class.java)
-        return InstagramExtractor(api, store, jar, RequestGate(), client)
+        return InstagramExtractor(api, store, jar, gate, WebHost(ApplicationProvider.getApplicationContext(), store, jar), client)
     }
 
     private fun OkHttpClient.Builder.answering() = addInterceptor { chain ->
@@ -97,6 +101,49 @@ class InstagramExtractorTest {
         asked.clear()
         answers["/p/AbC/#2"] = page(item(private = true))
         assertEquals(ErrorKind.PRIVATE, kind(loggedIn = true))
+    }
+
+    private fun profilePage(private: Boolean = false) = 200 to
+        """<html><meta property="og:description" content="966 Followers, 219 Following, 1,055 Posts - See" />
+        <script type="application/json">{"a":{"xig_user_by_username":{"pk":"7","id":"1784","username":"demo","full_name":"Demo","is_private":$private,
+        "follower_count":966,"profile_pic_url":"https://c/a.jpg","lox_highlights_connection":{"edges":[{"node":{"id":"55","title":"Trip",
+        "cover_media_cropped_thumbnail_url":"https://c/h.jpg"}}],"page_info":{"has_next_page":false}}}}}</script>
+        <script type="application/json">{"b":[{"xig_user_by_username":{"pk":"7","id":"1784","polaris_ordered_timeline_connection":{"edges":[
+        {"node":{"code":"Dg-eE9FGJgF","media_type":8,"carousel_media_count":9,"display_uri":"https://c/t1.jpg","caption":{"text":"Hi"}}},
+        {"node":{"code":"AbC","media_type":2,"product_type":"clips","display_uri":"https://c/t2.jpg","caption":null}}],
+        "page_info":{"has_next_page":true,"end_cursor":"x"}}}}]}</script></html>"""
+
+    @Test fun profilesAreShownWithoutTheAccount() = runBlocking {
+        answers["/demo/"] = profilePage()
+        answers["/api/v1/feed/user/7/"] = 429 to ""
+        val instagram = extractor(loggedIn = true)
+        gate.block(Platform.INSTAGRAM, ErrorKind.RATE_LIMITED) // even while the account has to rest
+        val profile = instagram.profile("demo")
+        assertEquals(listOf("7", 1055L, 966L), listOf(profile.id, profile.posts, profile.followers))
+        val page = instagram.page(profile, ProfileTab.POSTS, null)
+        assertEquals("55", instagram.highlights(profile).single().id)
+        assertEquals(listOf("/demo/"), asked)
+
+        val (album, reel) = page.posts.map { it.items.single() }
+        assertEquals(listOf(WHOLE_POST, 9, "https://c/t1.jpg"), listOf(album.index, album.files, album.thumbnailUrl))
+        assertEquals("2026-12-15T16:35:02Z", java.time.Instant.ofEpochSecond(album.takenAt).toString())
+        assertEquals(MediaType.VIDEO to "https://www.instagram.com/reel/AbC/", reel.type to reel.sourceUrl)
+        assertEquals("the feed goes on after the last listed post", "1730_7", page.nextCursor)
+
+        val error = runCatching { instagram.page(profile, ProfileTab.POSTS, page.nextCursor) }.exceptionOrNull() as AppException
+        assertEquals("the pause still protects the account", ErrorKind.RATE_LIMITED, error.kind)
+        assertEquals(listOf("/demo/"), asked)
+    }
+
+    @Test fun guestsAreAskedToLogInForOlderPosts() = runBlocking {
+        answers["/demo/"] = profilePage()
+        val instagram = extractor(loggedIn = false)
+        val profile = instagram.profile("demo")
+        val cursor = instagram.page(profile, ProfileTab.POSTS, null).nextCursor
+        val error = runCatching { instagram.page(profile, ProfileTab.POSTS, cursor) }.exceptionOrNull() as AppException
+        assertEquals(ErrorKind.LOGIN_REQUIRED, error.kind)
+        answers["/demo/"] = profilePage(private = true)
+        assertEquals(true, instagram.profile("demo").isPrivate)
     }
 
     @Test fun businessProfilesAreFoundThroughTheirPage() {

@@ -131,9 +131,9 @@
     <string name="error_deleted">Nothing found. The post may be deleted, the story expired, or the account does not exist.</string>
     <string name="error_private">Private account – cannot download</string>
     <string name="error_login">You need to log in to see this</string>
-    <string name="error_rate_limited">Too many requests. Wait about 10 minutes before trying again, so your account is not blocked.</string>
+    <string name="error_rate_limited">The platform is limiting this account for now. Wait about 10 minutes before trying again, so it is not blocked.</string>
     <string name="error_checkpoint">The platform wants to verify your account. Do that in the official app, then log in here again.</string>
-    <string name="error_verify">TikTok did not let this page load. Try again, complete the verification if asked, or log in.</string>
+    <string name="error_verify">The platform did not let this page load. Try again, complete the verification if asked, or log in.</string>
     <string name="error_network">Connection problem. Check your network and try again.</string>
     <string name="error_no_space">The device is out of space. Free some and try again.</string>
     <string name="error_no_audio">This video has no sound</string>

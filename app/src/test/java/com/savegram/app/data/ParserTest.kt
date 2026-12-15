@@ -39,7 +39,7 @@ class ParserTest {
         assertEquals("https://cdn.example/hd.jpg", profile.avatarUrl)
         assertFalse(profile.isPrivate)
 
-        val (carousel, video) = InstagramParser.embeddedPosts(json).also { assertEquals(2, it.size) }
+        val (carousel, video) = InstagramParser.embeddedPosts(json).posts.also { assertEquals(2, it.size) }
         assertEquals(listOf(MediaType.IMAGE, MediaType.VIDEO), carousel.items.map { it.type })
         assertEquals(listOf("#một", "#two"), carousel.hashtags)
         assertEquals("https://cdn.example/1b.mp4", carousel.items[1].variants.single().url)
@@ -71,6 +71,18 @@ class ParserTest {
         assertEquals(listOf(3000 to 4000, 1080 to 1440, 720 to 960, 320 to 426), item.variants.map { it.width to it.height })
         assertEquals(720, item.pick(Quality.HD720, false)!!.width)
         assertTrue("_p320x320" in item.thumbnailUrl!!)
+    }
+
+    /** What the page receives while it is scrolled: several objects, one per line. */
+    @Test fun instagramScrolledList() {
+        fun body(more: Boolean) = """{"label":"first"}
+            {"data":{"${InstagramParser.TIMELINE}":{"edges":[{"node":{"code":"A","user":{"username":"u"},
+            "image_versions2":{"candidates":[{"url":"https://c/1.jpg","width":1080,"height":1080}]}}}],"page_info":{"has_next_page":$more}}}}"""
+            .replace(",\n", ",")
+        val page = InstagramParser.timelinePage(body(true), "u")!!
+        assertEquals("A" to InstagramParser.SCROLL, page.posts.single().id to page.nextCursor)
+        assertNull(InstagramParser.timelinePage(body(false), "u")!!.nextCursor)
+        assertNull(InstagramParser.timelinePage("<html>", "u"))
     }
 
     @Test fun instagramLastPageHasNoCursor() =

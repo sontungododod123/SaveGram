@@ -64,6 +64,7 @@ import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.MediaVariant
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.model.Quality
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.BackButton
 import com.savegram.app.ui.common.ErrorView
@@ -183,7 +184,8 @@ private fun LazyGridScope.post(post: MediaPost, ui: ResultUi, done: Set<String>,
     val single = post.items.size == 1
     items(post.media, key = { it.key }, span = { GridItemSpan(if (single) maxLineSpan else 1) }) { choice ->
         MediaCell(choice, single, choice.key in ui.selected, choice.key in done, { vm.toggle(choice.key) }) {
-            choice.item.variants.firstOrNull()?.let { go.viewer(it.url, choice.item.type) }
+            // A look is enough before downloading; the original is fetched only by the download.
+            choice.item.pick(Quality.HD720, watermark = false)?.let { go.viewer(it.url, choice.item.type) }
         }
     }
     full {

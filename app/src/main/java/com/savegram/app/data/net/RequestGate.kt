@@ -22,9 +22,10 @@ class RequestGate @Inject constructor() {
 
     private val lanes = Platform.entries.associateWith { Lane() }
 
-    suspend fun await(platform: Platform, gapMs: LongRange = NORMAL) = lanes.getValue(platform).run {
+    /** [guest] requests carry no account, so a pause that protects the account does not hold them back. */
+    suspend fun await(platform: Platform, gapMs: LongRange = NORMAL, guest: Boolean = false) = lanes.getValue(platform).run {
         mutex.withLock {
-            if (System.currentTimeMillis() < blockedUntil) throw AppException(reason, "paused after ${reason.name}")
+            if (!guest && System.currentTimeMillis() < blockedUntil) throw AppException(reason, "paused after ${reason.name}")
             delay((lastCall + gapMs.random() - System.currentTimeMillis()).coerceAtLeast(0))
             lastCall = System.currentTimeMillis()
         }

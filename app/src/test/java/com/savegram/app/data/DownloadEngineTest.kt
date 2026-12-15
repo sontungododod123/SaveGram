@@ -20,12 +20,16 @@ import com.savegram.app.domain.model.MediaVariant
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
+import com.savegram.app.domain.model.WHOLE_POST
+import com.savegram.app.domain.model.WHOLE_POST_ONE_TYPE
+import com.savegram.app.domain.model.mediaKey
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
@@ -69,10 +73,13 @@ class DownloadEngineTest {
             target as LinkTarget.Post
             lookUps++
             if (target.id == "GoneGoneGon") throw AppException(ErrorKind.DELETED)
-            val item = MediaItem(
-                Platform.INSTAGRAM, target.id, 0, "demo", MediaType.IMAGE, listOf(MediaVariant(server.url("/ok").toString())), target.url,
-            )
-            return listOf(MediaPost(Platform.INSTAGRAM, target.id, "demo", "", "", 0, target.url, listOf(item)))
+            val items = List(if (target.id.startsWith("Album")) 3 else 1) {
+                MediaItem(
+                    Platform.INSTAGRAM, target.id, it, "demo", if (it == 2) MediaType.VIDEO else MediaType.IMAGE,
+                    listOf(MediaVariant(server.url(if (it == 2) "/mp4" else "/ok").toString())), target.url,
+                )
+            }
+            return listOf(MediaPost(Platform.INSTAGRAM, target.id, "demo", "", "", 0, target.url, items))
         }
         override suspend fun resolve(input: String) = error("not used")
         override suspend fun profile(platform: Platform, username: String) = error("not used")
@@ -90,6 +97,7 @@ class DownloadEngineTest {
                 active.decrementAndGet()
                 return when (request.url.encodedPath) {
                     "/ok" -> MockResponse.Builder().body(Buffer().write(jpeg)).build()
+                    "/mp4" -> MockResponse.Builder().body(Buffer().writeInt(24).writeUtf8("ftypisom").write(ByteArray(5_000))).build()
                     "/slow" -> MockResponse.Builder().body(Buffer().write(jpeg)).bodyDelay(30, TimeUnit.SECONDS).build()
                     "/html" -> MockResponse(body = "<!DOCTYPE html><html></html>")
                     else -> MockResponse(code = 403)
@@ -130,6 +138,26 @@ class DownloadEngineTest {
         assertEquals(DownloadStatus.DONE, expired.status)
         assertEquals(DownloadStatus.DONE, missing.status)
         assertEquals(2, lookUps)
+    }
+
+    @Test fun aWholePostBecomesItsFiles() = runBlocking {
+        val saved = mediaKey(Platform.INSTAGRAM, "Album111111", 0, MediaType.IMAGE)
+        dao.insert(
+            listOf(
+                task("Album111111", "/ok").copy(mediaKey = saved, status = DownloadStatus.DONE),
+                task("Album111111", null).copy(itemIndex = WHOLE_POST),
+                task("Album222222", null).copy(itemIndex = WHOLE_POST_ONE_TYPE, type = MediaType.IMAGE),
+            ),
+        )
+        withTimeout(10_000) { assertTrue(engine.drain()) }
+        val rows = dao.history("", null).first()
+        assertEquals("one look-up per post", 2, lookUps)
+        assertEquals(
+            "the saved file is not repeated, and only photos of the second post",
+            setOf("Album111111:0", "Album111111:1", "Album111111:2", "Album222222:0", "Album222222:1"), rows.map { "${it.postId}:${it.itemIndex}" }.toSet(),
+        )
+        assertEquals(5, rows.size)
+        assertEquals(emptyList<DownloadTask>(), rows.filter { it.status != DownloadStatus.DONE })
     }
 
     @Test fun oneFailureDoesNotStopTheOthers() {
