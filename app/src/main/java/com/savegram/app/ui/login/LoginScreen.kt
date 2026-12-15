@@ -1,6 +1,8 @@
 package com.savegram.app.ui.login
 
 import android.annotation.SuppressLint
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Column
@@ -93,6 +95,8 @@ fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltView
             AndroidView(
                 factory = {
                     WebView(it).apply {
+                        // Without this a WebView tells the page its height is 0, and pages that fill the screen stay empty.
+                        layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         // Instagram gets the WebView's real name and answers with its phone layout. TikTok's phone

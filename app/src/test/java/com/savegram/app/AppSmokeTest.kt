@@ -1,5 +1,9 @@
 package com.savegram.app
 
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.webkit.WebView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -11,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.children
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +28,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "vi-w411dp-h891dp")
 class AppSmokeTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private fun View.descendants(): Sequence<View> =
+        sequenceOf(this) + ((this as? ViewGroup)?.children?.flatMap { it.descendants() } ?: emptySequence())
     private fun text(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
     private fun tab(id: Int) = compose.onAllNodesWithText(text(id)).onLast().performClick()
 
@@ -45,6 +53,8 @@ class AppSmokeTest {
             val login = text(R.string.login_to, name)
             compose.onNodeWithText(login).assertIsDisplayed().performClick()
             compose.onNodeWithText(text(R.string.login_note)).assertIsDisplayed()
+            val page = compose.activity.window.decorView.descendants().filterIsInstance<WebView>().single()
+            assertEquals("Instagram's phone page stays black otherwise", MATCH_PARENT, page.layoutParams.height)
             compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithText(text(R.string.recent_empty)).assertIsDisplayed()
         }
