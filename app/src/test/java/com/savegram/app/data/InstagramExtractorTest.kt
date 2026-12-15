@@ -11,13 +11,16 @@ import com.savegram.app.data.net.SessionCookieJar
 import com.savegram.app.data.net.WebHost
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
+import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.model.WHOLE_POST
+import com.savegram.app.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -25,6 +28,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,7 +41,11 @@ import retrofit2.Retrofit
 class InstagramExtractorTest {
     private val asked = mutableListOf<String>()
     private val home = 200 to "<!DOCTYPE html><html>home</html>" // what closed addresses answer with
-    private val gate = RequestGate()
+    private val settings = object : SettingsRepository {
+        override val settings = MutableStateFlow(AppSettings())
+        override suspend fun update(change: (AppSettings) -> AppSettings) = settings.update(change)
+    }
+    private val gate = RequestGate(settings)
     private val answers = mutableMapOf<String, Pair<Int, String>>()
 
     private fun item(private: Boolean = false) =
@@ -133,6 +141,51 @@ class InstagramExtractorTest {
         val error = runCatching { instagram.page(profile, ProfileTab.POSTS, page.nextCursor) }.exceptionOrNull() as AppException
         assertEquals("the pause still protects the account", ErrorKind.RATE_LIMITED, error.kind)
         assertEquals(listOf("/demo/"), asked)
+    }
+
+    @Test fun theLengthOfThePauseCanBeChanged() = runBlocking {
+        val realNow = System.currentTimeMillis()
+        gate.block(Platform.INSTAGRAM, ErrorKind.RATE_LIMITED)
+        assertEquals(ErrorKind.RATE_LIMITED, (runCatching { gate.await(Platform.INSTAGRAM) }.exceptionOrNull() as AppException).kind)
+        settings.update { it.copy(coolDownMinutes = 0) } // the settings screen starts at 1, which would take a minute here
+        gate.await(Platform.INSTAGRAM)
+        assertTrue(System.currentTimeMillis() - realNow < 10_000)
+    }
+
+    @Test fun reelsAreListedWithoutTheAccount() = runBlocking {
+        answers["/demo/"] = profilePage()
+        answers["/demo/reels/"] = 200 to """<script type="application/json">{"x":{"xig_user_by_username":{"pk":"7","polaris_clips_connection":{"edges":[
+            {"node":{"__typename":"XIGPolarisVideoMedia","product_type":"clips","code":"CXbXbpbrBza","display_uri":"https://c/r.jpg"}}],
+            "page_info":{"has_next_page":false}}}}}</script>"""
+        val instagram = extractor(loggedIn = true)
+        val page = instagram.page(instagram.profile("demo"), ProfileTab.REELS, null)
+        val reel = page.posts.single().items.single()
+        assertEquals(listOf(MediaType.VIDEO, "https://c/r.jpg", null), listOf(reel.type, reel.thumbnailUrl, page.nextCursor))
+        assertEquals(listOf("/demo/", "/demo/reels/"), asked)
+    }
+
+    private fun storyItem(id: String) =
+        """{"pk":"$id","media_type":2,"taken_at":5,"image_versions2":{"candidates":[{"url":"https://c/$id.jpg","width":640,"height":1136}]},
+        "video_versions":[{"url":"https://c/$id.mp4","width":720,"height":1280}]}"""
+
+    @Test fun storiesAreReadFromTheirPage() = runBlocking {
+        answers["/demo/"] = profilePage()
+        answers["/stories/demo/"] = 200 to """<script type="application/json" data-sjs>{"r":{"data":{"xdt_api__v1__feed__reels_media":{"reels_media":[
+            {"id":"7","user":{"username":"demo"},"items":[${storyItem("501")},${storyItem("502")}]}]}}}}</script>"""
+        val instagram = extractor(loggedIn = true)
+        val page = instagram.page(instagram.profile("demo"), ProfileTab.STORY, null)
+        assertEquals(listOf("501", "502"), page.posts.map { it.id })
+        assertEquals("https://c/501.mp4" to "demo", page.posts[0].items.single().let { it.variants.single().url to it.username })
+        val one = instagram.extract(LinkTarget.Story(Platform.INSTAGRAM, "demo", "502")).single()
+        assertEquals("502", one.id)
+    }
+
+    @Test fun onlyTheWantedHighlightIsRead() = runBlocking {
+        fun reel(id: String, item: String) = """{"node":{"__typename":"XDTReelDict","id":"highlight:$id","user":{"username":"demo"},"items":[${storyItem(item)}]}}"""
+        answers["/stories/highlights/55/"] = 200 to """<script type="application/json">{"d":{"xdt_api__v1__feed__reels_media__connection":
+            {"edges":[${reel("54", "1")},${reel("55", "2")}]}}}</script>"""
+        assertEquals("2", extractor(loggedIn = true).extract(LinkTarget.Highlight("55")).single().id)
+        assertEquals(ErrorKind.LOGIN_REQUIRED, (runCatching { extractor(loggedIn = false).extract(LinkTarget.Highlight("55")) }.exceptionOrNull() as AppException).kind)
     }
 
     @Test fun guestsAreAskedToLogInForOlderPosts() = runBlocking {

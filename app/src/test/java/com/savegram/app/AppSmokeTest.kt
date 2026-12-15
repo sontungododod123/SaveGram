@@ -11,11 +11,14 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.children
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -64,6 +67,15 @@ class AppSmokeTest {
         compose.onNode(hasSetTextAction()).performTextInput("@abc")
         compose.onAllNodesWithText(text(R.string.download)).onFirst().assertIsEnabled().performClick()
         compose.onNodeWithText(text(R.string.which_platform)).assertIsDisplayed()
+    }
+
+    @Test fun searchesAreKeptUntilRemoved() {
+        fun shown() = compose.onAllNodesWithText("@demo · Instagram").fetchSemanticsNodes().isNotEmpty()
+        runBlocking { compose.activity.settings.update { it.withSearches(listOf("https://www.instagram.com/demo/")) } }
+        compose.waitUntil(30_000) { shown() }
+        compose.onNodeWithContentDescription(text(R.string.searches_forget), useUnmergedTree = true).performClick()
+        compose.waitUntil(30_000) { !shown() }
+        assertEquals(emptyList<String>(), runBlocking { compose.activity.settings.settings.first() }.searches)
     }
 
     @Test fun anUnknownLinkIsExplained() {

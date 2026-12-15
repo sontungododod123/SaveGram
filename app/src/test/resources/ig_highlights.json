@@ -1,1 +1,1 @@
-{"tray":[{"id":"highlight:17900000000000001","title":"Đà Lạt","media_count":7,"cover_media":{"cropped_image_version":{"url":"https://cdn.example/h.jpg"}}},{"id":"highlight:17900000000000002","title":"Huế"},{"title":"no id"}],"status":"ok"}
+{"data":{"highlights":{"edges":[{"node":{"id":"highlight:17900000000000001","title":"Đà Lạt","media_count":7,"cover_media":{"cropped_image_version":{"url":"https://cdn.example/h.jpg"}}}},{"node":{"id":"highlight:17900000000000002","title":"Huế"}},{"node":{"title":"no id"}}],"page_info":{"has_next_page":false}}}}

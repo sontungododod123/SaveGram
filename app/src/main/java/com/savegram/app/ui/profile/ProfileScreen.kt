@@ -3,6 +3,7 @@ package com.savegram.app.ui.profile
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
@@ -64,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -86,9 +88,11 @@ import com.savegram.app.ui.common.BackButton
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.ErrorView
 import com.savegram.app.ui.common.MediaThumb
+import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.duration
 import com.savegram.app.ui.common.rememberDownloadGate
 import com.savegram.app.ui.common.size
+import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.skeleton
 import com.savegram.app.ui.common.toastQueued
 import com.savegram.app.ui.result.DoneBadge
@@ -208,7 +212,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
             if (ui.tab == ProfileTab.HIGHLIGHTS) {
                 items(ui.highlights, key = { "h" + it.id }) { highlight ->
                     Column(
-                        Modifier.clickable { go.result("https://www.instagram.com/stories/highlights/${highlight.id}/") }.padding(8.dp),
+                        Modifier.pressable { go.result("https://www.instagram.com/stories/highlights/${highlight.id}/") }.padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         MediaThumb(highlight.coverUrl, MediaType.IMAGE, Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape))
@@ -221,7 +225,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                 items(ui.visible, key = { it.id }) { post ->
                     PostCell(
                         post, ui.selecting, post.id in ui.selected, post.savedIn(done),
-                        Modifier.animateItem().clickable {
+                        Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).pressable {
                             when {
                                 press.long -> Unit
                                 ui.selecting -> vm.toggle(post.id)
@@ -366,8 +370,15 @@ private const val DAY_MS = 86_400_000L
 @Composable
 private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, done: Boolean, modifier: Modifier) {
     val first = post.items.first()
+    val picked = animateFloatAsState(if (selected) 1f else 0f, Motion.touch, label = "picked")
     Box(modifier.aspectRatio(1f)) {
-        MediaThumb(post.thumbnailUrl, first.type, Modifier.fillMaxSize(), duration(first.durationSec), many = post.fileCount > 1)
+        val shrink = Modifier.graphicsLayer {
+            scaleX = 1f - 0.14f * picked.value
+            scaleY = scaleX
+            clip = selected
+            shape = RoundedCornerShape(12.dp)
+        }
+        MediaThumb(post.thumbnailUrl, first.type, shrink.fillMaxSize(), duration(first.durationSec), many = post.fileCount > 1)
         if (selected) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
         if (selecting) {
             Icon(

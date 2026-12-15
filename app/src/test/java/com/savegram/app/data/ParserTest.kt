@@ -76,13 +76,23 @@ class ParserTest {
     /** What the page receives while it is scrolled: several objects, one per line. */
     @Test fun instagramScrolledList() {
         fun body(more: Boolean) = """{"label":"first"}
-            {"data":{"${InstagramParser.TIMELINE}":{"edges":[{"node":{"code":"A","user":{"username":"u"},
+            {"data":{"${InstagramParser.POST_LISTS[0]}":{"edges":[{"node":{"code":"A","user":{"username":"u"},
             "image_versions2":{"candidates":[{"url":"https://c/1.jpg","width":1080,"height":1080}]}}}],"page_info":{"has_next_page":$more}}}}"""
             .replace(",\n", ",")
-        val page = InstagramParser.timelinePage(body(true), "u")!!
+        val page = InstagramParser.listPage(body(true), InstagramParser.POST_LISTS, "u")!!
         assertEquals("A" to InstagramParser.SCROLL, page.posts.single().id to page.nextCursor)
-        assertNull(InstagramParser.timelinePage(body(false), "u")!!.nextCursor)
-        assertNull(InstagramParser.timelinePage("<html>", "u"))
+        assertNull(InstagramParser.listPage(body(false), InstagramParser.POST_LISTS, "u")!!.nextCursor)
+        assertNull(InstagramParser.listPage("<html>", InstagramParser.POST_LISTS, "u"))
+
+        // Reels come with a cover only: still a video, whose address the download looks up.
+        val reel = InstagramParser.listPage(
+            """{"data":{"fetch__XDTUserDict":{"clips_connection":{"edges":[{"node":{"media":{"code":"CXbXbpbrBza","pk":"2727877054286273754",
+            "product_type":"clips","image_versions2":{"candidates":[{"url":"https://c/r.jpg","width":640,"height":1136}]}}}}],
+            "page_info":{"has_next_page":true}}}}}""".replace("\n", ""),
+            InstagramParser.REEL_LISTS, "u",
+        )!!.posts.single()
+        assertEquals(listOf(MediaType.VIDEO, "https://c/r.jpg", 0), reel.items.single().let { listOf(it.type, it.thumbnailUrl, it.variants.size) })
+        assertTrue("the date comes from the id", reel.takenAt in 1_639_000_000..1_640_000_000)
     }
 
     @Test fun instagramLastPageHasNoCursor() =
@@ -95,7 +105,7 @@ class ParserTest {
         assertEquals(MediaType.VIDEO, stories[1].items.single().type)
         assertEquals("https://www.instagram.com/stories/highlights/77/", InstagramParser.stories(json("ig_stories.json"), "77")[0].sourceUrl)
 
-        val highlights = InstagramParser.highlights(json("ig_highlights.json"))
+        val highlights = InstagramParser.highlights(text("ig_highlights.json"))!!
         assertEquals(listOf("17900000000000001", "17900000000000002"), highlights.map { it.id })
         assertEquals(7, highlights[0].count)
     }
@@ -173,9 +183,10 @@ class ParserTest {
             val json = parseJsonObject(it)
             InstagramParser.profile(json)
             InstagramParser.feedPage(json, "a")
-            InstagramParser.reelsPage(json, "a")
+            InstagramParser.reelsTab(it, "a")
+            InstagramParser.reels(it, "a")
             InstagramParser.stories(json, null)
-            InstagramParser.highlights(json)
+            InstagramParser.highlights(it)
             TikTokParser.listPage(json)
         }
         assertNull(parseJsonObject("<html>"))

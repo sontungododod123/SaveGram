@@ -31,6 +31,9 @@
     <string name="home_hint">Dán link TikTok hoặc Instagram, mỗi dòng một link. Nhập @username để quét cả trang.</string>
     <string name="input_placeholder" translatable="false">https://…</string>
     <string name="clip_question">Tải link này?</string>
+    <string name="searches">Tìm gần đây</string>
+    <string name="searches_clear">Xoá hết</string>
+    <string name="searches_forget">Bỏ khỏi lịch sử tìm kiếm</string>
     <string name="recent">Hoạt động gần đây</string>
     <string name="recent_empty">Chưa có lượt tải nào</string>
     <string name="which_platform">Tài khoản này ở nền tảng nào?</string>
@@ -107,6 +110,8 @@
     <string name="folder">Thư mục lưu</string>
     <string name="folder_hint">Pictures/%1$s và Movies/%1$s</string>
     <string name="name_template">Mẫu tên file</string>
+    <string name="cool_down">Khoá an toàn: %1$d phút</string>
+    <string name="cool_down_hint">Khi nền tảng báo giới hạn, app ngừng dùng tài khoản trong thời gian này. Đặt càng ngắn thì tài khoản càng dễ bị khoá.</string>
     <string name="parallel">Số file tải cùng lúc: %1$d</string>
     <string name="watermark">Tải bản có watermark</string>
     <string name="watermark_hint">Chỉ áp dụng cho video TikTok</string>
@@ -136,7 +141,7 @@
     <string name="error_deleted">Không tìm thấy nội dung. Có thể bài đã bị xoá, story đã hết hạn hoặc tài khoản không tồn tại.</string>
     <string name="error_private">Tài khoản riêng tư – không thể tải</string>
     <string name="error_login">Nội dung này cần đăng nhập mới xem được</string>
-    <string name="error_rate_limited">Nền tảng đang tạm giới hạn tài khoản này. Hãy đợi khoảng 10 phút rồi thử lại để tránh bị khoá.</string>
+    <string name="error_rate_limited">Nền tảng đang tạm giới hạn tài khoản này. App tạm ngừng dùng tài khoản một lúc để tránh bị khoá, hãy thử lại sau. Thời gian nghỉ chỉnh được trong Cài đặt.</string>
     <string name="error_checkpoint">Nền tảng yêu cầu xác minh tài khoản. Hãy mở ứng dụng chính thức để xác minh, rồi đăng nhập lại ở đây.</string>
     <string name="error_verify">Nền tảng chưa cho tải trang này. Hãy thử lại, hoàn tất bước xác minh nếu được hỏi, hoặc đăng nhập.</string>
     <string name="error_network">Lỗi kết nối. Hãy kiểm tra mạng và thử lại.</string>

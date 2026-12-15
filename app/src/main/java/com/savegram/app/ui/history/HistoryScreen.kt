@@ -31,6 +31,7 @@ import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.EmptyView
+import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.TaskActions
 import com.savegram.app.ui.common.TaskRow
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -77,6 +78,8 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
             }
         }
         if (tasks?.isEmpty() == true) item { EmptyView(R.string.history_empty) }
-        items(tasks.orEmpty(), key = { it.id }) { TaskRow(it, queue.progress[it.id], vm.actions, go, Modifier.animateItem()) }
+        items(tasks.orEmpty(), key = { it.id }) {
+            TaskRow(it, queue.progress[it.id], vm.actions, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut))
+        }
     }
 }

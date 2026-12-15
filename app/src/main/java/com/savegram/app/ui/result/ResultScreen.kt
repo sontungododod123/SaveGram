@@ -73,6 +73,7 @@ import com.savegram.app.ui.common.copy
 import com.savegram.app.ui.common.date
 import com.savegram.app.ui.common.duration
 import com.savegram.app.ui.common.openLink
+import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.rememberDownloadGate
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.skeleton
@@ -247,7 +248,7 @@ private fun MediaCell(choice: Choice, single: Boolean, selected: Boolean, done: 
     val item = choice.item
     Box(
         Modifier.then(if (single) Modifier.padding(horizontal = 16.dp).aspectRatio(1f).clip(RoundedCornerShape(16.dp)) else Modifier.aspectRatio(1f))
-            .clickable(onClick = onOpen),
+            .pressable(onOpen),
     ) {
         MediaThumb(item.thumbnailUrl ?: item.variants.firstOrNull()?.url, item.type, Modifier.fillMaxSize(), duration(item.durationSec))
         Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)) {

@@ -12,7 +12,6 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.savegram.app.data.account.AccountStore
-import com.savegram.app.data.extractor.InstagramParser
 import com.savegram.app.data.extractor.TikTokParser
 import com.savegram.app.data.extractor.parseJsonObject
 import com.savegram.app.data.extractor.str
@@ -32,6 +31,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,7 +43,7 @@ import kotlin.coroutines.resume
  * page does the talking; this class only watches. It never answers a CAPTCHA: when one blocks the page, [needsUser]
  * turns true and the activity brings the page to the front for the person to solve.
  *
- * Instagram profiles are read the same way once their data addresses stop answering, see [nextPosts].
+ * Instagram profiles are read the same way once their data addresses stop answering, see [readInstagram].
  */
 @Singleton
 class WebHost @Inject constructor(
@@ -51,7 +52,7 @@ class WebHost @Inject constructor(
     private val jar: SessionCookieJar,
 ) {
     /** A page that stays open so that scrolling it can load more of the list. */
-    private class Feed(val url: String, val web: WebView, val bodies: Channel<String>)
+    private class Feed(val url: String, val web: WebView, val bodies: Channel<String>, var embeddedRead: Boolean = false)
 
     private val mutex = Mutex()
     private val _needsUser = MutableStateFlow(false)
@@ -108,18 +109,38 @@ class WebHost @Inject constructor(
         }.also { adoptCookies() }
     }
 
-    /** Next posts the Instagram profile at [url] receives while it is scrolled. The page is opened first if needed. */
-    suspend fun nextPosts(url: String): String = onMain {
-        val current = feed?.takeIf { it.url == url } ?: run {
-            closeFeed()
-            val (web, bodies) = open(url, platform = Platform.INSTAGRAM)
-            Feed(url, web, bodies).also { feed = it }
+    /**
+     * JSON that the Instagram page at [url] brings along or receives under one of [keys]. With [scroll] the page stays open
+     * and every call returns the next list, without it the page is closed at once.
+     */
+    suspend fun readInstagram(url: String, keys: List<String>, scroll: Boolean): String = onMain {
+        try {
+            nextBody(url, keys.map { "\"$it\":{" }, scroll)
+        } finally {
+            if (!scroll) closeFeed()
         }
-        withTimeoutOrNull(PAGE_TIMEOUT_MS) {
+    }
+
+    private suspend fun nextBody(url: String, marks: List<String>, scroll: Boolean): String {
+        val id = url + marks
+        val current = feed?.takeIf { it.url == id } ?: run {
+            closeFeed()
+            val (web, bodies) = open(url, marks)
+            Feed(id, web, bodies).also { feed = it }
+        }
+        val embedded = EMBEDDED.replace("MARKS", JsonArray(marks.map(::JsonPrimitive)).toString())
+        return withTimeoutOrNull(PAGE_TIMEOUT_MS) {
             var polls = 0
             var body: String? = null
             while (body == null) {
-                if (polls++ % 4 == 0) current.web.evaluateJavascript(SCROLL, null)
+                if (!current.embeddedRead) {
+                    body = evaluate(current.web, embedded)
+                    if (body != null) {
+                        current.embeddedRead = true
+                        break
+                    }
+                }
+                if (scroll && polls++ % 4 == 0) current.web.evaluateJavascript(SCROLL, null)
                 delay(500)
                 val next = current.bodies.tryReceive()
                 next.exceptionOrNull()?.let {
@@ -138,7 +159,7 @@ class WebHost @Inject constructor(
                     "/challenge/" in page || "/checkpoint/" in page -> ErrorKind.CHECKPOINT
                     else -> ErrorKind.PARSE
                 },
-                "no posts while scrolling",
+                "nothing received",
             )
         }
     }
@@ -199,8 +220,12 @@ class WebHost @Inject constructor(
         }
     }
 
-    private suspend fun dataOf(web: WebView): String? = suspendCancellableCoroutine { done ->
-        web.evaluateJavascript("(function(){var e=document.getElementById('${TikTokParser.DATA_ELEMENT}');return e?e.textContent:null})()") {
+    private suspend fun dataOf(web: WebView): String? =
+        evaluate(web, "(function(){var e=document.getElementById('${TikTokParser.DATA_ELEMENT}');return e?e.textContent:null})()")
+
+    /** Result of a script that returns text or null. */
+    private suspend fun evaluate(web: WebView, script: String): String? = suspendCancellableCoroutine { done ->
+        web.evaluateJavascript(script) {
             val text = runCatching { Json.parseToJsonElement(it).jsonPrimitive }.getOrNull()
             if (done.isActive) done.resume(text?.takeIf { t -> t.isString }?.content)
         }
@@ -209,8 +234,13 @@ class WebHost @Inject constructor(
     private fun adoptCookies(platform: Platform = Platform.TIKTOK) =
         jar.adopt(platform, parseCookieHeader(CookieManager.getInstance().getCookie(platform.homeUrl)))
 
+    private fun open(url: String, marks: List<String>) = open(url, Platform.INSTAGRAM) { _, body -> marks.any { it in body } }
+
+    private fun open(url: String, lists: Regex = VIDEO_LIST) = open(url, Platform.TIKTOK) { address, _ -> lists.containsMatchIn(address) }
+
+    /** [wanted] picks from the address and the text of what the page receives. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun open(url: String, lists: Regex = VIDEO_LIST, platform: Platform = Platform.TIKTOK): Pair<WebView, Channel<String>> {
+    private fun open(url: String, platform: Platform, wanted: (String, String) -> Boolean): Pair<WebView, Channel<String>> {
         val instagram = platform == Platform.INSTAGRAM
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -238,9 +268,7 @@ class WebHost @Inject constructor(
         WebViewCompat.addWebMessageListener(web, "SaveGram", origins) { _, message, _, isMainFrame, _ ->
             val json = parseJsonObject(message.data.orEmpty())
             val body = json.str("b")
-            // Instagram sends everything through one address, so there the content decides.
-            val wanted = if (instagram) InstagramParser.TIMELINE in body.orEmpty() else lists.containsMatchIn(json.str("u").orEmpty())
-            if (isMainFrame && wanted && body != null) bodies.trySend(body)
+            if (isMainFrame && body != null && wanted(json.str("u").orEmpty(), body)) bodies.trySend(body)
         }
         WebViewCompat.addDocumentStartJavaScript(web, WATCH_LISTS, origins)
         container?.addView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -301,6 +329,17 @@ class WebHost @Inject constructor(
                 return o.apply(this,arguments);
               };
             })()"""
+
+        /** The first data block of the page that contains one of the marks. */
+        const val EMBEDDED = """
+            (function(m){
+              var s=document.querySelectorAll('script[type="application/json"]');
+              for(var i=0;i<s.length;i++){
+                var t=s[i].textContent;
+                for(var j=0;j<m.length;j++)if(t.indexOf(m[j])>=0)return t;
+              }
+              return null;
+            })(MARKS)"""
 
         const val SCROLL = """
             (function(){

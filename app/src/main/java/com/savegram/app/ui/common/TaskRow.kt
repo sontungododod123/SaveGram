@@ -1,5 +1,8 @@
 package com.savegram.app.ui.common
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,7 +92,11 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
             if (task.status == DownloadStatus.RUNNING) {
                 val fraction = progress?.fraction
                 if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth())
+                else {
+                    // Reports come four times a second; gliding from one to the next hides the steps.
+                    val smooth = animateFloatAsState(fraction, tween(250, easing = LinearEasing), label = "progress")
+                    LinearProgressIndicator({ smooth.value }, Modifier.fillMaxWidth())
+                }
             }
         }
         when (task.status) {

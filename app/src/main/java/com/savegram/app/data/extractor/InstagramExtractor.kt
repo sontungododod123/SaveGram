@@ -26,11 +26,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
 import retrofit2.Response
-import retrofit2.http.Field
-import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.HeaderMap
-import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Url
@@ -61,22 +58,6 @@ internal interface InstagramApi {
         @Query("count") count: Int,
         @Query("max_id") maxId: String?,
     ): Response<ResponseBody>
-
-    @FormUrlEncoded
-    @POST("api/v1/clips/user/")
-    suspend fun reels(
-        @HeaderMap headers: Map<String, String>,
-        @Field("target_user_id") userId: String,
-        @Field("page_size") pageSize: Int,
-        @Field("include_feed_video") includeFeedVideo: Boolean,
-        @Field("max_id") maxId: String?,
-    ): Response<ResponseBody>
-
-    @GET("api/v1/feed/reels_media/")
-    suspend fun stories(@HeaderMap headers: Map<String, String>, @Query("reel_ids") reelId: String): Response<ResponseBody>
-
-    @GET("api/v1/highlights/{id}/highlights_tray/")
-    suspend fun highlights(@HeaderMap headers: Map<String, String>, @Path("id") userId: String): Response<ResponseBody>
 }
 
 @Singleton
@@ -91,8 +72,8 @@ internal class InstagramExtractor @Inject constructor(
     private val guest = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
     override val platform = Platform.INSTAGRAM
 
-    /** What came along with the last profile, so that showing it takes no further request. */
-    private class Seen(val id: String, val posts: MediaPage, val highlights: List<Highlight>? = null)
+    /** What came along with the last profile, so that showing it takes no further request. [hidden]: guests see nothing of it. */
+    private class Seen(val id: String, val posts: MediaPage, val highlights: List<Highlight>? = null, val hidden: Boolean = false)
 
     @Volatile private var seen: Seen? = null
 
@@ -108,13 +89,11 @@ internal class InstagramExtractor @Inject constructor(
     override suspend fun extract(target: LinkTarget): List<MediaPost> = when (target) {
         is LinkTarget.Post -> listOf(post(target.id))
         is LinkTarget.Story -> {
-            requireLogin()
             val all = stories(profile(target.username).also(::requirePublic))
             target.id?.let { id -> all.filter { it.id == id }.ifEmpty { null } } ?: all
         }
         is LinkTarget.Highlight -> {
-            requireLogin()
-            InstagramParser.stories(call { api.stories(it, "highlight:${target.id}") }, target.id)
+            reels("stories/highlights/${target.id}/") { InstagramParser.reels(it, highlightId = target.id) }
         }
         else -> throw AppException(ErrorKind.BAD_LINK)
     }.ifEmpty { throw AppException(ErrorKind.DELETED) }
@@ -130,7 +109,7 @@ internal class InstagramExtractor @Inject constructor(
         requireLogin()
         val item = unlessUnreadable { call { api.media(it, InstagramParser.mediaId(code)) } }.list("items").firstOrNull()
         return read(item)
-            ?: read(InstagramParser.embeddedPost(fetch { api.page(NAVIGATE, path) }.first, code))
+            ?: read(InstagramParser.embeddedPost(fetch { api.page(NAVIGATE, path) }.text, code))
             ?: throw AppException(ErrorKind.PARSE, "no post data")
     }
 
@@ -138,7 +117,7 @@ internal class InstagramExtractor @Inject constructor(
         if (InstagramParser.isPrivate(item) && item.str("user", "pk") != accounts.active(platform)?.userId) {
             throw AppException(ErrorKind.PRIVATE)
         }
-        return InstagramParser.post(item)
+        return InstagramParser.post(item)?.takeIf { post -> post.items.all { it.variants.isNotEmpty() } }
     }
 
     /** Null when Instagram does not want to show the page to a guest; that says nothing about the account in use. */
@@ -163,7 +142,7 @@ internal class InstagramExtractor @Inject constructor(
         val html = guestPage("$username/")
         val page = InstagramParser.profilePage(html)
         val profile = if (page != null) {
-            seen = Seen(page.profile.id, page.posts, page.highlights)
+            seen = Seen(page.profile.id, page.posts, page.highlights.takeIf { !page.profile.isPrivate }, page.profile.isPrivate)
             page.profile
         } else {
             val id = InstagramParser.profileId(html)?.takeIf { loggedIn }
@@ -179,11 +158,13 @@ internal class InstagramExtractor @Inject constructor(
         if (tab == ProfileTab.POSTS && cursor == null) {
             seen?.takeIf { it.id == profile.id && it.posts.posts.isNotEmpty() }?.let { return it.posts }
         }
+        if (tab == ProfileTab.REELS && cursor == null && seen?.takeIf { it.id == profile.id }?.hidden != true) {
+            InstagramParser.reelsTab(guestPage("${profile.username}/reels/"), profile.username)?.let { return it }
+        }
         requireLogin()
         return when (tab) {
             ProfileTab.POSTS -> posts(profile, cursor)
-            ProfileTab.REELS ->
-                InstagramParser.reelsPage(call(RequestGate.PROFILE_PAGE) { api.reels(it, profile.id, 30, true, cursor) }, profile.username)
+            ProfileTab.REELS -> scrolled("${profile.username}/reels/", InstagramParser.REEL_LISTS, profile)
             ProfileTab.STORY -> MediaPage(stories(profile), null)
             ProfileTab.HIGHLIGHTS -> MediaPage(emptyList(), null)
         }
@@ -198,21 +179,44 @@ internal class InstagramExtractor @Inject constructor(
                 if (e.kind != ErrorKind.DELETED && e.kind != ErrorKind.PARSE) throw e
             }
         }
+        return scrolled("${profile.username}/", InstagramParser.POST_LISTS, profile)
+    }
+
+    private suspend fun scrolled(path: String, lists: List<String>, profile: Profile): MediaPage =
+        InstagramParser.listPage(watch(path, lists, scroll = true), lists, profile.username)
+            ?: throw AppException(ErrorKind.PARSE, "no list")
+
+    /** Opens the page in the browser engine, as the logged-in user, and returns what it received under one of [keys]. */
+    private suspend fun watch(path: String, keys: List<String>, scroll: Boolean): String {
         gate.await(platform, RequestGate.PROFILE_PAGE)
-        val body = try {
-            web.nextPosts("${platform.homeUrl}${profile.username}/")
+        try {
+            return web.readInstagram(platform.homeUrl + path, keys, scroll)
         } catch (e: AppException) {
             if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT) gate.block(platform, e.kind)
             throw e
         }
-        return InstagramParser.timelinePage(body, profile.username) ?: throw AppException(ErrorKind.PARSE, "no timeline")
+    }
+
+    /**
+     * Stories and highlights come inside their own web page; the address that used to list them only answers 500. The page
+     * is merely read: nothing is played, so nobody is reported as a viewer.
+     */
+    private suspend fun reels(path: String, read: (String) -> List<MediaPost>?): List<MediaPost> {
+        requireLogin()
+        val page = fetch(RequestGate.PROFILE_PAGE) { api.page(NAVIGATE, path) }
+        read(page.text)?.let { return it }
+        // Whoever has no story is shown with their profile instead.
+        if (!page.path.startsWith("/stories/")) return emptyList()
+        AppLog.d("instagram", "story page without data, opening it in WebView")
+        return read(watch(path, InstagramParser.STORY_LISTS, scroll = false)) ?: throw AppException(ErrorKind.PARSE, "no reels")
     }
 
     override suspend fun highlights(profile: Profile): List<Highlight> {
         requirePublic(profile)
         seen?.takeIf { it.id == profile.id }?.highlights?.let { return it }
         requireLogin()
-        return InstagramParser.highlights(call { api.highlights(it, profile.id) })
+        return InstagramParser.highlights(watch("${profile.username}/", InstagramParser.HIGHLIGHT_LISTS, scroll = false))
+            ?: throw AppException(ErrorKind.PARSE, "no highlights")
     }
 
     override suspend fun avatar(profile: Profile): MediaItem? {
@@ -225,7 +229,7 @@ internal class InstagramExtractor @Inject constructor(
     }
 
     private suspend fun stories(profile: Profile) =
-        InstagramParser.stories(call { api.stories(it, profile.id) }, null)
+        reels("stories/${profile.username}/") { InstagramParser.reels(it, username = profile.username) }
 
     private fun requireLogin() {
         if (!loggedIn) throw AppException(ErrorKind.LOGIN_REQUIRED)
@@ -238,13 +242,15 @@ internal class InstagramExtractor @Inject constructor(
     private suspend fun call(
         gapMs: LongRange = RequestGate.NORMAL,
         request: suspend (Map<String, String>) -> Response<ResponseBody>,
-    ): JsonObject = fetch(gapMs, request).second ?: throw AppException(ErrorKind.PARSE, "not JSON")
+    ): JsonObject = fetch(gapMs, request).json ?: throw AppException(ErrorKind.PARSE, "not JSON")
 
-    /** The answer as text and, if it is that, as JSON. */
+    /** An answer as text and, if it is that, as JSON. [path] is where redirects ended. */
+    private class Answer(val text: String, val json: JsonObject?, val path: String)
+
     private suspend fun fetch(
         gapMs: LongRange = RequestGate.NORMAL,
         request: suspend (Map<String, String>) -> Response<ResponseBody>,
-    ): Pair<String, JsonObject?> {
+    ): Answer {
         gate.await(platform, gapMs)
         val headers = mapOf(
             "X-IG-App-ID" to INSTAGRAM_WEB_APP_ID,
@@ -255,13 +261,14 @@ internal class InstagramExtractor @Inject constructor(
         val response = request(headers)
         val body = (if (response.isSuccessful) response.body() else response.errorBody())?.string().orEmpty()
         val json = parseJsonObject(body)
-        val problem = problem(response.code(), response.raw().request.url.encodedPath, json)
+        val path = response.raw().request.url.encodedPath
+        val problem = problem(response.code(), path, json)
         if (problem != null) {
             AppLog.d("instagram", "HTTP ${response.code()} ${json.str("message").orEmpty()} -> $problem")
             if (problem == ErrorKind.RATE_LIMITED || problem == ErrorKind.CHECKPOINT) gate.block(platform, problem)
             throw AppException(problem, "HTTP ${response.code()}")
         }
-        return body to json
+        return Answer(body, json, path)
     }
 
     private fun problem(code: Int, finalPath: String, json: JsonObject?): ErrorKind? {

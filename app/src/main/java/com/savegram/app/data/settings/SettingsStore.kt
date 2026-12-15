@@ -37,6 +37,8 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             prefs[AUTO_SHARE] = s.autoDownloadOnShare
             prefs[THEME] = s.theme.name
             prefs[DEBUG_LOG] = s.debugLog
+            prefs[COOL_DOWN] = s.coolDownMinutes.coerceIn(1, 30)
+            prefs[SEARCHES] = s.searches.joinToString("\n")
         }
     }
 
@@ -52,6 +54,8 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             autoDownloadOnShare = p[AUTO_SHARE] ?: d.autoDownloadOnShare,
             theme = ThemeMode.entries.find { it.name == p[THEME] } ?: d.theme,
             debugLog = p[DEBUG_LOG] ?: d.debugLog,
+            coolDownMinutes = p[COOL_DOWN] ?: d.coolDownMinutes,
+            searches = p[SEARCHES].orEmpty().lines().filter { it.isNotEmpty() },
         )
     }
 
@@ -65,5 +69,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val AUTO_SHARE = booleanPreferencesKey("auto_share")
         val THEME = stringPreferencesKey("theme")
         val DEBUG_LOG = booleanPreferencesKey("debug_log")
+        val COOL_DOWN = intPreferencesKey("cool_down")
+        val SEARCHES = stringPreferencesKey("searches")
     }
 }

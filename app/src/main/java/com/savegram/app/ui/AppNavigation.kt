@@ -1,6 +1,11 @@
 package com.savegram.app.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -16,9 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -30,6 +37,7 @@ import androidx.navigation.navArgument
 import com.savegram.app.R
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.history.HistoryScreen
 import com.savegram.app.ui.home.HomeScreen
 import com.savegram.app.ui.library.LibraryScreen
@@ -75,6 +83,17 @@ private fun NavController.open(tab: Tab) = navigate(tab.route) {
 }
 
 private const val RESULT = "result?input={input}&shared={shared}"
+private const val VIEWER = "viewer?uri={uri}&type={type}"
+
+private val NavBackStackEntry.route get() = destination.route
+private fun tabIndex(route: String?) = Tab.entries.indexOfFirst { it.route == route }
+
+/** Between tabs the order in the bar decides where the new screen comes from, elsewhere [otherwise]. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.direction(otherwise: Int): Int {
+    val from = tabIndex(initialState.route)
+    val to = tabIndex(targetState.route)
+    return if (from >= 0 && to >= 0) (if (to > from) 1 else -1) else otherwise
+}
 
 @Composable
 fun AppNavigation(shared: MutableStateFlow<String?>) {
@@ -93,13 +112,14 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
 
     Scaffold(
         bottomBar = {
-            if (route == null || Tab.entries.any { it.route == route }) {
+            AnimatedVisibility(route == null || tabIndex(route) >= 0, enter = Motion.barIn, exit = Motion.barOut) {
                 NavigationBar {
                     Tab.entries.forEach { tab ->
+                        val scale = animateFloatAsState(if (route == tab.route) 1.15f else 1f, Motion.touch, label = "tab")
                         NavigationBarItem(
                             selected = route == tab.route,
                             onClick = { nav.open(tab) },
-                            icon = { Icon(tab.icon, null) },
+                            icon = { Icon(tab.icon, null, Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }) },
                             label = { Text(stringResource(tab.label)) },
                         )
                     }
@@ -108,11 +128,19 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
         },
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
     ) { padding ->
-        NavHost(nav, startDestination = Tab.HOME.route, modifier = Modifier.padding(padding)) {
-            composable(Tab.HOME.route) { HomeScreen(go) }
-            composable(Tab.HISTORY.route) { HistoryScreen(go) }
-            composable(Tab.LIBRARY.route) { LibraryScreen(go) }
-            composable(Tab.SETTINGS.route) { SettingsScreen(go) }
+        // Only the tabs make room for the bar. If everything did, the whole screen would jump once the bar has slid away.
+        val tabs = Modifier.padding(padding)
+        NavHost(
+            nav, startDestination = Tab.HOME.route,
+            enterTransition = { Motion.enter(direction(1)) },
+            exitTransition = { if (targetState.route == VIEWER) fadeOut(Motion.rowOut) else Motion.exit(direction(1)) },
+            popEnterTransition = { if (initialState.route == VIEWER) Motion.still else Motion.enter(direction(-1)) },
+            popExitTransition = { Motion.exit(direction(-1)) },
+        ) {
+            composable(Tab.HOME.route) { Box(tabs) { HomeScreen(go) } }
+            composable(Tab.HISTORY.route) { Box(tabs) { HistoryScreen(go) } }
+            composable(Tab.LIBRARY.route) { Box(tabs) { LibraryScreen(go) } }
+            composable(Tab.SETTINGS.route) { Box(tabs) { SettingsScreen(go) } }
             composable(
                 RESULT,
                 listOf(
@@ -124,7 +152,7 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
             composable("login/{platform}") {
                 LoginScreen(Platform.valueOf(it.arguments?.getString("platform")!!), go)
             }
-            composable("viewer?uri={uri}&type={type}") {
+            composable(VIEWER, enterTransition = { Motion.zoomIn }, popExitTransition = { Motion.zoomOut }) {
                 ViewerScreen(
                     it.arguments?.getString("uri").orEmpty(),
                     MediaType.valueOf(it.arguments?.getString("type")!!),

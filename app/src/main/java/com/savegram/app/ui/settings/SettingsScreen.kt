@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -176,6 +177,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                 }
                 Item(stringResource(R.string.login_to, platform.label), null) { go.login(platform) }
             }
+            SliderSetting(R.string.cool_down, s.coolDownMinutes, 1..30, R.string.cool_down_hint) { v -> vm.update { it.copy(coolDownMinutes = v) } }
         }
 
         Section(R.string.section_downloads) {
@@ -184,7 +186,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                 R.string.name_template, s.nameTemplate,
                 FileNamer.name(s.nameTemplate, Platform.TIKTOK, "username", 1_760_000_000, "7301234567890123456", 0) + ".mp4",
             ) { v -> vm.update { it.copy(nameTemplate = v) } }
-            Parallel(s.parallel) { v -> vm.update { it.copy(parallel = v) } }
+            SliderSetting(R.string.parallel, s.parallel, 1..5) { v -> vm.update { it.copy(parallel = v) } }
             ChoiceSetting(
                 R.string.quality, s.quality,
                 listOf(Quality.BEST to R.string.quality_best, Quality.HD720 to R.string.quality_720, Quality.SMALLEST to R.string.quality_small),
@@ -254,13 +256,19 @@ private fun Toggle(title: Int, hint: Int?, value: Boolean, onChange: (Boolean) -
 )
 
 @Composable
-private fun Parallel(value: Int, onChange: (Int) -> Unit) {
+private fun SliderSetting(title: Int, value: Int, range: IntRange, hint: Int? = null, onChange: (Int) -> Unit) {
     var live by remember(value) { mutableFloatStateOf(value.toFloat()) }
     ListItem(
-        headlineContent = { Text(stringResource(R.string.parallel, live.toInt())) },
+        headlineContent = { Text(stringResource(title, live.roundToInt())) },
         supportingContent = {
-            // Saved on release only: every saved change restarts the download worker.
-            Slider(live, { live = it }, valueRange = 1f..5f, steps = 3, onValueChangeFinished = { onChange(live.toInt()) })
+            Column {
+                if (hint != null) Text(stringResource(hint))
+                // Saved on release only: every change of the parallel downloads restarts the download worker.
+                Slider(
+                    live, { live = it }, valueRange = range.first.toFloat()..range.last.toFloat(), steps = range.last - range.first - 1,
+                    onValueChangeFinished = { onChange(live.roundToInt()) },
+                )
+            }
         },
     )
 }

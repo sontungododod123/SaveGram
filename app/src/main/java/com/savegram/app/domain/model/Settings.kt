@@ -1,6 +1,7 @@
 package com.savegram.app.domain.model
 
 import com.savegram.app.domain.FileNamer
+import com.savegram.app.domain.link.LinkParser
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -14,6 +15,19 @@ data class AppSettings(
     val autoDownloadOnShare: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val debugLog: Boolean = false,
-)
+    /** How long an account rests after the platform asked to slow down. */
+    val coolDownMinutes: Int = 10,
+    /** Links the user looked up, latest first. */
+    val searches: List<String> = emptyList(),
+) {
+    /** The part after "?" only tracks who shared a link. */
+    fun withSearches(links: List<String>) = copy(
+        searches = (links.map { it.substringBefore('?') } + searches).distinctBy { LinkParser.parse(it) ?: it }.take(MAX_SEARCHES),
+    )
+
+    private companion object {
+        const val MAX_SEARCHES = 30
+    }
+}
 
 data class Account(val platform: Platform, val userId: String, val username: String, val active: Boolean)

@@ -43,6 +43,6 @@ class SaveGramApp : Application(), Configuration.Provider, SingletonImageLoader.
             add(OkHttpNetworkFetcherFactory(callFactory = { client.get() }))
             add(VideoFrameDecoder.Factory())
         }
-        .crossfade(true)
+        .crossfade(120)
         .build()
 }

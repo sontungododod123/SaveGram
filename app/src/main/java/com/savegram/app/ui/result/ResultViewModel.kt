@@ -84,6 +84,7 @@ class ResultViewModel @Inject constructor(
         _ui.value = ResultUi(remaining = inputs.size, noLink = inputs.isEmpty())
         job = viewModelScope.launch {
             val config = settings.settings.first()
+            if (shared) settings.update { it.withSearches(inputs) }
             inputs.forEach { analyse(it) }
             val ui = _ui.value
             val profile = ui.profiles.singleOrNull()

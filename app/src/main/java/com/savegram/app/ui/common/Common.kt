@@ -14,7 +14,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -48,9 +48,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -113,12 +116,17 @@ fun BackButton(onClick: () -> Unit) = IconButton(onClick) {
     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
 }
 
-/** Pulsing placeholder while content loads. */
+/** Placeholder with a light passing over it while content loads. The position is read while drawing, so nothing recomposes. */
 fun Modifier.skeleton(): Modifier = composed {
-    val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
-        0.35f, 0.9f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "alpha",
+    val position = rememberInfiniteTransition(label = "skeleton").animateFloat(
+        -1f, 2f, infiniteRepeatable(tween(1_000, easing = LinearEasing)), label = "light",
     )
-    alpha(pulse).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    val light = lerp(base, MaterialTheme.colorScheme.onSurfaceVariant, 0.18f)
+    clip(RoundedCornerShape(6.dp)).drawBehind {
+        val x = size.width * position.value
+        drawRect(Brush.linearGradient(listOf(base, light, base), Offset(x, 0f), Offset(x + size.width, size.height)))
+    }
 }
 
 /** Thumbnail with a badge telling what it is. [model] may be a URL or a gallery URI; videos show their first frame. */
