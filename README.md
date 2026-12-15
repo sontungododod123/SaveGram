@@ -4,6 +4,14 @@ App Android tải video, ảnh, story từ TikTok và Instagram. Viết bằng K
 
 > Chỉ dùng cho mục đích cá nhân. Tôn trọng bản quyền của chủ nội dung. App không vượt qua tài khoản riêng tư và không tự giải CAPTCHA.
 
+## Tải app
+
+### [⬇ Tải SaveGram.apk](https://github.com/sontungododod123/SaveGram/releases/latest/download/SaveGram.apk)
+
+Link này luôn trỏ tới bản mới nhất, không cần đăng nhập GitHub. Mở bằng điện thoại Android 8.0 trở lên, tải về rồi bấm vào file để cài. Nếu được hỏi, cho phép trình duyệt cài ứng dụng.
+
+Khi có bản mới, app tự báo và tải. Muốn kiểm tra ngay thì vào **Cài đặt → Kiểm tra bản cập nhật**.
+
 ## Yêu cầu
 
 | Thứ cần có | Phiên bản |
@@ -68,7 +76,23 @@ Mỗi khi app được mở hoặc quay lại màn hình, nó hỏi máy chủ x
 
 App vẫn mở bình thường khi không hỏi được máy chủ, và cho bấm **Để sau** khi file phát hành bị lỗi (sai checksum, sai khoá ký, sai phiên bản, không tải được).
 
-### Chuẩn bị, chỉ làm một lần
+### Cách 1: phát hành từ máy này
+
+Cần có `savegram.jks` và `keystore.properties` ở thư mục gốc. Chạy hai lệnh, đổi `1.1.0` thành số lớn hơn bản trước:
+
+```powershell
+.\gradlew.bat testDebugUnitTest assembleRelease "-PappVersion=1.1.0" "-PupdateUrl=https://github.com/sontungododod123/SaveGram/releases/latest/download/update.json"
+```
+
+```powershell
+node tools/update-manifest.mjs https://github.com/sontungododod123/SaveGram/releases/download/v1.1.0 "Ghi chú cập nhật"
+```
+
+Sau đó vào **Releases → Draft a new release**, tạo tag `v1.1.0`, kéo **cả hai** file trong `dist/` (`SaveGram.apk` và `update.json`) vào rồi bấm **Publish release**.
+
+### Cách 2: để GitHub tự phát hành
+
+Chuẩn bị, chỉ làm một lần:
 
 1. Đưa mã nguồn lên một repo GitHub **công khai**. Repo riêng tư thì app không tải được bản mới.
 2. Tạo `savegram.jks` như bước 1 ở mục trên, alias phải là `savegram`, hai mật khẩu giống nhau.
@@ -80,9 +104,9 @@ App vẫn mở bình thường khi không hỏi được máy chủ, và cho b�
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\savegram.jks")) | Set-Clipboard
    ```
 
-### Mỗi lần ra bản mới
+4. Cũng ở trang đó, tab **Variables**, thêm `RELEASE_FROM_GITHUB` với giá trị `true`.
 
-Commit thay đổi, rồi đẩy một tag có số lớn hơn bản trước. Dòng đầu của commit sẽ hiện trong app làm ghi chú cập nhật.
+Mỗi lần ra bản mới: commit thay đổi, rồi đẩy một tag có số lớn hơn bản trước. Dòng đầu của commit sẽ hiện trong app làm ghi chú cập nhật.
 
 ```powershell
 git tag v1.1.0

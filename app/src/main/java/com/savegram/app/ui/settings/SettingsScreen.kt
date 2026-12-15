@@ -44,6 +44,8 @@ import com.savegram.app.BuildConfig
 import com.savegram.app.R
 import com.savegram.app.data.extractor.FallbackUpdater
 import com.savegram.app.data.log.AppLog
+import com.savegram.app.data.update.AppUpdater
+import com.savegram.app.data.update.CheckResult
 import com.savegram.app.domain.FileNamer
 import com.savegram.app.domain.model.Account
 import com.savegram.app.domain.model.AppSettings
@@ -74,6 +76,7 @@ class SettingsViewModel @Inject constructor(
     private val accountStore: AccountRepository,
     private val downloads: DownloadRepository,
     private val fallback: FallbackUpdater,
+    private val updater: AppUpdater,
 ) : ViewModel() {
     val settings = store.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
     val accounts = accountStore.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -81,6 +84,7 @@ class SettingsViewModel @Inject constructor(
     /** String resource, or finished text, for a toast. */
     val message = MutableStateFlow<Any?>(null)
     val updating = MutableStateFlow(false)
+    val checking = MutableStateFlow(false)
 
     fun update(change: (AppSettings) -> AppSettings) = run { store.update(change) }
     fun activate(account: Account) = run { accountStore.activate(account) }
@@ -119,6 +123,23 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun checkUpdate() {
+        if (checking.value) return
+        checking.value = true
+        run {
+            try {
+                message.value = when (updater.checkNow()) {
+                    CheckResult.NEWER -> null // the update screen takes over
+                    CheckResult.CURRENT -> R.string.update_current
+                    CheckResult.FAILED -> R.string.error_network
+                    CheckResult.OFF -> R.string.update_off
+                }
+            } finally {
+                checking.value = false
+            }
+        }
+    }
+
     private fun run(block: suspend () -> Unit) {
         viewModelScope.launch { block() }
     }
@@ -130,6 +151,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val updating by vm.updating.collectAsStateWithLifecycle()
+    val checking by vm.checking.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(message) {
         message?.let { if (it is Int) context.toast(it) else context.toast(it.toString()) }
@@ -196,13 +218,13 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
         }
 
         Section(R.string.section_about) {
+            Item(
+                stringResource(R.string.update_check),
+                if (checking) stringResource(R.string.update_checking) else stringResource(R.string.update_version, BuildConfig.VERSION_NAME),
+            ) { vm.checkUpdate() }
             Text(
                 stringResource(R.string.about_text), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "SaveGram ${BuildConfig.VERSION_NAME}", Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

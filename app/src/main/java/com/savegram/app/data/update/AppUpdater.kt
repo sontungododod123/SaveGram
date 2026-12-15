@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -47,6 +48,9 @@ enum class UpdateStep {
     BROKEN,
 }
 
+/** Answer to a check the person asked for. [OFF]: this build has no update address. */
+enum class CheckResult { NEWER, CURRENT, FAILED, OFF }
+
 data class PendingUpdate(val manifest: UpdateManifest, val step: UpdateStep, val apk: File, val fraction: Float = 0f)
 
 /**
@@ -75,9 +79,21 @@ class AppUpdater(
         if (checkedAt != 0L && System.currentTimeMillis() - checkedAt < CHECK_EVERY_MS) return
         job = scope.launch {
             lookUp()
-            if (!context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) prepare()
+            if (!metered()) prepare()
         }
     }
+
+    /** Asks the server right away. A newer version then goes the same way as one [check] finds. */
+    suspend fun checkNow(): CheckResult {
+        if (manifestUrl.isEmpty()) return CheckResult.OFF
+        job?.join()
+        val reached = _pending.value != null || withContext(Dispatchers.IO) { lookUp() }
+        val update = _pending.value ?: return if (reached) CheckResult.CURRENT else CheckResult.FAILED
+        if (update.step == UpdateStep.WAITING && !metered()) download()
+        return CheckResult.NEWER
+    }
+
+    private fun metered() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     /** Also the retry button: the release may have been corrected or withdrawn in the meantime. */
     fun download() {
@@ -90,12 +106,13 @@ class AppUpdater(
         }
     }
 
-    private fun lookUp() {
+    /** False when the server gave no usable answer. */
+    private fun lookUp(): Boolean {
         val manifest = try {
             fetchManifest()
         } catch (e: Exception) {
             AppLog.d("update", "check failed", e)
-            return
+            return false
         }
         checkedAt = System.currentTimeMillis()
         if (manifest.versionCode > installedVersion) {
@@ -104,6 +121,7 @@ class AppUpdater(
             folder.deleteRecursively() // left over from the update that brought us here
             _pending.value = null
         }
+        return true
     }
 
     /** Lets the person in although an update is due. Offered for [UpdateStep.BROKEN] only. */

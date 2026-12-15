@@ -36,6 +36,8 @@ class AppSmokeTest {
         compose.onNodeWithText(text(R.string.theme)).performScrollTo().performClick()
         compose.onNodeWithText(text(R.string.cancel)).performClick()
         compose.onNodeWithText(text(R.string.about_text)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.update_check)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.update_version, BuildConfig.VERSION_NAME)).assertIsDisplayed()
     }
 
     @Test fun bothLoginsStartFromTheHomeScreen() {

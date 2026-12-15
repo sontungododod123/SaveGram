@@ -145,6 +145,11 @@
     <string name="error_parse">Không đọc được dữ liệu. Nền tảng có thể vừa thay đổi, hãy thử cập nhật yt-dlp trong Cài đặt.</string>
     <string name="error_unknown">Đã có lỗi xảy ra. Hãy thử lại.</string>
 
+    <string name="update_check">Kiểm tra bản cập nhật</string>
+    <string name="update_version">Đang dùng phiên bản %1$s</string>
+    <string name="update_checking">Đang kiểm tra…</string>
+    <string name="update_current">Bạn đang dùng bản mới nhất</string>
+    <string name="update_off">Bản thử nghiệm này không tự cập nhật được. Hãy tải bản chính thức trên GitHub.</string>
     <string name="update_title">Đã có SaveGram %1$s</string>
     <string name="update_waiting">Bạn cần cập nhật để dùng tiếp. Máy đang dùng mạng có tính dung lượng.</string>
     <string name="update_downloading">Đang tải bản mới…</string>

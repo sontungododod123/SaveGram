@@ -7,6 +7,7 @@ import android.content.pm.Signature
 import android.net.ConnectivityManager
 import androidx.test.core.app.ApplicationProvider
 import com.savegram.app.data.update.AppUpdater
+import com.savegram.app.data.update.CheckResult
 import com.savegram.app.data.update.PendingUpdate
 import com.savegram.app.data.update.UpdateStep
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +118,28 @@ class AppUpdaterTest {
         manifestCode = 200
         apkUrl = "\"broken json"
         updater().run { check(); staysOpen(requests = 2) }
+    }
+
+    @Test fun theButtonAsksAgainAtOnceAndSaysWhatItFound() = runBlocking {
+        versionCode = 10_000
+        updater().run {
+            check()
+            staysOpen() // from here on the automatic check waits an hour
+            assertEquals(CheckResult.CURRENT, checkNow())
+            manifestCode = 500
+            assertEquals(CheckResult.FAILED, checkNow())
+            assertNull(pending.value)
+            manifestCode = 200
+            versionCode = 10_100
+            assertEquals(CheckResult.NEWER, checkNow())
+            withTimeout(10_000) { pending.first { it?.step == UpdateStep.READY } }
+        }
+        metered(true)
+        updater().run {
+            assertEquals(CheckResult.NEWER, checkNow())
+            assertEquals(UpdateStep.WAITING, pending.value?.step)
+        }
+        assertEquals(CheckResult.OFF, AppUpdater(context, OkHttpClient(), "", 1).checkNow())
     }
 
     @Test fun debugBuildsNeverCheck() {

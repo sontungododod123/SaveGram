@@ -11,7 +11,7 @@ const { versionCode, versionName, outputFile } = JSON.parse(readFileSync(built +
 if (outputFile.includes('unsigned')) throw new Error('The APK is not signed: keystore.properties is missing');
 
 const apk = readFileSync(built + outputFile);
-const name = `SaveGram-${versionName}.apk`;
+const name = 'SaveGram.apk'; // always the same, so that releases/latest/download/SaveGram.apk keeps working
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist');
 copyFileSync(built + outputFile, `dist/${name}`);

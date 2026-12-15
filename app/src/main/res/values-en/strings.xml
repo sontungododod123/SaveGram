@@ -140,6 +140,11 @@
     <string name="error_parse">Could not read the data. The platform may have changed, try updating yt-dlp in Settings.</string>
     <string name="error_unknown">Something went wrong. Please try again.</string>
 
+    <string name="update_check">Check for updates</string>
+    <string name="update_version">You have version %1$s</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_current">You have the latest version</string>
+    <string name="update_off">This test build cannot update itself. Download the official version from GitHub.</string>
     <string name="update_title">SaveGram %1$s is available</string>
     <string name="update_waiting">You need to update to continue. This device is on a metered network.</string>
     <string name="update_downloading">Downloading the new version…</string>
