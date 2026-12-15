@@ -1,0 +1,27 @@
+name: Publish
+
+# Started by tools/release.mjs: puts the files it built and signed on the Releases page.
+on:
+  push:
+    branches: ['publish/v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME#publish/}"
+          [ "v$(jq -r .versionName dist/update.json)" = "$tag" ]
+          [ "$(sha256sum dist/SaveGram.apk | cut -d' ' -f1)" = "$(jq -r .sha256 dist/update.json)" ]
+          gh release create "$tag" dist/SaveGram.apk dist/update.json --latest --target "$(git rev-parse HEAD^)" \
+            --title "SaveGram ${tag#v}" --notes "$(jq -r .notes dist/update.json)"
+          git push origin --delete "$GITHUB_REF_NAME"

@@ -10,8 +10,6 @@ permissions:
 
 jobs:
   release:
-    # Off unless the repository variable is set: releases built on the owner's PC create tags too.
-    if: vars.RELEASE_FROM_GITHUB == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

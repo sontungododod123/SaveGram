@@ -78,17 +78,13 @@ App vẫn mở bình thường khi không hỏi được máy chủ, và cho b�
 
 ### Cách 1: phát hành từ máy này
 
-Cần có `savegram.jks` và `keystore.properties` ở thư mục gốc. Chạy hai lệnh, đổi `1.1.0` thành số lớn hơn bản trước:
+Cần có `savegram.jks` và `keystore.properties` ở thư mục gốc. Commit và đẩy `main` xong thì chạy một lệnh, đổi số thành số lớn hơn bản trước:
 
 ```powershell
-.\gradlew.bat testDebugUnitTest assembleRelease "-PappVersion=1.1.0" "-PupdateUrl=https://github.com/sontungododod123/SaveGram/releases/latest/download/update.json"
+node tools/release.mjs 1.1.0 "Ghi chú cập nhật"
 ```
 
-```powershell
-node tools/update-manifest.mjs https://github.com/sontungododod123/SaveGram/releases/download/v1.1.0 "Ghi chú cập nhật"
-```
-
-Sau đó vào **Releases → Draft a new release**, tạo tag `v1.1.0`, kéo **cả hai** file trong `dist/` (`SaveGram.apk` và `update.json`) vào rồi bấm **Publish release**.
+Lệnh này chạy test, build, ký rồi gửi APK lên một nhánh tạm. `.github/workflows/publish.yml` đăng nó lên **Releases** và xoá nhánh đó. Khoá ký không rời khỏi máy. Mọi máy đang dùng bản cũ sẽ bị yêu cầu cập nhật.
 
 ### Cách 2: để GitHub tự phát hành
 
@@ -103,8 +99,6 @@ Chuẩn bị, chỉ làm một lần:
    ```powershell
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\savegram.jks")) | Set-Clipboard
    ```
-
-4. Cũng ở trang đó, tab **Variables**, thêm `RELEASE_FROM_GITHUB` với giá trị `true`.
 
 Mỗi lần ra bản mới: commit thay đổi, rồi đẩy một tag có số lớn hơn bản trước. Dòng đầu của commit sẽ hiện trong app làm ghi chú cập nhật.
 
