@@ -1,5 +1,6 @@
 package com.savegram.app.data.db
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
@@ -12,7 +13,7 @@ import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Platform
 import kotlinx.coroutines.flow.Flow
 
-@Database(entities = [DownloadTask::class], version = 1)
+@Database(entities = [DownloadTask::class], version = 2, autoMigrations = [AutoMigration(1, 2)])
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
 }
@@ -83,8 +84,8 @@ interface DownloadDao {
     @Query("UPDATE downloads SET totalBytes = :total WHERE id = :id")
     suspend fun setTotal(id: Long, total: Long)
 
-    @Query("UPDATE downloads SET url = :url WHERE id = :id")
-    suspend fun setUrl(id: Long, url: String)
+    @Query("UPDATE downloads SET url = :url, audioUrl = :audioUrl WHERE id = :id")
+    suspend fun setUrl(id: Long, url: String, audioUrl: String?)
 
     /** Rows left behind by a worker that was stopped or killed. */
     @Query("UPDATE downloads SET status = 'QUEUED' WHERE status = 'RUNNING'")

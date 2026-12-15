@@ -14,6 +14,8 @@ data class MediaVariant(
     val bitrate: Long = 0,
     val sizeBytes: Long = 0,
     val watermark: Boolean = false,
+    /** Where the sound is, for a video file that comes without it. */
+    val audioUrl: String? = null,
 )
 
 /** [MediaItem.index] of a stand-in for all files of a post, for lists that do not tell what is inside. */

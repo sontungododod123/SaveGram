@@ -27,7 +27,7 @@ internal fun parseJsonObject(text: String): JsonObject? =
 
 /** JSON that contains [text], from a web page or from an answer with one object per line. */
 internal fun objects(page: String, text: String): Sequence<JsonObject> =
-    blocks(page, "\"$text") + page.lineSequence().filter { text in it }.mapNotNull(::parseJsonObject)
+    blocks(page, "\"$text") + page.lineSequence().filter { text in it }.mapNotNull { parseJsonObject(it.removePrefix("for (;;);")) }
 
 /** The JSON in those scripts of a web page that contain [text]. */
 internal fun blocks(html: String?, text: String): Sequence<JsonObject> =

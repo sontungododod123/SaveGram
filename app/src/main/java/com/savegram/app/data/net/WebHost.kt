@@ -122,6 +122,35 @@ class WebHost @Inject constructor(
         }
     }
 
+    /**
+     * Opens [url] and hands [read] everything the page brings along or receives under one of [keys], until [read] makes
+     * something of it. Null if that never happens.
+     */
+    suspend fun <T : Any> readUntil(url: String, keys: List<String>, read: (String) -> T?): T? = onMain {
+        val marks = keys.map { "\"$it\":{" }
+        val (web, bodies) = open(url, marks)
+        val embedded = ALL_EMBEDDED.replace("MARKS", JsonArray(marks.map(::JsonPrimitive)).toString())
+        try {
+            withTimeoutOrNull(PAGE_TIMEOUT_MS) {
+                var found: T? = null
+                var known = 0
+                var polls = 0
+                while (found == null) {
+                    delay(500)
+                    val next = bodies.tryReceive()
+                    next.exceptionOrNull()?.let { throw it }
+                    val text = next.getOrNull() ?: evaluate(web, embedded)?.takeIf { it.length != known }?.also { known = it.length }
+                    if (text != null) found = withContext(Dispatchers.Default) { read(text) }
+                    // Facebook may ask first whether the story should really be opened.
+                    if (++polls == 12) web.evaluateJavascript(VIEW_STORY, null)
+                }
+                found
+            } ?: if ("/login" in web.url.orEmpty()) throw AppException(ErrorKind.LOGIN_REQUIRED) else null
+        } finally {
+            close(web)
+        }
+    }
+
     /** The highlights shown on the Facebook profile at [url] as {"list":[{id,title,cover}]}, or null if it shows none. */
     suspend fun readHighlights(url: String): String? = onMain {
         val (web, _) = open(url, emptyList())
@@ -363,6 +392,24 @@ class WebHost @Inject constructor(
               }
               return null;
             })(MARKS)"""
+
+        /** All data blocks of the page that contain one of the marks, one per line. */
+        const val ALL_EMBEDDED = """
+            (function(m){
+              var r=[],s=document.querySelectorAll('script[type="application/json"]');
+              for(var i=0;i<s.length;i++){
+                var t=s[i].textContent;
+                for(var j=0;j<m.length;j++)if(t.indexOf(m[j])>=0){r.push(t);break}
+              }
+              return r.length?r.join('\n'):null;
+            })(MARKS)"""
+
+        const val VIEW_STORY = """
+            (function(){
+              var b=document.querySelectorAll('[role="button"]');
+              for(var i=0;i<b.length;i++)
+                if(/^(click to view story|view story|(bấm|nhấp|nhấn).{0,12}xem tin)/i.test((b[i].innerText||'').trim())){b[i].click();return}
+            })()"""
 
         const val SCROLL = """
             (function(){

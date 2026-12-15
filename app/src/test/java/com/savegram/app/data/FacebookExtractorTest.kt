@@ -1,6 +1,8 @@
 package com.savegram.app.data
 
 import android.content.Context
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
 import androidx.test.core.app.ApplicationProvider
 import com.savegram.app.data.account.AccountStore
 import com.savegram.app.data.account.StoredAccount
@@ -20,6 +22,7 @@ import com.savegram.app.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -30,6 +33,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.MediaCodecInfoBuilder
+import org.robolectric.shadows.ShadowMediaCodecList
 
 /** Pages are cut down from real ones; an interceptor plays Facebook. Keys of requests made with the session start with "me ". */
 @RunWith(RobolectricTestRunner::class)
@@ -151,7 +156,7 @@ class FacebookExtractorTest {
         fun story(id: String, media: String) = """{"node":{"id":"$id","creation_time":88,"attachments":[{"media":$media}]}}"""
         answers["me /stories/444444/"] = html(
             """{"bucket":{"id":"333333","unified_stories":{"edges":[${story("UzpfSVNDOjE=", photo("300001"))}]}}},
-            {"bucket":{"id":"444444","story_bucket_owner":$actor,"unified_stories":{"edges":[${story("UzpfSVNDOjc1MDkxMTg4MjQ0OTYzMA==", photo("100001"))},
+            {"bucket":{"id":"444444","story_bucket_owner":$actor,"unified_stories_with_notes":{"edges":[${story("UzpfSVNDOjc1MDkxMTg4MjQ0OTYzMA==", photo("100001"))},
             ${story("UzpfSVNDOjc1MDkxMTg4MjQ0OTYzMQ==", video("100002"))}]}}}""",
         )
         assertEquals(ErrorKind.LOGIN_REQUIRED, extractor(loggedIn = false).kind("https://www.facebook.com/stories/444444/"))
@@ -161,6 +166,43 @@ class FacebookExtractorTest {
         assertEquals("nothing of other people", listOf("750911882449630", "750911882449631"), all.map { it.id })
         assertEquals(listOf("demo", 88L, MediaType.VIDEO), all[1].let { listOf(it.username, it.takenAt, it.items.single().type) })
         assertEquals(all[1], facebook.open(all[1].sourceUrl).single())
+    }
+
+    /** At first a story page brings the trays of friends only. That was once taken for "the story is gone". */
+    @Test fun aTrayThatIsNotThereYetIsNotEmpty() {
+        fun tray(id: String, stories: String) = """{"data":{"nodes":[{"id":"$id","unified_stories":{"edges":[$stories]}}]}}"""
+        val story = """{"node":{"id":"750911882449630","attachments":[{"media":${photo("100001")}}]}}"""
+        assertNull(FacebookParser.stories(html(tray("333333", story)), "444444", "demo"))
+        assertNull("known, but still without files", FacebookParser.stories(tray("444444", """{"node":{"id":"750911882449630"}}"""), "444444", "demo"))
+        assertEquals(0, FacebookParser.stories(tray("444444", ""), "444444", "demo")!!.size)
+        val answer = "for (;;);" + tray("333333", story) + "\n" + tray("444444", story)
+        assertEquals("750911882449630", FacebookParser.stories(answer, "444444", "demo")!!.single().id)
+        val log = FacebookParser.describeTrays(answer, "444444").joinToString()
+        assertEquals("no content in the log", false, "https" in log || "750911882449630" in log)
+    }
+
+    @Test fun largeVideosComeWithTheirSound() {
+        fun file(kind: String, codec: String, size: String, url: String) =
+            """<Representation id="1" mimeType="$kind/mp4" codecs="$codec" bandwidth="900" $size FBQualityLabel="x"><BaseURL>$url?a=1&amp;b=2</BaseURL></Representation>"""
+        val manifest = "<MPD>" + file("video", "vp09.00.40", """width="1080" height="1920"""", "https://v/1080.mp4") +
+            file("video", "vp09.00.40", """width="720" height="1280"""", "https://v/720.mp4") +
+            file("video", "av01.0.12M", """width="1440" height="2560"""", "https://v/1440.mp4") + file("audio", "mp4a.40.5", "", "https://v/sound.mp4") + "</MPD>"
+        // Seen on real pages: one place has the ready-made files, another one the manifest.
+        answers["/reel/555555/"] = html("""{"video":{"id":"555555","width":1080,"height":1920,"dash_manifest_xml_string":${JsonPrimitive(manifest)}}},{"video":${video("555555")}}""")
+        fun variants() = extractor(loggedIn = false).open("https://www.facebook.com/reel/555555").single().items.single().variants
+        assertEquals("nothing this phone cannot play", listOf(720, 360), variants().map { it.width })
+        val format = MediaFormat.createVideoFormat("video/x-vnd.on2.vp9", 4096, 4096)
+        ShadowMediaCodecList.reset() // the list is read once
+        ShadowMediaCodecList.addCodec(
+            MediaCodecInfoBuilder.newBuilder().setName("vp9").setCapabilities(
+                MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setMediaFormat(format)
+                    .setProfileLevels(arrayOf(MediaCodecInfo.CodecProfileLevel().apply { profile = 1; level = 0x2000 })).setColorFormats(intArrayOf(1)).build(),
+            ).build(),
+        )
+        assertEquals(listOf(1080 to true, 720 to false, 360 to false), variants().map { it.width to (it.audioUrl != null) })
+        val best = variants().first()
+        assertEquals(listOf(1080, 1920, "https://v/1080.mp4?a=1&b=2", "https://v/sound.mp4?a=1&b=2"), listOf(best.width, best.height, best.url, best.audioUrl))
+        ShadowMediaCodecList.reset()
     }
 
     @Test fun smallParts() {

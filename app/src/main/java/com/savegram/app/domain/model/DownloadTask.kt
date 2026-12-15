@@ -31,6 +31,8 @@ data class DownloadTask(
     val mime: String? = null,
     val outputUri: String? = null,
     val finishedAt: Long = 0,
+    /** Set when [url] is a video without sound: both files are joined after the download. */
+    val audioUrl: String? = null,
 )
 
 data class Progress(val bytes: Long, val total: Long) {

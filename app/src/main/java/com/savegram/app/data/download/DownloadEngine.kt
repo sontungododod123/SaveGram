@@ -124,9 +124,13 @@ class DownloadEngine @Inject constructor(
 
     fun discardPartial(id: Long) {
         part(id).delete()
+        sound(id).delete()
     }
 
     private fun part(id: Long) = File(partials, "$id.part")
+
+    /** The separate sound of a video, only there once it is complete. */
+    private fun sound(id: Long) = File(partials, "$id.sound")
 
     private suspend fun measureSpeed() {
         while (true) {
@@ -142,9 +146,9 @@ class DownloadEngine @Inject constructor(
         val part = part(task.id)
         try {
             if (task.itemIndex < 0) return expand(task)
-            transfer(task, part)
+            val sound = transfer(task, part)
             // Once the file goes to the gallery the row must follow, or a late "pause" would save it twice.
-            withContext(Dispatchers.IO + NonCancellable) { finish(task, part) }
+            withContext(Dispatchers.IO + NonCancellable) { finish(task, part, sound) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -173,25 +177,32 @@ class DownloadEngine @Inject constructor(
     private suspend fun post(target: LinkTarget?, task: DownloadTask): MediaPost =
         media.extract(target ?: throw AppException(ErrorKind.BAD_LINK)).find { it.id == task.postId } ?: throw AppException(ErrorKind.DELETED)
 
-    private suspend fun transfer(task: DownloadTask, part: File) {
-        var url = task.url
+    /** Fetches the file into [part]. Returns the file with the sound if that comes separately. */
+    private suspend fun transfer(task: DownloadTask, part: File): File? {
+        var source = task
         var total = task.totalBytes
         var refreshed = false
         var attempt = 0
         while (true) {
             try {
-                if (url.isEmpty()) {
+                if (source.url.isEmpty()) {
                     refreshed = true
-                    url = freshUrl(task)
+                    source = fresh(task)
+                }
+                val sound = source.audioUrl?.let { url ->
+                    sound(task.id).also { file ->
+                        val partial = File(partials, "${task.id}.sound.part")
+                        if (!file.exists()) downloader.download(url, partial).also { partial.renameTo(file) }
+                    }
                 }
                 var lastShown = 0L
                 downloader.download(
-                    url, part, total,
+                    source.url, part, total,
                     onTotal = {
                         total = it
                         dao.setTotal(task.id, it)
-                        // Twice the size: the file is copied into the gallery before the partial one goes away.
-                        if (partials.usableSpace < it * 2 + SPARE_BYTES) throw AppException(ErrorKind.NO_SPACE)
+                        // Twice the size: the file is copied into the gallery before the partial one goes away. Joining makes one more.
+                        if (partials.usableSpace < it * (if (sound == null) 2 else 3) + SPARE_BYTES) throw AppException(ErrorKind.NO_SPACE)
                     },
                     onBytes = { read, done, size ->
                         received.addAndGet(read.toLong())
@@ -202,13 +213,13 @@ class DownloadEngine @Inject constructor(
                         }
                     },
                 )
-                return
+                return sound
             } catch (e: HttpStatusException) {
                 when {
                     // Signed links expire, which is normal for a long queue: ask the post page for a new one, once.
                     e.code in 400..410 && !refreshed -> {
                         refreshed = true
-                        url = freshUrl(task)
+                        source = fresh(task)
                     }
                     (e.code < 500 && e.code != 429) || ++attempt > MAX_RETRIES -> throw e
                     else -> backOff(attempt)
@@ -222,7 +233,8 @@ class DownloadEngine @Inject constructor(
 
     private suspend fun backOff(attempt: Int) = delay((1_000L shl attempt) + Random.nextLong(1_000))
 
-    private suspend fun freshUrl(task: DownloadTask): String {
+    /** [task] with addresses that were looked up just now. */
+    private suspend fun fresh(task: DownloadTask): DownloadTask {
         val target = LinkParser.parse(task.sourceUrl) ?: throw AppException(ErrorKind.BAD_LINK)
         val item = if (target is LinkTarget.Profile) {
             media.avatar(media.profile(target.platform, target.username)) // the only file whose source is a profile
@@ -231,25 +243,30 @@ class DownloadEngine @Inject constructor(
             if (task.type == MediaType.AUDIO && !task.extractAudio) post.audio else post.items.find { it.index == task.itemIndex }
         }
         val config = settings.settings.first()
-        val url = item?.pick(config.quality, config.watermark)?.url ?: throw AppException(ErrorKind.PARSE, "no URL in post")
-        dao.setUrl(task.id, url)
-        return url
+        val variant = item?.pick(config.quality, config.watermark) ?: throw AppException(ErrorKind.PARSE, "no URL in post")
+        val found = DownloadRequest(item, variant, task.extractAudio).toTask(task.createdAt)
+        dao.setUrl(task.id, found.url, found.audioUrl)
+        return task.copy(url = found.url, audioUrl = found.audioUrl)
     }
 
-    private suspend fun finish(task: DownloadTask, part: File) {
-        val audio = File(partials, "${task.id}.m4a")
+    private suspend fun finish(task: DownloadTask, part: File, sound: File?) {
+        val made = File(partials, "${task.id}.out")
         try {
             if (FileKind.of(part, if (task.extractAudio) MediaType.VIDEO else task.type) == null) {
                 part.delete()
                 throw AppException(ErrorKind.PARSE, "server sent something that is not media")
             }
-            val file = if (task.extractAudio) audio.also { AudioExtractor.extract(part, it) } else part
+            val file = when {
+                task.extractAudio -> made.also { AudioExtractor.extract(part, it) }
+                sound != null -> made.also { AvJoiner.join(context, part, sound, it) }
+                else -> part
+            }
             val kind = FileKind.of(file, task.type) ?: throw AppException(ErrorKind.PARSE)
             val saved = saver.publish(file, kind, task)
             dao.setDone(task.id, saved.name, saved.mime, saved.uri.toString(), file.length(), System.currentTimeMillis())
-            part.delete()
+            discardPartial(task.id)
         } finally {
-            audio.delete()
+            made.delete()
         }
     }
 

@@ -122,11 +122,12 @@ class DownloadRepositoryImpl @Inject constructor(
 
 internal fun DownloadRequest.toTask(now: Long): DownloadTask {
     val type = if (extractAudio) MediaType.AUDIO else item.type
+    val sound = variant?.audioUrl
     return DownloadTask(
         mediaKey = mediaKey(item.platform, item.postId, item.index, type),
         platform = item.platform, username = item.username, postId = item.postId, itemIndex = item.index,
         type = type, extractAudio = extractAudio,
-        url = variant?.url.orEmpty(), sourceUrl = item.sourceUrl, thumbnailUrl = item.thumbnailUrl,
+        url = sound?.takeIf { extractAudio } ?: variant?.url.orEmpty(), audioUrl = sound?.takeIf { !extractAudio }, sourceUrl = item.sourceUrl, thumbnailUrl = item.thumbnailUrl,
         caption = item.caption, takenAt = item.takenAt, createdAt = now,
     )
 }

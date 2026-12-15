@@ -1,6 +1,19 @@
 package com.savegram.app.data
 
 import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.Json
+import kotlin.math.abs
+import java.io.File
+import com.savegram.app.domain.repository.DownloadRequest
+import com.savegram.app.data.download.toTask
+import com.savegram.app.data.download.AvJoiner
+import androidx.media3.inspector.MediaExtractorCompat
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.savegram.app.data.db.AppDatabase
@@ -52,6 +65,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Runs the real queue against a real database and a local server; only the gallery is simulated. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
+@OptIn(UnstableApi::class)
 class DownloadEngineTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
@@ -89,6 +103,9 @@ class DownloadEngineTest {
     }
     private val engine = DownloadEngine(context, dao, media, settings, MediaSaver(context, settings), OkHttpClient())
 
+    /** Two seconds of a NASA video as Facebook serves them, VP9 and AAC. */
+    private fun clip(name: String) = javaClass.getResource("/av_${name.removePrefix("/")}.mp4")!!.readBytes()
+
     @Before fun start() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -99,6 +116,7 @@ class DownloadEngineTest {
                     "/ok" -> MockResponse.Builder().body(Buffer().write(jpeg)).build()
                     "/mp4" -> MockResponse.Builder().body(Buffer().writeInt(24).writeUtf8("ftypisom").write(ByteArray(5_000))).build()
                     "/slow" -> MockResponse.Builder().body(Buffer().write(jpeg)).bodyDelay(30, TimeUnit.SECONDS).build()
+                    "/video", "/sound" -> MockResponse.Builder().body(Buffer().write(clip(request.url.encodedPath))).build()
                     "/html" -> MockResponse(body = "<!DOCTYPE html><html></html>")
                     else -> MockResponse(code = 403)
                 }
@@ -165,6 +183,63 @@ class DownloadEngineTest {
         assertEquals(DownloadStatus.FAILED to ErrorKind.DELETED, gone.status to gone.error)
         assertEquals(DownloadStatus.FAILED to ErrorKind.PARSE, html.status to html.error)
         assertEquals(DownloadStatus.DONE, fine.status)
+    }
+
+    @Test fun videoAndSoundAreJoined() {
+        val both = task("Both1111111", "/video").copy(type = MediaType.VIDEO, audioUrl = server.url("/sound").toString())
+        val (joined, expired) = run(both, both.copy(mediaKey = "x", postId = "AlbumBoth11", itemIndex = 2, sourceUrl = "https://www.instagram.com/p/AlbumBoth11/", audioUrl = server.url("/403").toString()))
+        assertEquals(DownloadStatus.DONE to "video/mp4", joined.status to joined.mime)
+        val size = clip("video").size + clip("sound").size
+        assertTrue("${joined.totalBytes} of $size bytes", joined.totalBytes > size * 9L / 10)
+        assertEquals("an expired sound is looked up like any other file", DownloadStatus.DONE to 1, expired.status to lookUps)
+        assertEquals("nothing is left behind", emptyList<String>(), File(context.noBackupFilesDir, "partial").list()!!.toList())
+    }
+
+    @Test fun joiningKeepsEveryFrame() {
+        val files = listOf("video", "sound").map { name -> File(context.cacheDir, name).apply { writeBytes(clip(name)) } }
+        val output = File(context.cacheDir, "joined.mp4")
+        AvJoiner.join(context, files[0], files[1], output)
+        fun samples(file: File, track: Int): List<Pair<Long, Long>> = MediaExtractorCompat(context).run {
+            setDataSource(Uri.fromFile(file), 0)
+            selectTrack(track)
+            generateSequence { if (sampleTrackIndex < 0) null else (sampleTime to sampleSize).also { advance() } }.toList().also { release() }
+        }
+        files.forEachIndexed { track, file ->
+            val before = samples(file, 0).filter { it.first >= 0 }
+            val after = samples(output, track)
+            assertTrue("${before.size}", before.size > 20)
+            assertEquals(before.map { it.second }, after.map { it.second })
+            before.zip(after).forEach { (a, b) -> assertTrue("$a became $b", abs(a.first - b.first) < 1_000) }
+        }
+    }
+
+    @Test fun onlyTheSoundIsFetchedWhenNothingElseIsWanted() {
+        val item = MediaItem(Platform.FACEBOOK, "1", 0, "demo", MediaType.VIDEO, listOf(MediaVariant("v", audioUrl = "a")), "")
+        assertEquals("a" to null, DownloadRequest(item, item.variants[0], extractAudio = true).toTask(0).let { it.url to it.audioUrl })
+        assertEquals("v" to "a", DownloadRequest(item, item.variants[0]).toTask(0).let { it.url to it.audioUrl })
+    }
+
+    /** Version 1 is what everybody has who installed the app before 1.0.10. */
+    @Test fun oldHistoryIsKept() = runBlocking {
+        val schema = Json.parseToJsonElement(File("schemas/com.savegram.app.data.db.AppDatabase/1.json").readText()).jsonObject.getValue("database").jsonObject
+        context.openOrCreateDatabase("old.db", 0, null).use { old ->
+            schema.getValue("entities").jsonArray.forEach { entity ->
+                old.execSQL(entity.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", "downloads"))
+            }
+            schema.getValue("entities").jsonArray.flatMap { it.jsonObject.getValue("indices").jsonArray }.forEach {
+                old.execSQL(it.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", "downloads"))
+            }
+            schema.getValue("setupQueries").jsonArray.forEach { old.execSQL(it.jsonPrimitive.content) }
+            old.execSQL(
+                """INSERT INTO downloads (mediaKey, platform, username, postId, itemIndex, type, extractAudio, url, sourceUrl, caption, takenAt, createdAt,
+                status, totalBytes, finishedAt) VALUES ('k','TIKTOK','demo','1',0,'VIDEO',0,'u','s','Hi',1,2,'DONE',3,4)""",
+            )
+            old.version = 1
+        }
+        val opened = Room.databaseBuilder(context, AppDatabase::class.java, "old.db").build()
+        val row = opened.downloads().get(1)!!
+        opened.close()
+        assertEquals(listOf("k", "Hi", DownloadStatus.DONE, 3L, null), listOf(row.mediaKey, row.caption, row.status, row.totalBytes, row.audioUrl))
     }
 
     @Test fun pausingStopsARunningTransferAtOnce() = runBlocking {

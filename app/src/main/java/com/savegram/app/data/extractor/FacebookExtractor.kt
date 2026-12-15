@@ -53,7 +53,8 @@ internal class FacebookExtractor @Inject constructor(
 
     override suspend fun extract(target: LinkTarget): List<MediaPost> = when (target) {
         is LinkTarget.Post -> listOf(post(target))
-        is LinkTarget.Story -> stories(target.username, null).filter { target.id == null || it.id == target.id }
+        is LinkTarget.Story -> (stories(target.username, null) ?: throw AppException(ErrorKind.PARSE, "no such tray"))
+            .filter { target.id == null || it.id == target.id }
         else -> throw AppException(ErrorKind.BAD_LINK)
     }.ifEmpty { throw AppException(ErrorKind.DELETED) }
 
@@ -132,17 +133,18 @@ internal class FacebookExtractor @Inject constructor(
         )
     }
 
-    /** Guests are sent to the login page. Reading the page does not tell its owner; only the browser, the second choice, might. */
-    private suspend fun stories(bucket: String, username: String?): List<MediaPost> {
+    /**
+     * Guests are sent to the login page. The page itself only brings the trays of friends and loads any other one later, so
+     * mostly the browser has to open it. It is closed as soon as the stories have arrived, before they play.
+     */
+    private suspend fun stories(bucket: String, username: String?): List<MediaPost>? {
         requireLogin()
         val path = "stories/$bucket/"
-        FacebookParser.stories(page(path), bucket, username)?.let {
-            AppLog.d("facebook", "${it.size} stories")
-            return it
-        }
-        AppLog.d("facebook", "story page without data, opening it in WebView")
-        return FacebookParser.stories(watch(path, listOf(FacebookParser.STORIES), scroll = false), bucket, username)
-            ?: throw AppException(ErrorKind.PARSE, "no stories")
+        fun read(page: String) = FacebookParser.stories(page, bucket, username)
+            .also { if (it == null) FacebookParser.describeTrays(page, bucket).forEach { line -> AppLog.d("facebook", line) } }
+        val found = read(page(path)) ?: limited { web.readUntil(platform.homeUrl + path, FacebookParser.STORIES, ::read) }
+        AppLog.d("facebook", "${found?.size} stories")
+        return found
     }
 
     private fun path(url: String) = url.removePrefix(platform.homeUrl)
@@ -182,10 +184,13 @@ internal class FacebookExtractor @Inject constructor(
 
     private fun request(path: String) = Request.Builder().url(platform.homeUrl + path).headers(PAGE_HEADERS.toHeaders()).build()
 
-    private suspend fun watch(path: String, keys: List<String>, scroll: Boolean): String {
+    private suspend fun watch(path: String, keys: List<String>, scroll: Boolean): String =
+        limited { web.readPage(platform.homeUrl + path, keys, scroll) }
+
+    private suspend fun <T> limited(read: suspend () -> T): T {
         gate.await(platform, RequestGate.PROFILE_PAGE)
         try {
-            return web.readPage(platform.homeUrl + path, keys, scroll)
+            return read()
         } catch (e: AppException) {
             throw if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT) gate.block(platform, e.kind) else e
         }

@@ -1,5 +1,7 @@
 package com.savegram.app.data.extractor
 
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.Highlight
@@ -18,11 +20,14 @@ import kotlinx.serialization.json.JsonObject
 internal object FacebookParser {
     /** Names of the lists on the Photos, Videos and Reels tabs of a profile. */
     val LISTS = listOf("pageItems", "all_videos", "aggregated_fb_shorts")
-    const val STORIES = "unified_stories"
+    val STORIES = listOf("unified_stories", "unified_stories_with_notes")
 
     private val VIDEO_LINK = Regex("""facebook\.com/(?:(reel)/|watch/?\?v=|[^/]+/videos/(?:[^/]+/)?)(\d{5,25})""")
     private val USER_ID = Regex(""""userID":"(\d+)"""")
     private val VIEWER = Regex(""""NAME":("(?:[^"\\]|\\.)+")""")
+    private val REPRESENTATION = Regex("""<Representation([^>]*)>.*?<BaseURL>([^<]*)</BaseURL>""", RegexOption.DOT_MATCHES_ALL)
+    private val ATTRIBUTE = Regex("""(\w+)="([^"]*)"""")
+    private val MIMES = mapOf("av01" to "video/av01", "vp09" to "video/x-vnd.on2.vp9", "avc1" to "video/avc", "hvc1" to "video/hevc", "hev1" to "video/hevc")
     private val COUNT = Regex("""([\d.,]+)\s*(K|M|B|nghìn|triệu|tỷ)?""", RegexOption.IGNORE_CASE)
 
     /** Shown for content that is gone as well as for content this visitor may not see. Every page names this component, only such a page uses it. */
@@ -101,7 +106,7 @@ internal object FacebookParser {
 
     private data class Media(val type: MediaType, val variants: List<MediaVariant>, val thumbnail: String?, val seconds: Int = 0)
 
-    /** A "Photo" or "Video" object. Only ready-made video files are used: larger sizes come without sound. */
+    /** A "Photo" or "Video" object. */
     private fun media(json: JsonElement?): Media? = when (json.str("__typename")) {
         "Photo" -> {
             val sizes = listOf("viewer_image", "photo_image", "full_image", "image").mapNotNull { json.at(it) }
@@ -129,13 +134,35 @@ internal object FacebookParser {
         }
         return Media(
             MediaType.VIDEO,
-            listOfNotNull(
+            large(json) + listOfNotNull(
                 variant(url("HD", "browser_native_hd_url", "playable_url_quality_hd"), 720),
                 variant(url("SD", "browser_native_sd_url", "playable_url"), 360),
             ).distinctBy { it.url },
             cover(json), (json.int("playable_duration_in_ms") / 1000).takeIf { it > 0 } ?: json.int("length_in_second"),
         )
     }
+
+    /** Sizes above the ready-made 720 pixels. They come as video and sound apart, and in formats not every phone can play. */
+    private fun large(json: JsonElement?): List<MediaVariant> {
+        val manifest = walk(json).firstNotNullOfOrNull { it.str("dash_manifest_xml_string") ?: it.str("manifest_xml") } ?: return emptyList()
+        val files = REPRESENTATION.findAll(manifest).mapNotNull { match ->
+            val (attributes, url) = match.destructured
+            attributes.takeIf { url.isNotBlank() }?.let { text -> ATTRIBUTE.findAll(text).associate { it.groupValues[1] to it.groupValues[2] } + ("url" to url.trim().replace("&amp;", "&")) }
+        }.toList()
+        val sound = files.filter { it["mimeType"] == "audio/mp4" && it["codecs"].orEmpty().startsWith("mp4a") }
+            .maxByOrNull { it["bandwidth"]?.toLongOrNull() ?: 0 }?.get("url") ?: return emptyList()
+        return files.mapNotNull { file ->
+            val width = file["width"]?.toIntOrNull() ?: return@mapNotNull null
+            val height = file["height"]?.toIntOrNull() ?: return@mapNotNull null
+            val mime = MIMES[file["codecs"].orEmpty().substringBefore('.')] ?: return@mapNotNull null
+            MediaVariant(file.getValue("url"), width, height, file["bandwidth"]?.toLongOrNull() ?: 0, audioUrl = sound)
+                .takeIf { minOf(width, height) > 720 && canPlay(mime, width, height) }
+        }.sortedWith(compareByDescending<MediaVariant> { it.width }.thenByDescending { it.bitrate }).distinctBy { it.width to it.height }
+    }
+
+    private fun canPlay(mime: String, width: Int, height: Int) = runCatching {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(MediaFormat.createVideoFormat(mime, width, height))
+    }.getOrNull() != null
 
     private fun post(
         id: String, username: String, name: String, caption: String, takenAt: Long, url: String, media: List<Media>,
@@ -156,14 +183,19 @@ internal object FacebookParser {
     }
 
     private fun single(page: List<JsonObject>, target: LinkTarget.Post): Found? {
-        val (block, json) = page.asSequence().flatMap { block -> walk(block).filter { it.str("id") == target.id }.map { block to it } }
+        val found = page.asSequence().flatMap { block -> walk(block).filter { it.str("id") == target.id }.map { block to it } }
             .mapNotNull { (block, json) ->
                 // Reels leave the type out.
                 val media = if (json.str("__typename") == "Photo") media(json) else video(json)
                 media?.takeIf { it.variants.isNotEmpty() }?.let { Triple(block, json, it) }
-            }
-            .maxByOrNull { it.third.variants.first().width }?.let { it.first to (it.second to it.third) } ?: return null
-        val (source, media) = json
+            }.toList()
+        val (block, source, best) = found.maxByOrNull { it.third.variants.first().width } ?: return null
+        // The page describes a video in several places, some with the ready-made files and some with the large ones only.
+        val media = if (best.type == MediaType.IMAGE) best else best.copy(
+            variants = found.flatMap { it.third.variants }.sortedWith(compareByDescending<MediaVariant> { it.width }.thenBy { it.audioUrl != null })
+                .distinctBy { it.width to it.height }.let { all -> all.filter { it.width > 0 }.ifEmpty { all } },
+            thumbnail = found.firstNotNullOfOrNull { it.third.thumbnail }, seconds = found.maxOf { it.third.seconds },
+        )
         // Other pictures and videos on the page belong to other stories, so the one in the same block is asked first.
         val nearby = sequenceOf(source).flatMap(::walk) + walk(block) + page.asSequence().flatMap(::walk)
         val owner = source.str("owner", "id")
@@ -217,14 +249,22 @@ internal object FacebookParser {
         },
     )
 
-    /** The stories of the tray [bucket], which is what highlights are as well; null when [page] holds no stories at all. */
+    private fun edges(tray: JsonElement?) = STORIES.flatMap { tray.list(it, "edges") }
+
+    private fun trays(page: String) = objects(page, STORIES[0]).flatMap(::walk).filter { o -> STORIES.any { o.at(it, "edges") is JsonArray } }
+
+    private fun isTray(tray: JsonObject, bucket: String) = tray.values.any { it.str()?.endsWith(bucket) == true }
+
+    /**
+     * The stories of the tray [bucket], which is what highlights are as well. Null when [page] does not hold them (yet): it
+     * also brings the trays of the viewer's friends, and at first that is often all it brings.
+     */
     fun stories(page: String, bucket: String, username: String?): List<MediaPost>? {
-        val trays = objects(page, STORIES).flatMap(::walk).filter { it.at(STORIES, "edges") is JsonArray }.toList().ifEmpty { return null }
-        // The page also loads the trays of other people, to go on with them.
-        val tray = trays.filter { it.str("id") == bucket }.maxByOrNull { it.list(STORIES, "edges").size } ?: return emptyList()
-        val owner = walk(tray).mapNotNull { it.at("story_bucket_owner") ?: it.at("owner") }.firstOrNull { it.str("name") != null }
+        val mine = trays(page).filter { isTray(it, bucket) }.toList().ifEmpty { return null }
+        if (mine.all { edges(it).isEmpty() }) return emptyList()
+        val owner = mine.asSequence().flatMap(::walk).mapNotNull { it.at("story_bucket_owner") ?: it.at("owner") }.firstOrNull { it.str("name") != null }
         val user = username ?: vanity(owner.str("url")) ?: owner.str("id") ?: bucket
-        return tray.list(STORIES, "edges").mapNotNull { edge ->
+        return mine.flatMap(::edges).mapNotNull { edge ->
             val node = edge.at("node")
             val raw = node.str("id") ?: return@mapNotNull null
             val media = walk(node.at("attachments")).mapNotNull(::media).firstOrNull { it.variants.isNotEmpty() } ?: return@mapNotNull null
@@ -232,8 +272,16 @@ internal object FacebookParser {
                 LinkParser.facebookStoryId(raw) ?: raw, user, owner.str("name").orEmpty(), "", date(walk(node)),
                 "https://www.facebook.com/stories/$bucket/$raw/", listOf(media),
             )
-        }
+        }.distinctBy { it.id }.ifEmpty { null }
     }
+
+    /** What the trays on [page] look like, for the debug log: names of fields only, nothing of what is in them. */
+    fun describeTrays(page: String, bucket: String): List<String> = trays(page).take(4).map { tray ->
+        val story = edges(tray).firstOrNull().at("node")
+        val media = walk(story.at("attachments")).firstNotNullOfOrNull { it.at("media") }
+        "wanted=${isTray(tray, bucket)} tray=${tray.keys.take(15)} stories=${edges(tray).size} story=${(story as? JsonObject)?.keys?.take(15)} " +
+            "media=${media.str("__typename")} ${(media as? JsonObject)?.keys?.take(25)}"
+    }.toList()
 
     fun highlights(json: String?): List<Highlight> = json?.let(::parseJsonObject).list("list").mapNotNull {
         Highlight(it.str("id") ?: return@mapNotNull null, it.str("title").orEmpty().lines().first(), it.str("cover"), 0)

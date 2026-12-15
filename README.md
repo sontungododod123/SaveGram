@@ -166,6 +166,7 @@ Nếu vẫn lỗi: bật **Cài đặt → Ghi log gỡ lỗi**, thử lại tha
 | Không mở được bài Instagram nào | `embeddedPost()` trong `InstagramParser.kt` và `PAGE_HEADERS` trong `InstagramExtractor.kt`: app đọc dữ liệu nhúng trong trang bài viết |
 | Quét profile TikTok không ra video | `WATCH_LISTS` và `SCROLL` trong `WebHost.kt` |
 | Story TikTok không ra | `OPEN_STORY` trong `WebHost.kt` |
+| Story Facebook không mở được | `stories()` trong `FacebookParser.kt`; log có dòng `wanted=…` mô tả dữ liệu nhận được |
 | Highlight Facebook không hiện | `HIGHLIGHTS` trong `WebHost.kt` |
 | Dạng link mới | `LinkParser.kt` |
 
@@ -174,7 +175,7 @@ Cách làm: lưu JSON mới vào `app/src/test/resources/` (nhớ xoá thông ti
 ## Giới hạn đã biết
 
 - **Instagram:** khách xem được 12 bài mới nhất, các Reels đầu tiên và bài lẻ. Cần đăng nhập để xem bài cũ hơn, story và highlight.
-- **Facebook:** khách xem được bài lẻ, video, Reels, 8 ảnh và 9 video mới nhất của một trang công khai. Cần đăng nhập để xem thêm, xem story và highlight. Video tải về tối đa 720p, vì bản lớn hơn có hình và tiếng tách riêng.
+- **Facebook:** khách xem được bài lẻ, video, Reels, 8 ảnh và 9 video mới nhất của một trang công khai. Cần đăng nhập để xem thêm, xem story và highlight. Video trên 720p có hình và tiếng tách riêng: app tải cả hai rồi ghép lại, không nén lại. Các bản này dùng AV1 hoặc VP9, nên app chỉ chọn khi điện thoại giải mã được.
 - **TikTok:** trang được mở trong WebView thật. Nếu TikTok hiện CAPTCHA, app đưa trang lên để bạn tự giải.
 - App giãn cách request và dừng 10 phút khi gặp lỗi 429 hoặc checkpoint. Quét profile rất lớn vẫn có rủi ro cho tài khoản, nên cân nhắc dùng tài khoản phụ.
 - Âm thanh tách từ video là M4A, không phải MP3: app chép nguyên luồng AAC gốc, không nén lại. Nhạc của bài ảnh TikTok giữ đúng định dạng gốc, thường là MP3.
