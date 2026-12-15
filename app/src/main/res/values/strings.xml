@@ -93,6 +93,7 @@
     <string name="login">Đăng nhập</string>
     <string name="login_to">Đăng nhập %1$s</string>
     <string name="login_note">Bạn đăng nhập trên trang chính thức. SaveGram không đọc và không lưu mật khẩu, chỉ giữ cookie phiên đã mã hoá trên máy này. Nên dùng tên đăng nhập, email hoặc số điện thoại: nút Google và Facebook có thể không chạy trong app.</string>
+    <string name="login_passkey">Mã khoá không dùng được trong app này. Hãy bấm \"Thử cách khác\" rồi chọn mã SMS hoặc ứng dụng xác thực. Nếu không có lựa chọn nào, mở ứng dụng Instagram → Trung tâm tài khoản → Mật khẩu và bảo mật → Xác thực 2 yếu tố để thêm một cách, rồi đăng nhập lại ở đây.</string>
     <string name="logged_in_as">%1$s: %2$s</string>
     <string name="login_done">Đăng nhập thành công</string>
     <string name="logout">Đăng xuất</string>

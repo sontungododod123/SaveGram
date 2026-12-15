@@ -90,6 +90,7 @@
     <string name="login">Log in</string>
     <string name="login_to">Log in to %1$s</string>
     <string name="login_note">You log in on the official page. SaveGram never reads or stores your password, it only keeps the session cookie, encrypted on this device. Use your username, email or phone number: the Google and Facebook buttons may not work inside the app.</string>
+    <string name="login_passkey">Passkeys do not work inside this app. Tap \"Try another way\" and choose a text message or an authenticator app. If nothing else is offered, open the Instagram app → Accounts Center → Password and security → Two-factor authentication, add a method, then log in here again.</string>
     <string name="logged_in_as">%1$s: %2$s</string>
     <string name="login_done">Logged in</string>
     <string name="logout">Log out</string>

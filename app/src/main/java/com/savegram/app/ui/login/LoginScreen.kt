@@ -14,6 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -21,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.savegram.app.R
 import com.savegram.app.data.net.Http
 import com.savegram.app.data.net.WebHost
@@ -38,12 +44,35 @@ class LoginViewModel @Inject constructor(private val accounts: AccountRepository
     suspend fun capture(platform: Platform) = accounts.captureLogin(platform)
 }
 
+/**
+ * Passkeys of another site only work in browsers and in that site's own app. A WebView nevertheless looks as if it had
+ * them, and the request then goes nowhere. Saying "not available" at once lets the page offer its other ways.
+ */
+private const val NO_PASSKEYS = """
+    (function(){
+      try{delete window.PublicKeyCredential}catch(e){}
+      var c=navigator.credentials;
+      if(!c)return;
+      ['get','create'].forEach(function(name){
+        var original=c[name].bind(c);
+        c[name]=function(o){
+          return o&&o.publicKey?Promise.reject(new DOMException('Passkeys are not available here','NotAllowedError')):original(o);
+        };
+      });
+    })()"""
+
+/** The buttons of the passkey step can sit in a frame of accounts.meta.com, so that one is covered as well. */
+private val LOGIN_ORIGINS = setOf(
+    "https://*.instagram.com", "https://*.facebook.com", "https://*.meta.com", "https://*.tiktok.com",
+)
+
 /** Shows the platform's own login page. The password goes straight to that page; the app only keeps the session cookie. */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltViewModel()) {
     val context = LocalContext.current
+    var passkey by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(2_000) // the old session is being wiped from the WebView meanwhile
         while (!vm.capture(platform)) delay(1_000)
@@ -57,21 +86,33 @@ fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltView
     ) { padding ->
         Column(Modifier.padding(padding).imePadding()) {
             Text(
-                stringResource(R.string.login_note), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                stringResource(if (passkey) R.string.login_passkey else R.string.login_note), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (passkey) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             AndroidView(
                 factory = {
                     WebView(it).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.userAgentString = Http.USER_AGENT
+                        // Instagram gets the WebView's real name and answers with its phone layout. TikTok's phone
+                        // page only wants to open its app, so it is asked for the desktop one.
+                        if (platform == Platform.TIKTOK) settings.userAgentString = Http.USER_AGENT
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.allowFileAccess = false
-                        webViewClient = WebHost.SiteClient()
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true) // like any phone browser
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                            WebViewCompat.addDocumentStartJavaScript(this, NO_PASSKEYS, LOGIN_ORIGINS)
+                        }
+                        webViewClient = object : WebHost.SiteClient() {
+                            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
+                                passkey = "/passkey" in url.substringBefore('?')
+                            }
+                        }
                         val start = if (platform == Platform.INSTAGRAM) "https://www.instagram.com/accounts/login/" else "https://www.tiktok.com/login"
                         // A second account needs a clean page, otherwise the first one is simply still logged in.
                         CookieManager.getInstance().removeAllCookies { loadUrl(start) }

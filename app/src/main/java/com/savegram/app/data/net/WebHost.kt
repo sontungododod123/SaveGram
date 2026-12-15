@@ -2,7 +2,6 @@ package com.savegram.app.data.net
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -212,8 +211,11 @@ class WebHost @Inject constructor(
 
     /** Keeps the page on http(s): TikTok tries to jump into its app through custom schemes. */
     open class SiteClient : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-            request.url.scheme != "https" && request.url.scheme != "http"
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val foreign = request.url.scheme != "https" && request.url.scheme != "http"
+            if (foreign) AppLog.d("web", "ignored a ${request.url.scheme} link")
+            return foreign
+        }
 
         // Without this, a crashed renderer takes the whole app down.
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -221,7 +223,9 @@ class WebHost @Inject constructor(
             return true
         }
 
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = AppLog.d("web", "page $url")
+        // Also called when a page changes its address without loading. The query is left out: login pages keep tokens there.
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) =
+            AppLog.d("web", "page ${url.substringBefore('?').substringBefore('#')}")
     }
 
     private companion object {
