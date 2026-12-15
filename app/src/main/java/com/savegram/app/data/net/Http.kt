@@ -6,7 +6,7 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 object Http {
-    /** One identity for login, API calls and downloads: a session that changes browser mid-way looks stolen. */
+    /** The same for API calls, TikTok pages and downloads. Only the Instagram login page gets the phone's own. */
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 

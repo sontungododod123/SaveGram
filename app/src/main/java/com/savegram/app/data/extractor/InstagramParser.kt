@@ -8,7 +8,9 @@ import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.MediaVariant
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.math.BigInteger
 
 /** Pure JSON-to-model mapping for Instagram. Handles the REST shape ("items") and the older GraphQL shape ("edges"). */
@@ -71,7 +73,7 @@ internal object InstagramParser {
     /** Stories and highlights share one shape; every story becomes its own post. [highlightId] is null for stories. */
     fun stories(json: JsonElement?, highlightId: String?): List<MediaPost> {
         val reels = json.list("reels_media").ifEmpty {
-            (json.at("reels") as? kotlinx.serialization.json.JsonObject)?.values?.toList().orEmpty()
+            (json.at("reels") as? JsonObject)?.values?.toList().orEmpty()
         }
         return reels.flatMap { reel ->
             val owner = reel.str("user", "username").orEmpty()
@@ -93,13 +95,32 @@ internal object InstagramParser {
         return build(json, json.list("carousel_media").ifEmpty { listOf(json!!) }, code, user, "https://www.instagram.com/$kind/$code/")
     }
 
+    /** Finds a post in the data blocks of its web page by its code, since the names around it change with every redesign. */
+    fun embeddedPost(html: String?, code: String): JsonElement? =
+        html.orEmpty().splitToSequence("</script>").filter { "\"code\":\"$code\"" in it }
+            .mapNotNull { parseJsonObject(it.substring(it.indexOf('>', it.lastIndexOf("<script")) + 1)) }
+            .firstNotNullOfOrNull { block ->
+                find(block) { it.str("code") == code && it.str("user", "username") != null && ("image_versions2" in it || "carousel_media" in it) }
+            }
+
+    private fun find(node: JsonElement, matches: (JsonObject) -> Boolean): JsonObject? = when (node) {
+        is JsonObject -> if (matches(node)) node else node.values.firstNotNullOfOrNull { find(it, matches) }
+        is JsonArray -> node.firstNotNullOfOrNull { find(it, matches) }
+        else -> null
+    }
+
+    fun profileId(html: String?): String? = PROFILE_ID.find(html.orEmpty())?.groupValues?.get(1)
+
+    private val SIZE = Regex("""_([ps])(\d{2,5})x\d""")
+    private val PROFILE_ID = Regex(""""profile_id":"(\d+)"""")
+
     fun isPrivate(json: JsonElement?) = json.bool("user", "is_private") || json.bool("owner", "is_private")
 
     private fun build(json: JsonElement?, parts: List<JsonElement>, id: String, user: String, url: String): MediaPost? {
         val caption = json.str("caption", "text").orEmpty()
         val takenAt = json.long("taken_at")
         val items = parts.mapIndexedNotNull { index, part ->
-            val images = part.list("image_versions2", "candidates").mapNotNull(::variant).sortedByDescending { it.width }
+            val images = part.list("image_versions2", "candidates").mapNotNull { image(it, part) }.sortedByDescending { it.width }
             val videos = part.list("video_versions").mapNotNull(::variant).distinctBy { it.url }.sortedByDescending { it.width }
             MediaItem(
                 platform = Platform.INSTAGRAM, postId = id, index = index, username = user,
@@ -111,6 +132,19 @@ internal object InstagramParser {
         }
         if (items.isEmpty()) return null
         return MediaPost(Platform.INSTAGRAM, id, user, json.str("user", "full_name").orEmpty(), caption, takenAt, url, items)
+    }
+
+    /**
+     * Web pages list images without sizes. Their address tells: "_p720x720" is 720 wide, no size is the original. The rest,
+     * square crops ("stp=c") and "_s" duplicates, is of no use.
+     */
+    private fun image(json: JsonElement, part: JsonElement): MediaVariant? {
+        val listed = variant(json)?.takeIf { it.width == 0 } ?: return variant(json)
+        val size = SIZE.find(listed.url)?.groupValues
+        if (size?.get(1) == "s" || "stp=c" in listed.url) return null
+        val fullWidth = part.int("original_width")
+        val width = size?.get(2)?.toInt() ?: fullWidth
+        return listed.copy(width = width, height = if (fullWidth > 0) width * part.int("original_height") / fullWidth else 0)
     }
 
     private fun variant(json: JsonElement) =

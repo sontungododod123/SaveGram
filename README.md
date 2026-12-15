@@ -163,7 +163,7 @@ Nếu vẫn lỗi: bật **Cài đặt → Ghi log gỡ lỗi**, thử lại tha
 |---|---|
 | Thiếu ảnh/video, sai caption, lỗi "không đọc được dữ liệu" | `InstagramParser.kt` hoặc `TikTokParser.kt` |
 | Instagram báo lỗi khi gọi một chức năng | `InstagramApi` và hàm `problem()` trong `InstagramExtractor.kt` |
-| Không đăng nhập thì không mở được bài Instagram | `POST_DOC_ID` trong `InstagramExtractor.kt`, Instagram đổi mã này theo thời gian |
+| Không mở được bài Instagram nào | `embeddedPost()` trong `InstagramParser.kt` và `NAVIGATE` trong `InstagramExtractor.kt`: app đọc dữ liệu nhúng trong trang bài viết |
 | Quét profile TikTok không ra video | `WATCH_LISTS` và `SCROLL` trong `WebHost.kt` |
 | Story TikTok không ra | `OPEN_STORY` trong `WebHost.kt` |
 | Dạng link mới | `LinkParser.kt` |

@@ -9,6 +9,7 @@ import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.model.Quality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,6 +56,21 @@ class ParserTest {
         assertEquals(listOf("https://cdn.example/b_720.mp4", "https://cdn.example/b_480.mp4"), album.items[1].variants.map { it.url })
         assertEquals(12, album.items[1].durationSec)
         assertEquals("https://www.instagram.com/reel/ReelBBBBBBB/", reel.sourceUrl)
+    }
+
+    /** As embedded in web pages: no sizes, and square crops mixed in. */
+    @Test fun instagramImagesWithoutSizes() {
+        val urls = listOf("dst-jpg_e35_tt6", "dst-jpg_e35_p1080x1080_tt6", "dst-jpg_e35_p720x720_tt6", "dst-jpg_e35_p320x320_tt6",
+            "dst-jpg_e35_s320x320_tt6", "c0.512.3071.3071a_dst-jpg_e35_s1080x1080_tt6", "c0.5.6.7a_dst-jpg_e35_s150x150_tt6")
+        val item = InstagramParser.post(
+            parseJsonObject(
+                """{"code":"A","user":{"username":"u"},"original_width":3000,"original_height":4000,"image_versions2":{"candidates":[
+                ${urls.joinToString { """{"url":"https://c/1.jpg?stp=$it"}""" }}]}}""",
+            ),
+        )!!.items.single()
+        assertEquals(listOf(3000 to 4000, 1080 to 1440, 720 to 960, 320 to 426), item.variants.map { it.width to it.height })
+        assertEquals(720, item.pick(Quality.HD720, false)!!.width)
+        assertTrue("_p320x320" in item.thumbnailUrl!!)
     }
 
     @Test fun instagramLastPageHasNoCursor() =

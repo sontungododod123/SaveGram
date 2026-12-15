@@ -4,6 +4,7 @@ import com.savegram.app.data.account.AccountStore
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.data.net.RequestGate
 import com.savegram.app.data.net.SessionCookieJar
+import com.savegram.app.data.net.homeUrl
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.ErrorKind
@@ -16,9 +17,12 @@ import com.savegram.app.domain.model.MediaVariant
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import okhttp3.CookieJar
+import okhttp3.Headers.Companion.toHeaders
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Field
@@ -28,6 +32,7 @@ import retrofit2.http.HeaderMap
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Url
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,12 +50,8 @@ internal interface InstagramApi {
     @GET("api/v1/media/{id}/info/")
     suspend fun media(@HeaderMap headers: Map<String, String>, @Path("id") id: String): Response<ResponseBody>
 
-    @GET("graphql/query/")
-    suspend fun graphql(
-        @HeaderMap headers: Map<String, String>,
-        @Query("doc_id") docId: String,
-        @Query("variables") variables: String,
-    ): Response<ResponseBody>
+    @GET
+    suspend fun page(@HeaderMap headers: Map<String, String>, @Url path: String): Response<ResponseBody>
 
     @GET("api/v1/feed/user/{id}/")
     suspend fun feed(
@@ -83,7 +84,9 @@ internal class InstagramExtractor @Inject constructor(
     private val accounts: AccountStore,
     private val cookies: SessionCookieJar,
     private val gate: RequestGate,
+    client: OkHttpClient,
 ) : ProfileExtractor {
+    private val guest = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
     override val platform = Platform.INSTAGRAM
 
     /** Posts that came with the last profile response, for users who are not logged in. */
@@ -112,25 +115,51 @@ internal class InstagramExtractor @Inject constructor(
         else -> throw AppException(ErrorKind.BAD_LINK)
     }.ifEmpty { throw AppException(ErrorKind.DELETED) }
 
+    /**
+     * The public page comes first: it needs no account, so it cannot get one blocked. The address that returns a post as
+     * JSON is being shut down and then answers with the home page, hence the page again, this time as the logged-in user.
+     */
     private suspend fun post(code: String): MediaPost {
-        if (loggedIn) {
-            val item = call { api.media(it, InstagramParser.mediaId(code)) }.list("items").firstOrNull()
-                ?: throw AppException(ErrorKind.DELETED)
-            if (InstagramParser.isPrivate(item) && item.str("user", "pk") != accounts.active(platform)?.userId) {
-                throw AppException(ErrorKind.PRIVATE)
-            }
-            return InstagramParser.post(item) ?: throw AppException(ErrorKind.PARSE, "media info")
+        val path = "p/$code/"
+        read(InstagramParser.embeddedPost(guestPage(path), code))?.let { return it }
+        // Guests see the same empty page for deleted and for restricted posts; logging in tells them apart.
+        requireLogin()
+        val item = unlessUnreadable { call { api.media(it, InstagramParser.mediaId(code)) } }.list("items").firstOrNull()
+        return read(item)
+            ?: read(InstagramParser.embeddedPost(fetch { api.page(NAVIGATE, path) }.first, code))
+            ?: throw AppException(ErrorKind.PARSE, "no post data")
+    }
+
+    private fun read(item: JsonElement?): MediaPost? {
+        if (InstagramParser.isPrivate(item) && item.str("user", "pk") != accounts.active(platform)?.userId) {
+            throw AppException(ErrorKind.PRIVATE)
         }
-        val variables = buildJsonObject { put("shortcode", code) }.toString()
-        val json = call { api.graphql(it, POST_DOC_ID, variables) }
-        val node = json.at("data", "xdt_shortcode_media") ?: json.at("data", "shortcode_media")
-        if (InstagramParser.isPrivate(node)) throw AppException(ErrorKind.PRIVATE)
-        // Guests get an empty node both for deleted and for restricted posts; logging in tells them apart.
-        return InstagramParser.graphPost(node) ?: throw AppException(ErrorKind.LOGIN_REQUIRED)
+        return InstagramParser.post(item)
+    }
+
+    /** Null when Instagram does not want to show the page to a guest; that says nothing about the account in use. */
+    private suspend fun guestPage(path: String): String? {
+        gate.await(platform)
+        val request = Request.Builder().url(platform.homeUrl + path).headers(NAVIGATE.toHeaders()).build()
+        return guest.newCall(request).execute().use { if (it.isSuccessful) it.body.string() else null }
+    }
+
+    private inline fun unlessUnreadable(request: () -> JsonObject): JsonObject? = try {
+        request()
+    } catch (e: AppException) {
+        if (e.kind != ErrorKind.PARSE) throw e
+        null
     }
 
     override suspend fun profile(username: String): Profile {
-        val json = call { api.profile(it, username) }
+        val json = try {
+            call { api.profile(it, username) }
+        } catch (e: AppException) {
+            // Instagram answers 400 for many business accounts. Their page still tells the id, which works everywhere.
+            if (!loggedIn || e.kind != ErrorKind.DELETED && e.kind != ErrorKind.PARSE) throw e
+            val id = InstagramParser.profileId(guestPage("$username/")) ?: throw e
+            call { api.user(it, id) }
+        }
         val profile = InstagramParser.profile(json) ?: throw AppException(ErrorKind.DELETED, "no such user")
         embedded = profile.id to InstagramParser.embeddedPosts(json)
         return if (profile.id == accounts.active(platform)?.userId) profile.copy(isPrivate = false) else profile
@@ -181,7 +210,13 @@ internal class InstagramExtractor @Inject constructor(
     private suspend fun call(
         gapMs: LongRange = RequestGate.NORMAL,
         request: suspend (Map<String, String>) -> Response<ResponseBody>,
-    ): JsonObject {
+    ): JsonObject = fetch(gapMs, request).second ?: throw AppException(ErrorKind.PARSE, "not JSON")
+
+    /** The answer as text and, if it is that, as JSON. */
+    private suspend fun fetch(
+        gapMs: LongRange = RequestGate.NORMAL,
+        request: suspend (Map<String, String>) -> Response<ResponseBody>,
+    ): Pair<String, JsonObject?> {
         gate.await(platform, gapMs)
         val headers = mapOf(
             "X-IG-App-ID" to INSTAGRAM_WEB_APP_ID,
@@ -198,7 +233,7 @@ internal class InstagramExtractor @Inject constructor(
             if (problem == ErrorKind.RATE_LIMITED || problem == ErrorKind.CHECKPOINT) gate.block(platform, problem)
             throw AppException(problem, "HTTP ${response.code()}")
         }
-        return json ?: throw AppException(ErrorKind.PARSE, "not JSON")
+        return body to json
     }
 
     private fun problem(code: Int, finalPath: String, json: JsonObject?): ErrorKind? {
@@ -218,7 +253,7 @@ internal class InstagramExtractor @Inject constructor(
     }
 
     private companion object {
-        /** Query id of the public post page. Instagram replaces it now and then. */
-        const val POST_DOC_ID = "8845758582119845"
+        /** Marks a request as opening a page. Without it Instagram leaves the post out of the page. */
+        val NAVIGATE = mapOf("Accept" to "text/html", "Sec-Fetch-Mode" to "navigate")
     }
 }
