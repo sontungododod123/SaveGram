@@ -107,6 +107,8 @@
     <string name="folder">Folder</string>
     <string name="folder_hint">Pictures/%1$s and Movies/%1$s</string>
     <string name="name_template">File name template</string>
+    <string name="guest_only">Keep my Instagram account out of public content</string>
+    <string name="guest_only_hint">Only the 12 latest posts and the first reels of a profile can be seen, and avatars are small. Stories and highlights still use the account.</string>
     <string name="cool_down">Safety pause: %1$d min</string>
     <string name="cool_down_hint">When a platform asks to slow down, the app stops using the account for this long. The shorter the pause, the likelier the account gets blocked.</string>
     <string name="parallel">Files at the same time: %1$d</string>
@@ -136,6 +138,7 @@
     <string name="error_deleted">Nothing found. The post may be deleted, the story expired, or the account does not exist.</string>
     <string name="error_private">Private account – cannot download</string>
     <string name="error_login">You need to log in to see this</string>
+    <string name="error_account_off">This cannot be seen without an account, or it no longer exists. You keep your Instagram account out of public content; that can be changed in Settings.</string>
     <string name="error_rate_limited">The platform is limiting this account for now. The app lets it rest for a while so it is not blocked. The length of the pause can be changed in Settings.</string>
     <string name="error_checkpoint">The platform wants to verify your account. Do that in the official app, then log in here again.</string>
     <string name="error_verify">The platform did not let this page load. Try again, complete the verification if asked, or log in.</string>

@@ -40,6 +40,7 @@ import retrofit2.Retrofit
 @Config(sdk = [35], application = android.app.Application::class)
 class InstagramExtractorTest {
     private val asked = mutableListOf<String>()
+    private val withSession = mutableListOf<String>()
     private val home = 200 to "<!DOCTYPE html><html>home</html>" // what closed addresses answer with
     private val settings = object : SettingsRepository {
         override val settings = MutableStateFlow(AppSettings())
@@ -67,13 +68,14 @@ class InstagramExtractorTest {
         val jar = SessionCookieJar(store)
         val client = OkHttpClient.Builder().cookieJar(jar).answering().build()
         val api = Retrofit.Builder().baseUrl("https://www.instagram.com/").client(client).build().create(InstagramApi::class.java)
-        return InstagramExtractor(api, store, jar, gate, WebHost(ApplicationProvider.getApplicationContext(), store, jar), client)
+        return InstagramExtractor(api, store, jar, gate, WebHost(ApplicationProvider.getApplicationContext(), store, jar), settings, client)
     }
 
     private fun OkHttpClient.Builder.answering() = addInterceptor { chain ->
         val request = chain.request()
         val key = request.url.encodedPath
         asked += key
+        if (SessionCookieJar::class.java.isInstance(chain.cookieJar)) withSession += key
         val (code, body) = answers["$key#${asked.count { it == key }}"] ?: answers[key] ?: home
         Response.Builder().request(request).protocol(Protocol.HTTP_2).code(code).message("").body(body.toResponseBody()).build()
     }
@@ -221,11 +223,43 @@ class InstagramExtractorTest {
         assertEquals(true, instagram.profile("demo").isPrivate)
     }
 
-    @Test fun businessProfilesAreFoundThroughTheirPage() {
-        answers["/api/v1/users/web_profile_info/"] = 400 to """{"message":"Asset has been deleted","status":"fail"}"""
-        answers["/shop/"] = 200 to """<html>{"params":{"profile_id":"42"}}</html>"""
-        answers["/api/v1/users/42/info/"] = 200 to """{"user":{"pk":"42","username":"shop","media_count":9}}"""
-        val profile = runBlocking { extractor(loggedIn = true).profile("shop") }
+    private fun memberPage(name: String) =
+        200 to """<script type="application/json">{"data":{"user":{"pk":"42","username":"$name","media_count":9,"hd_profile_pic_url_info":{"url":"https://c/hd.jpg"}}}}</script>"""
+
+    @Test fun theLoggedInPageHelpsWhenGuestsSeeNoProfile() = runBlocking {
+        answers["/shop/#2"] = memberPage("shop")
+        val profile = extractor(loggedIn = true).profile("shop")
         assertEquals("42" to 9L, profile.id to profile.posts)
+        assertEquals(listOf("/shop/", "/shop/"), asked)
+    }
+
+    /** The address once used for avatars answered 429 every time, and that pause then blocked stories and highlights. */
+    @Test fun avatarsComeFromTheProfilePage() = runBlocking {
+        answers["/demo/"] = profilePage()
+        answers["/demo/#2"] = memberPage("demo")
+        val instagram = extractor(loggedIn = true)
+        val profile = instagram.profile("demo")
+        assertEquals("https://c/hd.jpg", instagram.avatar(profile)!!.variants.single().url)
+        answers["/demo/#3"] = 429 to ""
+        assertEquals("the small one is better than none", "https://c/a.jpg", instagram.avatar(profile)!!.variants.single().url)
+        gate.await(Platform.INSTAGRAM) // would throw if the account were paused
+    }
+
+    @Test fun theAccountStaysOutOfPublicContentIfTheUserWants() = runBlocking {
+        settings.update { it.copy(instagramGuestOnly = true) }
+        answers["/demo/"] = profilePage()
+        answers["/stories/demo/"] = 200 to """<script type="application/json">{"xdt_api__v1__feed__reels_media":{"reels_media":[
+            {"user":{"username":"demo"},"items":[${storyItem("501")}]}]}}</script>"""
+        val instagram = extractor(loggedIn = true)
+        suspend fun kind(request: suspend () -> Any?) = (runCatching { request() }.exceptionOrNull() as AppException).kind
+        val profile = instagram.profile("demo")
+        assertEquals("https://c/a.jpg", instagram.avatar(profile)!!.variants.single().url)
+        assertEquals(ErrorKind.ACCOUNT_OFF, kind { instagram.page(profile, ProfileTab.POSTS, "1730_7") })
+        assertEquals(ErrorKind.ACCOUNT_OFF, kind { instagram.page(profile, ProfileTab.REELS, "scroll") })
+        assertEquals(ErrorKind.ACCOUNT_OFF, kind { instagram.post() })
+        assertEquals(ErrorKind.ACCOUNT_OFF, kind { instagram.profile("nobody") })
+        assertEquals("only guest requests so far", emptyList<String>(), withSession)
+        assertEquals("501", instagram.page(profile, ProfileTab.STORY, null).posts.single().id)
+        assertEquals(listOf("/stories/demo/"), withSession)
     }
 }

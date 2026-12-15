@@ -16,8 +16,8 @@ import javax.inject.Singleton
 /** Spaces out API calls per platform, and stops them altogether for a while once the platform complains. */
 @Singleton
 class RequestGate @Inject constructor(private val settings: SettingsRepository) {
-    /** What a pause covers. Lists of posts are limited on their own, which says nothing about stories or single posts. */
-    enum class Area { ACCOUNT, LISTS }
+    /** What a pause covers. Lists and avatars are limited on their own, which says nothing about stories or single posts. */
+    enum class Area { ACCOUNT, LISTS, AVATAR }
 
     private class Pause(val since: Long, val reason: ErrorKind)
 

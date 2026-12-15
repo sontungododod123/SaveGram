@@ -84,6 +84,7 @@ val ErrorKind.text: Int
         ErrorKind.RATE_LIMITED -> R.string.error_rate_limited
         ErrorKind.CHECKPOINT -> R.string.error_checkpoint
         ErrorKind.VERIFY -> R.string.error_verify
+        ErrorKind.ACCOUNT_OFF -> R.string.error_account_off
         ErrorKind.NETWORK -> R.string.error_network
         ErrorKind.NO_SPACE -> R.string.error_no_space
         ErrorKind.NO_AUDIO -> R.string.error_no_audio

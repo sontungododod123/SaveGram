@@ -177,6 +177,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                 }
                 Item(stringResource(R.string.login_to, platform.label), null) { go.login(platform) }
             }
+            Toggle(R.string.guest_only, R.string.guest_only_hint, s.instagramGuestOnly) { v -> vm.update { it.copy(instagramGuestOnly = v) } }
             SliderSetting(R.string.cool_down, s.coolDownMinutes, 1..30, R.string.cool_down_hint) { v -> vm.update { it.copy(coolDownMinutes = v) } }
         }
 

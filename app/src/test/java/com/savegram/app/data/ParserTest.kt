@@ -32,18 +32,17 @@ class ParserTest {
     }
 
     @Test fun instagramProfile() {
-        val json = json("ig_profile.json")
-        val profile = InstagramParser.profile(json)!!
+        val profile = InstagramParser.profile(InstagramParser.member(text("ig_profile.json"), "Demo.User"))!!
         assertEquals("demo.user", profile.username)
         assertEquals(1_234_567, profile.followers)
         assertEquals("https://cdn.example/hd.jpg", profile.avatarUrl)
         assertFalse(profile.isPrivate)
+    }
 
-        val (carousel, video) = InstagramParser.embeddedPosts(json).posts.also { assertEquals(2, it.size) }
-        assertEquals(listOf(MediaType.IMAGE, MediaType.VIDEO), carousel.items.map { it.type })
-        assertEquals(listOf("#một", "#two"), carousel.hashtags)
-        assertEquals("https://cdn.example/1b.mp4", carousel.items[1].variants.single().url)
-        assertTrue("URL is missing, so the download has to look it up", video.items.single().variants.isEmpty())
+    @Test fun instagramViewer() {
+        val page = """<script type="application/json">{"a":[{"id":"9","username":"other"},{"v":{"id":"77","username":"me"}}]}</script>"""
+        assertEquals("me", InstagramParser.viewer(page, "77"))
+        assertNull(InstagramParser.viewer(page, "78"))
     }
 
     @Test fun instagramFeed() {

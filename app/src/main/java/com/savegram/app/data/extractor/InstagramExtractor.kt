@@ -19,6 +19,8 @@ import com.savegram.app.domain.model.MediaVariant
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
+import com.savegram.app.domain.repository.SettingsRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.CookieJar
@@ -38,14 +40,12 @@ import javax.inject.Singleton
 /** Id of the Instagram website, sent with every call it makes. */
 internal const val INSTAGRAM_WEB_APP_ID = "936619743392459"
 
+/** Marks a request as opening a page. Without it Instagram leaves the data out of the page. */
+internal val INSTAGRAM_NAVIGATE =
+    mapOf("Accept" to "text/html", "Accept-Language" to "en-US,en;q=0.9", "Sec-Fetch-Mode" to "navigate")
+
 /** The endpoints instagram.com itself calls. Bodies stay raw because errors often arrive as HTML. */
 internal interface InstagramApi {
-    @GET("api/v1/users/web_profile_info/")
-    suspend fun profile(@HeaderMap headers: Map<String, String>, @Query("username") username: String): Response<ResponseBody>
-
-    @GET("api/v1/users/{id}/info/")
-    suspend fun user(@HeaderMap headers: Map<String, String>, @Path("id") id: String): Response<ResponseBody>
-
     @GET("api/v1/media/{id}/info/")
     suspend fun media(@HeaderMap headers: Map<String, String>, @Path("id") id: String): Response<ResponseBody>
 
@@ -68,6 +68,7 @@ internal class InstagramExtractor @Inject constructor(
     private val cookies: SessionCookieJar,
     private val gate: RequestGate,
     private val web: WebHost,
+    private val settings: SettingsRepository,
     client: OkHttpClient,
 ) : ProfileExtractor {
     private val guest = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
@@ -107,10 +108,10 @@ internal class InstagramExtractor @Inject constructor(
         val path = "p/$code/"
         read(InstagramParser.embeddedPost(guestPage(path), code))?.let { return it }
         // Guests see the same empty page for deleted and for restricted posts; logging in tells them apart.
-        requireLogin()
+        requireAccount()
         val item = unlessUnreadable { call { api.media(it, InstagramParser.mediaId(code)) } }.list("items").firstOrNull()
         return read(item)
-            ?: read(InstagramParser.embeddedPost(fetch { api.page(NAVIGATE, path) }.text, code))
+            ?: read(InstagramParser.embeddedPost(fetch { api.page(INSTAGRAM_NAVIGATE, path) }.text, code))
             ?: throw AppException(ErrorKind.PARSE, "no post data")
     }
 
@@ -124,7 +125,7 @@ internal class InstagramExtractor @Inject constructor(
     /** Null when Instagram does not want to show the page to a guest; that says nothing about the account in use. */
     private suspend fun guestPage(path: String): String? {
         gate.await(platform, guest = true)
-        val request = Request.Builder().url(platform.homeUrl + path).headers(NAVIGATE.toHeaders()).build()
+        val request = Request.Builder().url(platform.homeUrl + path).headers(INSTAGRAM_NAVIGATE.toHeaders()).build()
         return guest.newCall(request).execute().use {
             AppLog.d("instagram", "guest page: HTTP ${it.code}")
             if (it.isSuccessful) it.body.string() else null
@@ -138,21 +139,24 @@ internal class InstagramExtractor @Inject constructor(
         null
     }
 
-    /** The public page first, as with posts. Looking a name up as JSON is last: Instagram answers 429 to that at once. */
+    /** The public page first, as with posts. The addresses that return a profile as JSON answer 429 at once, so they are not used. */
     override suspend fun profile(username: String): Profile {
-        val html = guestPage("$username/")
-        val page = InstagramParser.profilePage(html)
+        val page = InstagramParser.profilePage(guestPage("$username/"))
         val profile = if (page != null) {
             seen = Seen(page.profile.id, page.posts, page.highlights.takeIf { !page.profile.isPrivate }, page.profile.isPrivate)
             page.profile
         } else {
-            val id = InstagramParser.profileId(html)?.takeIf { loggedIn }
-            val json = if (id != null) call { api.user(it, id) } else call { api.profile(it, username) }
-            (InstagramParser.profile(json) ?: throw AppException(ErrorKind.DELETED, "no such user"))
-                .also { seen = Seen(it.id, InstagramParser.embeddedPosts(json)) }
+            requireAccount()
+            (member(username, Area.ACCOUNT)?.let(InstagramParser::profile) ?: throw AppException(ErrorKind.DELETED, "no such user"))
+                .also { seen = null }
         }
         return if (profile.id == accounts.active(platform)?.userId) profile.copy(isPrivate = false) else profile
     }
+
+    /** What the profile page tells the logged-in user about [username]. */
+    private suspend fun member(username: String, area: Area): JsonObject? =
+        InstagramParser.member(fetch(RequestGate.PROFILE_PAGE, area) { api.page(INSTAGRAM_NAVIGATE, "$username/") }.text, username)
+            ?: InstagramParser.member(watch("$username/", InstagramParser.MEMBER, scroll = false, area), username)
 
     override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage {
         requirePublic(profile)
@@ -162,7 +166,7 @@ internal class InstagramExtractor @Inject constructor(
         if (tab == ProfileTab.REELS && cursor == null && seen?.takeIf { it.id == profile.id }?.hidden != true) {
             InstagramParser.reelsTab(guestPage("${profile.username}/reels/"), profile.username)?.let { return it }
         }
-        requireLogin()
+        if (tab == ProfileTab.STORY || profile.id == accounts.active(platform)?.userId) requireLogin() else requireAccount()
         return when (tab) {
             ProfileTab.POSTS -> posts(profile, cursor)
             ProfileTab.REELS -> scrolled("${profile.username}/reels/", InstagramParser.REEL_LISTS, profile)
@@ -203,7 +207,7 @@ internal class InstagramExtractor @Inject constructor(
      */
     private suspend fun reels(path: String, read: (String) -> List<MediaPost>?): List<MediaPost> {
         requireLogin()
-        val page = fetch(RequestGate.PROFILE_PAGE) { api.page(NAVIGATE, path) }
+        val page = fetch(RequestGate.PROFILE_PAGE) { api.page(INSTAGRAM_NAVIGATE, path) }
         read(page.text)?.let { return it }
         // Whoever has no story is shown with their profile instead.
         if (!page.path.startsWith("/stories/")) return emptyList()
@@ -220,7 +224,13 @@ internal class InstagramExtractor @Inject constructor(
     }
 
     override suspend fun avatar(profile: Profile): MediaItem? {
-        val full = if (loggedIn) InstagramParser.avatarUrl(call { api.user(it, profile.id) }) else null
+        val full = if (!loggedIn || guestOnly()) null else try {
+            InstagramParser.avatarUrl(member(profile.username, Area.AVATAR))
+        } catch (e: AppException) {
+            if (e.kind == ErrorKind.CHECKPOINT) throw e
+            AppLog.d("instagram", "only the small avatar: ${e.kind}")
+            null
+        }
         val url = full ?: profile.avatarUrl ?: return null
         return MediaItem(
             platform, "avatar_${profile.id}", 0, profile.username, MediaType.IMAGE,
@@ -233,6 +243,14 @@ internal class InstagramExtractor @Inject constructor(
 
     private fun requireLogin() {
         if (!loggedIn) throw AppException(ErrorKind.LOGIN_REQUIRED)
+    }
+
+    private suspend fun guestOnly() = settings.settings.first().instagramGuestOnly
+
+    /** For content that is public as a rule: the user may have decided that the account stays out of it. */
+    private suspend fun requireAccount() {
+        requireLogin()
+        if (guestOnly()) throw AppException(ErrorKind.ACCOUNT_OFF)
     }
 
     private fun requirePublic(profile: Profile) {
@@ -287,10 +305,5 @@ internal class InstagramExtractor @Inject constructor(
             code >= 500 -> ErrorKind.NETWORK
             else -> null
         }
-    }
-
-    private companion object {
-        /** Marks a request as opening a page. Without it Instagram leaves the post out of the page. */
-        val NAVIGATE = mapOf("Accept" to "text/html", "Accept-Language" to "en-US,en;q=0.9", "Sec-Fetch-Mode" to "navigate")
     }
 }

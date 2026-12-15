@@ -268,6 +268,7 @@ class WebHost @Inject constructor(
         WebViewCompat.addWebMessageListener(web, "SaveGram", origins) { _, message, _, isMainFrame, _ ->
             val json = parseJsonObject(message.data.orEmpty())
             val body = json.str("b")
+            if (isMainFrame && !instagram) AppLog.d("web", "list ${json.str("u")?.substringBefore('?')}: ${body?.length ?: 0} characters")
             if (isMainFrame && body != null && wanted(json.str("u").orEmpty(), body)) bodies.trySend(body)
         }
         WebViewCompat.addDocumentStartJavaScript(web, WATCH_LISTS, origins)
@@ -316,7 +317,7 @@ class WebHost @Inject constructor(
             (function(){
               if(window.__sg)return; window.__sg=1;
               var hit=function(u){return /\/api\/(post|creator|story)\/item_list|\/graphql/.test(u)};
-              var send=function(u,t){try{if(t)SaveGram.postMessage(JSON.stringify({u:u,b:t}))}catch(e){}};
+              var send=function(u,t){try{SaveGram.postMessage(JSON.stringify({u:u,b:t}))}catch(e){}};
               var f=window.fetch;
               window.fetch=function(){
                 var a=arguments,u=String((a[0]&&a[0].url)||a[0]),p=f.apply(this,a);

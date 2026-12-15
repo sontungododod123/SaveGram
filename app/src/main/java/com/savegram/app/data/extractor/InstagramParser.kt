@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.math.BigInteger
 
-/** Pure JSON-to-model mapping for Instagram. Handles the REST shape ("items") and the older GraphQL shape ("edges"). */
+/** Pure JSON-to-model mapping for Instagram. */
 internal object InstagramParser {
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
@@ -27,24 +27,20 @@ internal object InstagramParser {
     }
 
     fun profile(json: JsonElement?): Profile? {
-        val user = json.at("data", "user") ?: json.at("user") ?: return null
+        val user = json as? JsonObject ?: return null
         return Profile(
             platform = Platform.INSTAGRAM,
             id = user.str("pk") ?: user.str("id") ?: return null, // web pages put another number under "id"
             username = user.str("username") ?: return null,
             fullName = user.str("full_name").orEmpty(),
             bio = user.str("biography").orEmpty(),
-            avatarUrl = user.str("profile_pic_url_hd") ?: user.str("profile_pic_url"),
-            posts = user.long("edge_owner_to_timeline_media", "count") + user.long("media_count"),
-            followers = user.long("edge_followed_by", "count") + user.long("follower_count"),
-            following = user.long("edge_follow", "count") + user.long("following_count"),
+            avatarUrl = avatarUrl(user) ?: user.str("profile_pic_url"),
+            posts = user.long("media_count"),
+            followers = user.long("follower_count"),
+            following = user.long("following_count"),
             isPrivate = user.bool("is_private"),
         )
     }
-
-    /** The first posts embedded in the profile response. */
-    fun embeddedPosts(json: JsonElement?): MediaPage =
-        firstPage(json.at("data", "user", "edge_owner_to_timeline_media"), json.str("data", "user", "id"), ::graphPost)
 
     /** What anybody sees on a profile's web page. [highlights] is null when the page leaves them out. */
     class ProfilePage(val profile: Profile, val posts: MediaPage, val highlights: List<Highlight>?)
@@ -52,7 +48,7 @@ internal object InstagramParser {
     fun profilePage(html: String?): ProfilePage? {
         val users = users(html)
         val user = users.find { it.str("username") != null } ?: return null
-        val profile = profile(JsonObject(mapOf("user" to user))) ?: return null
+        val profile = profile(user) ?: return null
         val timeline = users.firstNotNullOfOrNull { it.at("polaris_ordered_timeline_connection") }
         val highlights = user.at("lox_highlights_connection")
         return ProfilePage(
@@ -120,14 +116,23 @@ internal object InstagramParser {
     val REEL_LISTS = listOf("clips_connection", "xdt_api__v1__clips__user__connection_v2")
     val STORY_LISTS = listOf("xdt_api__v1__feed__reels_media", "xdt_api__v1__feed__reels_media__connection")
     val HIGHLIGHT_LISTS = listOf("highlights")
+    val MEMBER = listOf("hd_profile_pic_url_info")
 
     /** Cursor of lists that continue by scrolling the open page. */
     const val SCROLL = "scroll"
 
     fun avatarUrl(json: JsonElement?): String? =
-        json.str("user", "hd_profile_pic_url_info", "url")
-            ?: json.list("user", "hd_profile_pic_versions").maxByOrNull { it.long("width") }.str("url")
-            ?: json.str("user", "profile_pic_url")
+        json.str("hd_profile_pic_url_info", "url") ?: json.list("hd_profile_pic_versions").maxByOrNull { it.long("width") }.str("url")
+
+    /** The user [username] as the logged-in profile page describes them; the same page may also describe the viewer. */
+    fun member(page: String, username: String): JsonObject? = objects(page, MEMBER[0]).firstNotNullOfOrNull { block ->
+        find(block) { it.str("username").equals(username, ignoreCase = true) && it.at(MEMBER[0]) is JsonObject }
+    }
+
+    /** Name of the logged-in user [userId] on any page of the site. */
+    fun viewer(page: String, userId: String): String? = objects(page, userId).firstNotNullOfOrNull { block ->
+        find(block) { userId in listOf(it.str("id"), it.str("pk")) && it.str("username") != null }
+    }.str("username")
 
     fun feedPage(json: JsonElement?, username: String): MediaPage = MediaPage(
         posts = json.list("items").mapNotNull { post(it, username) },
@@ -157,7 +162,7 @@ internal object InstagramParser {
         fun wanted(reel: JsonElement) =
             if (highlightId != null) reel.str("id")?.substringAfter("highlight:") == highlightId
             else reel.str("user", "username")?.equals(username, ignoreCase = true) ?: true
-        val lists = (blocks(page, "\"${STORY_LISTS[0]}") + page.lineSequence().filter { STORY_LISTS[0] in it }.mapNotNull(::parseJsonObject))
+        val lists = objects(page, STORY_LISTS[0])
             .mapNotNull { block -> find(block) { o -> STORY_LISTS.any { o.at(it) is JsonObject } } }.toList().ifEmpty { return null }
         val reels = lists.flatMap { list -> list.list(STORY_LISTS[0], "reels_media") + list.list(STORY_LISTS[1], "edges").mapNotNull { it.at("node") } }
         return stories(JsonObject(mapOf("reels_media" to JsonArray(reels.filter(::wanted)))), highlightId, username).distinctBy { it.id }
@@ -194,6 +199,10 @@ internal object InstagramParser {
             find(block) { it.str("code") == code && it.str("user", "username") != null && ("image_versions2" in it || "carousel_media" in it) }
         }
 
+    /** JSON that contains [text], from a web page or from an answer with one object per line. */
+    private fun objects(page: String, text: String): Sequence<JsonObject> =
+        blocks(page, "\"$text") + page.lineSequence().filter { text in it }.mapNotNull(::parseJsonObject)
+
     /** The JSON in those scripts of a web page that contain [text]. */
     private fun blocks(html: String?, text: String): Sequence<JsonObject> =
         html.orEmpty().splitToSequence("</script>").filter { text in it }
@@ -205,11 +214,8 @@ internal object InstagramParser {
         else -> null
     }
 
-    fun profileId(html: String?): String? = PROFILE_ID.find(html.orEmpty())?.groupValues?.get(1)
-
     private val SIZE = Regex("""_([ps])(\d{2,5})x\d""")
     private val POSTS = Regex("""([\d,]+) Posts""")
-    private val PROFILE_ID = Regex(""""profile_id":"(\d+)"""")
 
     fun isPrivate(json: JsonElement?) = json.bool("user", "is_private") || json.bool("owner", "is_private")
 
@@ -252,36 +258,4 @@ internal object InstagramParser {
     /** Big enough for a three-column grid, small enough to scroll smoothly. */
     private fun thumbnail(images: List<MediaVariant>): String? =
         (images.lastOrNull { it.width >= 320 } ?: images.firstOrNull())?.url
-
-    /** GraphQL shape: "xdt_shortcode_media" for single posts, "node" inside a profile. */
-    fun graphPost(node: JsonElement?): MediaPost? {
-        val code = node.str("shortcode") ?: return null
-        val user = node.str("owner", "username") ?: return null
-        val caption = node.list("edge_media_to_caption", "edges").firstOrNull().str("node", "text").orEmpty()
-        val takenAt = node.long("taken_at_timestamp")
-        val url = "https://www.instagram.com/${if (node.str("product_type") == "clips") "reel" else "p"}/$code/"
-        val parts = node.list("edge_sidecar_to_children", "edges").mapNotNull { it.at("node") }.ifEmpty { listOf(node!!) }
-        val items = parts.mapIndexedNotNull { index, part ->
-            val width = part.int("dimensions", "width")
-            val height = part.int("dimensions", "height")
-            val images = (
-                part.list("display_resources").mapNotNull { r ->
-                    r.str("src")?.let { MediaVariant(it, r.int("config_width"), r.int("config_height")) }
-                } + listOfNotNull(part.str("display_url")?.let { MediaVariant(it, width, height) })
-                ).distinctBy { it.url }.sortedByDescending { it.width }
-            val isVideo = part.bool("is_video")
-            val video = part.str("video_url")?.let { MediaVariant(it, width, height) }
-            MediaItem(
-                platform = Platform.INSTAGRAM, postId = code, index = index, username = user,
-                type = if (isVideo) MediaType.VIDEO else MediaType.IMAGE,
-                // A video listed without its URL is resolved from the post page when the download starts.
-                variants = if (isVideo) listOfNotNull(video) else images.ifEmpty { return@mapIndexedNotNull null },
-                sourceUrl = url,
-                thumbnailUrl = part.str("thumbnail_src") ?: thumbnail(images),
-                durationSec = part.int("video_duration"), takenAt = takenAt, caption = caption,
-            )
-        }
-        if (items.isEmpty()) return null
-        return MediaPost(Platform.INSTAGRAM, code, user, node.str("owner", "full_name").orEmpty(), caption, takenAt, url, items)
-    }
 }

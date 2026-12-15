@@ -1,11 +1,10 @@
 package com.savegram.app.data.account
 
 import android.webkit.CookieManager
-import com.savegram.app.data.extractor.INSTAGRAM_WEB_APP_ID
+import com.savegram.app.data.extractor.INSTAGRAM_NAVIGATE
 import com.savegram.app.data.extractor.InstagramApi
+import com.savegram.app.data.extractor.InstagramParser
 import com.savegram.app.data.extractor.TikTokParser
-import com.savegram.app.data.extractor.parseJsonObject
-import com.savegram.app.data.extractor.str
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.data.net.RequestGate
 import com.savegram.app.data.net.SessionCookieJar
@@ -68,8 +67,7 @@ internal class AccountRepositoryImpl @Inject constructor(
     private suspend fun username(platform: Platform, userId: String): String? {
         gate.await(platform)
         return if (platform == Platform.INSTAGRAM) {
-            val headers = mapOf("X-IG-App-ID" to INSTAGRAM_WEB_APP_ID, "X-Requested-With" to "XMLHttpRequest")
-            instagram.user(headers, userId).body()?.string()?.let(::parseJsonObject).str("user", "username")
+            instagram.page(INSTAGRAM_NAVIGATE, platform.homeUrl).body()?.string()?.let { InstagramParser.viewer(it, userId) }
         } else {
             TikTokParser.viewer(TikTokParser.scope(web.readData(platform.homeUrl)))
         }

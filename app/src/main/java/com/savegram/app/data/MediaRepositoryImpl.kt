@@ -88,6 +88,7 @@ internal class MediaRepositoryImpl @Inject constructor(
     } catch (e: CancellationException) {
         throw e
     } catch (e: AppException) {
+        AppLog.d("media", "${e.kind}: ${e.message}")
         throw e
     } catch (e: IOException) {
         throw AppException(ErrorKind.NETWORK, e.message, e)

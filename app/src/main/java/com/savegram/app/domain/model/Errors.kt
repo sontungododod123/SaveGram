@@ -1,7 +1,7 @@
 package com.savegram.app.domain.model
 
 enum class ErrorKind {
-    BAD_LINK, DELETED, PRIVATE, LOGIN_REQUIRED, RATE_LIMITED, CHECKPOINT, VERIFY, NETWORK, NO_SPACE, NO_AUDIO, PARSE, UNKNOWN,
+    BAD_LINK, DELETED, PRIVATE, LOGIN_REQUIRED, ACCOUNT_OFF, RATE_LIMITED, CHECKPOINT, VERIFY, NETWORK, NO_SPACE, NO_AUDIO, PARSE, UNKNOWN,
 }
 
 /** [retryAt] is when a pause ends, in epoch milliseconds, or 0. */

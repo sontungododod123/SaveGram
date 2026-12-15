@@ -1,13 +1,1 @@
-{"data":{"user":{"id":"1001","username":"demo.user","full_name":"Demo User","biography":"Xin chào 👋","is_private":false,
-"profile_pic_url":"https://cdn.example/s.jpg","profile_pic_url_hd":"https://cdn.example/hd.jpg",
-"edge_followed_by":{"count":1234567},"edge_follow":{"count":89},
-"edge_owner_to_timeline_media":{"count":2,"edges":[
- {"node":{"__typename":"GraphSidecar","id":"1","shortcode":"AAA111bbb22","taken_at_timestamp":1700000000,"is_video":false,
-  "display_url":"https://cdn.example/1.jpg","dimensions":{"width":1080,"height":1350},"owner":{"id":"1001","username":"demo.user"},
-  "edge_media_to_caption":{"edges":[{"node":{"text":"Hai ảnh #một #two"}}]},
-  "edge_sidecar_to_children":{"edges":[
-   {"node":{"is_video":false,"display_url":"https://cdn.example/1a.jpg","dimensions":{"width":1080,"height":1350}}},
-   {"node":{"is_video":true,"display_url":"https://cdn.example/1b.jpg","video_url":"https://cdn.example/1b.mp4","dimensions":{"width":720,"height":1280}}}]}}},
- {"node":{"__typename":"GraphVideo","id":"2","shortcode":"CCC333ddd44","taken_at_timestamp":1700000100,"is_video":true,
-  "display_url":"https://cdn.example/2.jpg","dimensions":{"width":720,"height":1280},"owner":{"username":"demo.user"},"edge_media_to_caption":{"edges":[]}}},
- {"node":{"unexpected":"shape"}}]}}},"status":"ok"}
+{"data":{"viewer":{"username":"me","hd_profile_pic_url_info":{"url":"https://cdn.example/me.jpg"}},"user":{"pk":"1001","id":"1001","username":"demo.user","full_name":"Demo User","biography":"Xin chào 👋","is_private":false,"profile_pic_url":"https://cdn.example/s.jpg","hd_profile_pic_url_info":{"url":"https://cdn.example/hd.jpg"},"media_count":2,"follower_count":1234567,"following_count":89}}}
