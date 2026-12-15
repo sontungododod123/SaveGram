@@ -78,10 +78,10 @@ App vẫn mở bình thường khi không hỏi được máy chủ, và cho b�
 
 ### Cách 1: phát hành từ máy này
 
-Cần có `savegram.jks` và `keystore.properties` ở thư mục gốc. Commit và đẩy `main` xong thì chạy một lệnh, đổi số thành số lớn hơn bản trước:
+Cần có `savegram.jks` và `keystore.properties` ở thư mục gốc. Mỗi lần sửa, tăng `appVersion` trong `gradle.properties` rồi commit và đẩy `main`. Sau đó chạy một lệnh:
 
 ```powershell
-node tools/release.mjs 1.1.0 "Ghi chú cập nhật"
+node tools/release.mjs "Ghi chú cập nhật"
 ```
 
 Lệnh này chạy test, build, ký rồi gửi APK lên một nhánh tạm. `.github/workflows/publish.yml` đăng nó lên **Releases** và xoá nhánh đó. Khoá ký không rời khỏi máy. Mọi máy đang dùng bản cũ sẽ bị yêu cầu cập nhật.
