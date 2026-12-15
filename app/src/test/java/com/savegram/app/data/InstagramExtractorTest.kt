@@ -49,8 +49,8 @@ class InstagramExtractorTest {
     private val gate = RequestGate(settings)
     private val answers = mutableMapOf<String, Pair<Int, String>>()
 
-    private fun item(private: Boolean = false) =
-        """{"code":"AbC","taken_at":5,"user":{"pk":"7","username":"demo","is_private":$private},"caption":{"text":"Hi"},
+    private fun item(private: Boolean = false, following: Boolean = false) =
+        """{"code":"AbC","taken_at":5,"user":{"pk":"7","username":"demo","is_private":$private,"friendship_status":{"following":$following}},"caption":{"text":"Hi"},
         "carousel_media":[{"code":"x1","image_versions2":{"candidates":[{"url":"https://c/1.jpg","width":1080,"height":1350}]}},
         {"code":"x2","image_versions2":{"candidates":[{"url":"https://c/2.jpg"}]},"video_versions":[{"type":101,"url":"https://c/2.mp4"}]}]}"""
 
@@ -111,7 +111,14 @@ class InstagramExtractorTest {
         asked.clear()
         answers["/p/AbC/#2"] = page(item(private = true))
         assertEquals(ErrorKind.PRIVATE, kind(loggedIn = true))
+        asked.clear()
+        answers["/p/AbC/#2"] = page(item(private = true, following = true))
+        assertEquals("followers may see it", 2, extractor(loggedIn = true).post().items.size)
     }
+
+    private val listed =
+        """{"node":{"code":"Dg-eE9FGJgF","media_type":8,"carousel_media_count":9,"display_uri":"https://c/t1.jpg","caption":{"text":"Hi"}}},
+        {"node":{"code":"AbC","media_type":2,"product_type":"clips","display_uri":"https://c/t2.jpg","caption":null}}"""
 
     private fun profilePage(private: Boolean = false) = 200 to
         """<html><meta property="og:description" content="966 Followers, 219 Following, 1,055 Posts - See" />
@@ -119,9 +126,8 @@ class InstagramExtractorTest {
         "follower_count":966,"profile_pic_url":"https://c/a.jpg","lox_highlights_connection":{"edges":[{"node":{"id":"55","title":"Trip",
         "cover_media_cropped_thumbnail_url":"https://c/h.jpg"}}],"page_info":{"has_next_page":false}}}}}</script>
         <script type="application/json">{"b":[{"xig_user_by_username":{"pk":"7","id":"1784","polaris_ordered_timeline_connection":{"edges":[
-        {"node":{"code":"Dg-eE9FGJgF","media_type":8,"carousel_media_count":9,"display_uri":"https://c/t1.jpg","caption":{"text":"Hi"}}},
-        {"node":{"code":"AbC","media_type":2,"product_type":"clips","display_uri":"https://c/t2.jpg","caption":null}}],
-        "page_info":{"has_next_page":true,"end_cursor":"x"}}}}]}</script></html>"""
+        ${if (private) "" else listed}],
+        "page_info":{"has_next_page":${!private},"end_cursor":"x"}}}}]}</script></html>"""
 
     @Test fun profilesAreShownWithoutTheAccount() = runBlocking {
         answers["/demo/"] = profilePage()
@@ -223,14 +229,40 @@ class InstagramExtractorTest {
         assertEquals(true, instagram.profile("demo").isPrivate)
     }
 
-    private fun memberPage(name: String) =
-        200 to """<script type="application/json">{"data":{"user":{"pk":"42","username":"$name","media_count":9,"hd_profile_pic_url_info":{"url":"https://c/hd.jpg"}}}}</script>"""
+    private fun memberPage(name: String, following: Boolean? = null) =
+        200 to """<script type="application/json">{"data":{"user":{"pk":"42","username":"$name","media_count":9,"friendship_status":{"following":$following},"hd_profile_pic_url_info":{"url":"https://c/hd.jpg"}}}}</script>"""
 
     @Test fun theLoggedInPageHelpsWhenGuestsSeeNoProfile() = runBlocking {
         answers["/shop/#2"] = memberPage("shop")
         val profile = extractor(loggedIn = true).profile("shop")
         assertEquals("42" to 9L, profile.id to profile.posts)
         assertEquals(listOf("/shop/", "/shop/"), asked)
+    }
+
+    /** Guests are only told that an account is private, not whether the person using the app follows it. */
+    @Test fun privateAccountsAreOpenToTheirFollowers() = runBlocking {
+        settings.update { it.copy(instagramGuestOnly = true) } // is about public content
+        answers["/demo/"] = profilePage(private = true)
+        answers["/demo/#2"] = memberPage("demo", following = true)
+        answers["/api/v1/feed/user/7/"] = 200 to """{"items":[${item(private = true, following = true)}]}"""
+        val instagram = extractor(loggedIn = true)
+        val profile = instagram.profile("demo")
+        assertEquals("7" to false, profile.id to profile.isPrivate)
+        assertEquals(2, instagram.page(profile, ProfileTab.POSTS, null).posts.single().items.size)
+    }
+
+    @Test fun privateAccountsStayClosedToOthers() = runBlocking {
+        answers["/demo/"] = profilePage(private = true)
+        answers["/demo/#2"] = memberPage("demo", following = false)
+        val instagram = extractor(loggedIn = true)
+        assertEquals(true, instagram.profile("demo").isPrivate)
+        // Where the page does not tell, an empty list does.
+        answers["/demo/#4"] = memberPage("demo")
+        answers["/api/v1/feed/user/7/"] = 200 to """{"items":[]}"""
+        val profile = instagram.profile("demo")
+        val error = runCatching { instagram.page(profile, ProfileTab.POSTS, null) }.exceptionOrNull() as AppException
+        assertEquals(ErrorKind.PRIVATE, error.kind)
+        assertEquals(listOf("/demo/", "/demo/", "/demo/", "/demo/", "/api/v1/feed/user/7/"), asked)
     }
 
     /** The address once used for avatars answered 429 every time, and that pause then blocked stories and highlights. */

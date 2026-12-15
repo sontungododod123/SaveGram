@@ -217,6 +217,9 @@ internal object InstagramParser {
     private val SIZE = Regex("""_([ps])(\d{2,5})x\d""")
     private val POSTS = Regex("""([\d,]+) Posts""")
 
+    /** Whether the logged-in person follows [user], or null when the answer leaves that out. */
+    fun follows(user: JsonElement?): Boolean? = user.str("friendship_status", "following")?.toBooleanStrictOrNull()
+
     fun isPrivate(json: JsonElement?) = json.bool("user", "is_private") || json.bool("owner", "is_private")
 
     private fun build(json: JsonElement?, parts: List<JsonElement>, id: String, user: String, url: String): MediaPost? {

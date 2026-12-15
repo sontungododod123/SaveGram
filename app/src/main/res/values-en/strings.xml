@@ -108,7 +108,7 @@
     <string name="folder_hint">Pictures/%1$s and Movies/%1$s</string>
     <string name="name_template">File name template</string>
     <string name="guest_only">Keep my Instagram account out of public content</string>
-    <string name="guest_only_hint">Only the 12 latest posts and the first reels of a profile can be seen, and avatars are small. Stories and highlights still use the account.</string>
+    <string name="guest_only_hint">Only the 12 latest posts and the first reels of a profile can be seen, and avatars are small. Stories, highlights and private accounts you follow still use the account.</string>
     <string name="cool_down">Safety pause: %1$d min</string>
     <string name="cool_down_hint">When a platform asks to slow down, the app stops using the account for this long. The shorter the pause, the likelier the account gets blocked.</string>
     <string name="parallel">Files at the same time: %1$d</string>

@@ -111,7 +111,7 @@
     <string name="folder_hint">Pictures/%1$s và Movies/%1$s</string>
     <string name="name_template">Mẫu tên file</string>
     <string name="guest_only">Không dùng tài khoản Instagram cho nội dung công khai</string>
-    <string name="guest_only_hint">Chỉ xem được 12 bài mới nhất và các Reels đầu tiên của mỗi trang, ảnh đại diện là bản nhỏ. Story và highlight vẫn dùng tài khoản.</string>
+    <string name="guest_only_hint">Chỉ xem được 12 bài mới nhất và các Reels đầu tiên của mỗi trang, ảnh đại diện là bản nhỏ. Story, highlight và tài khoản riêng tư bạn theo dõi vẫn dùng tài khoản.</string>
     <string name="cool_down">Khoá an toàn: %1$d phút</string>
     <string name="cool_down_hint">Khi nền tảng báo giới hạn, app ngừng dùng tài khoản trong thời gian này. Đặt càng ngắn thì tài khoản càng dễ bị khoá.</string>
     <string name="parallel">Số file tải cùng lúc: %1$d</string>

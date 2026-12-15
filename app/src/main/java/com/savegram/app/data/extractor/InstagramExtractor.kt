@@ -106,7 +106,7 @@ internal class InstagramExtractor @Inject constructor(
      */
     private suspend fun post(code: String): MediaPost {
         val path = "p/$code/"
-        read(InstagramParser.embeddedPost(guestPage(path), code))?.let { return it }
+        InstagramParser.embeddedPost(guestPage(path), code)?.takeUnless(InstagramParser::isPrivate)?.let(::read)?.let { return it }
         // Guests see the same empty page for deleted and for restricted posts; logging in tells them apart.
         requireAccount()
         val item = unlessUnreadable { call { api.media(it, InstagramParser.mediaId(code)) } }.list("items").firstOrNull()
@@ -116,10 +116,12 @@ internal class InstagramExtractor @Inject constructor(
     }
 
     private fun read(item: JsonElement?): MediaPost? {
-        if (InstagramParser.isPrivate(item) && item.str("user", "pk") != accounts.active(platform)?.userId) {
-            throw AppException(ErrorKind.PRIVATE)
-        }
-        return InstagramParser.post(item)?.takeIf { post -> post.items.all { it.variants.isNotEmpty() } }
+        val post = InstagramParser.post(item)?.takeIf { post -> post.items.all { it.variants.isNotEmpty() } }
+        // Instagram hands the files of a private account to its followers only.
+        if (InstagramParser.isPrivate(item) && item.str("user", "pk") != accounts.active(platform)?.userId &&
+            (post == null || InstagramParser.follows(item.at("user")) == false)
+        ) throw AppException(ErrorKind.PRIVATE)
+        return post
     }
 
     /** Null when Instagram does not want to show the page to a guest; that says nothing about the account in use. */
@@ -142,15 +144,25 @@ internal class InstagramExtractor @Inject constructor(
     /** The public page first, as with posts. The addresses that return a profile as JSON answer 429 at once, so they are not used. */
     override suspend fun profile(username: String): Profile {
         val page = InstagramParser.profilePage(guestPage("$username/"))
-        val profile = if (page != null) {
-            seen = Seen(page.profile.id, page.posts, page.highlights.takeIf { !page.profile.isPrivate }, page.profile.isPrivate)
-            page.profile
+        seen = page?.run { Seen(profile.id, posts, highlights.takeIf { !profile.isPrivate }, profile.isPrivate) }
+        if (page != null) {
+            if (page.profile.id == accounts.active(platform)?.userId) return page.profile.copy(isPrivate = false)
+            if (!page.profile.isPrivate || !loggedIn) return page.profile
         } else {
             requireAccount()
-            (member(username, Area.ACCOUNT)?.let(InstagramParser::profile) ?: throw AppException(ErrorKind.DELETED, "no such user"))
-                .also { seen = null }
         }
-        return if (profile.id == accounts.active(platform)?.userId) profile.copy(isPrivate = false) else profile
+        // Only the logged-in page tells whether this person follows a private account.
+        val member = try {
+            member(username, Area.ACCOUNT)
+        } catch (e: AppException) {
+            if (page == null || e.kind != ErrorKind.PARSE) throw e
+            null
+        }
+        val profile = page?.profile ?: InstagramParser.profile(member) ?: throw AppException(ErrorKind.DELETED, "no such user")
+        val follows = InstagramParser.follows(member)
+        if (profile.isPrivate) AppLog.d("instagram", "private account, followed: $follows")
+        // Where the page does not tell, the list of posts will: Instagram leaves it empty for strangers, see [page].
+        return if (follows == false && profile.id != accounts.active(platform)?.userId) profile else profile.copy(isPrivate = false)
     }
 
     /** What the profile page tells the logged-in user about [username]. */
@@ -163,12 +175,15 @@ internal class InstagramExtractor @Inject constructor(
         if (tab == ProfileTab.POSTS && cursor == null) {
             seen?.takeIf { it.id == profile.id && it.posts.posts.isNotEmpty() }?.let { return it.posts }
         }
-        if (tab == ProfileTab.REELS && cursor == null && seen?.takeIf { it.id == profile.id }?.hidden != true) {
+        val hidden = seen?.takeIf { it.id == profile.id }?.hidden == true
+        if (tab == ProfileTab.REELS && cursor == null && !hidden) {
             InstagramParser.reelsTab(guestPage("${profile.username}/reels/"), profile.username)?.let { return it }
         }
-        if (tab == ProfileTab.STORY || profile.id == accounts.active(platform)?.userId) requireLogin() else requireAccount()
+        if (hidden || tab == ProfileTab.STORY || profile.id == accounts.active(platform)?.userId) requireLogin() else requireAccount()
         return when (tab) {
-            ProfileTab.POSTS -> posts(profile, cursor)
+            ProfileTab.POSTS -> posts(profile, cursor).also {
+                if (hidden && cursor == null && it.posts.isEmpty() && profile.posts != 0L) throw AppException(ErrorKind.PRIVATE, "empty list")
+            }
             ProfileTab.REELS -> scrolled("${profile.username}/reels/", InstagramParser.REEL_LISTS, profile)
             ProfileTab.STORY -> MediaPage(stories(profile), null)
             ProfileTab.HIGHLIGHTS -> MediaPage(emptyList(), null)

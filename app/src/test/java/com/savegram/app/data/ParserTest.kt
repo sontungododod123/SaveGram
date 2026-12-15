@@ -156,6 +156,13 @@ class ParserTest {
         }
     }
 
+    @Test fun tiktokFollowedPrivateAccount() {
+        fun profile(relation: Int) = TikTokParser.profilePage(
+            scope("""{"webapp.user-detail":{"userInfo":{"user":{"id":"9","uniqueId":"a","privateAccount":true,"relation":$relation}}}}"""),
+        )
+        assertEquals(listOf(true, false, false), (0..2).map { profile(it).isPrivate })
+    }
+
     @Test fun tiktokProfile() {
         val profile = TikTokParser.profilePage(
             scope(

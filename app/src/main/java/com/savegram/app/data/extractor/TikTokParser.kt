@@ -38,9 +38,12 @@ internal object TikTokParser {
                 "TikTok status ${detail.int("statusCode")} ${detail.str("statusMsg").orEmpty()}",
             )
         }
-        if (item.bool("author", "privateAccount") && item.str("author", "uniqueId") != viewer(scope)) throw AppException(ErrorKind.PRIVATE)
+        if (item.bool("author", "privateAccount") && item.str("author", "uniqueId") != viewer(scope) && !follows(item.at("author"))) throw AppException(ErrorKind.PRIVATE)
         return post(item) ?: throw AppException(ErrorKind.PARSE, "itemStruct")
     }
+
+    /** "relation" is how the logged-in person stands to [user]: 1 follows, 2 both follow each other. */
+    private fun follows(user: JsonElement?) = user.int("relation") in 1..2
 
     fun profilePage(scope: JsonElement?): Profile {
         val detail = scope.at("webapp.user-detail") ?: throw AppException(ErrorKind.PARSE, "no user-detail")
@@ -56,7 +59,7 @@ internal object TikTokParser {
             fullName = user.str("nickname").orEmpty(), bio = user.str("signature").orEmpty(),
             avatarUrl = user.str("avatarLarger") ?: user.str("avatarMedium"),
             posts = stats.long("videoCount"), followers = stats.long("followerCount"), following = stats.long("followingCount"),
-            isPrivate = !own && (user.bool("privateAccount") || detail.int("statusCode") == 10222),
+            isPrivate = !own && !follows(user) && (user.bool("privateAccount") || detail.int("statusCode") == 10222),
             secUid = user.str("secUid"),
         )
     }
