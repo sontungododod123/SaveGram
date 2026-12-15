@@ -141,7 +141,7 @@
     <string name="error_deleted">Không tìm thấy nội dung. Có thể bài đã bị xoá, story đã hết hạn hoặc tài khoản không tồn tại.</string>
     <string name="error_private">Tài khoản riêng tư – không thể tải</string>
     <string name="error_login">Nội dung này cần đăng nhập mới xem được</string>
-    <string name="error_rate_limited">Nền tảng đang tạm giới hạn tài khoản này. App tạm ngừng dùng tài khoản một lúc để tránh bị khoá, hãy thử lại sau. Thời gian nghỉ chỉnh được trong Cài đặt.</string>
+    <string name="error_rate_limited">Nền tảng đang tạm giới hạn tài khoản này. App tạm ngừng dùng tài khoản một lúc để tránh bị khoá. Thời gian nghỉ chỉnh được trong Cài đặt.</string>
     <string name="error_checkpoint">Nền tảng yêu cầu xác minh tài khoản. Hãy mở ứng dụng chính thức để xác minh, rồi đăng nhập lại ở đây.</string>
     <string name="error_verify">Nền tảng chưa cho tải trang này. Hãy thử lại, hoàn tất bước xác minh nếu được hỏi, hoặc đăng nhập.</string>
     <string name="error_network">Lỗi kết nối. Hãy kiểm tra mạng và thử lại.</string>
@@ -168,6 +168,11 @@
     <string name="channel_downloads">Tiến độ tải</string>
     <plurals name="notif_left">
         <item quantity="other">Còn %1$d file</item>
+    </plurals>
+    <string name="retry_now">Bạn có thể thử lại rồi.</string>
+    <string name="load_more">Xem thêm</string>
+    <plurals name="retry_in">
+        <item quantity="other">Thử lại được sau khoảng %1$d phút</item>
     </plurals>
     <plurals name="queued">
         <item quantity="other">Đã thêm %1$d file vào hàng đợi</item>

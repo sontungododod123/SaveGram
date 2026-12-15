@@ -3,6 +3,7 @@ package com.savegram.app.data.extractor
 import com.savegram.app.data.account.AccountStore
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.data.net.RequestGate
+import com.savegram.app.data.net.RequestGate.Area
 import com.savegram.app.data.net.SessionCookieJar
 import com.savegram.app.data.net.WebHost
 import com.savegram.app.data.net.homeUrl
@@ -174,7 +175,7 @@ internal class InstagramExtractor @Inject constructor(
     private suspend fun posts(profile: Profile, cursor: String?): MediaPage {
         if (cursor != InstagramParser.SCROLL) {
             try {
-                return InstagramParser.feedPage(call(RequestGate.PROFILE_PAGE) { api.feed(it, profile.id, 30, cursor) }, profile.username)
+                return InstagramParser.feedPage(call(RequestGate.PROFILE_PAGE, Area.LISTS) { api.feed(it, profile.id, 30, cursor) }, profile.username)
             } catch (e: AppException) {
                 if (e.kind != ErrorKind.DELETED && e.kind != ErrorKind.PARSE) throw e
             }
@@ -183,17 +184,16 @@ internal class InstagramExtractor @Inject constructor(
     }
 
     private suspend fun scrolled(path: String, lists: List<String>, profile: Profile): MediaPage =
-        InstagramParser.listPage(watch(path, lists, scroll = true), lists, profile.username)
+        InstagramParser.listPage(watch(path, lists, scroll = true, Area.LISTS), lists, profile.username)
             ?: throw AppException(ErrorKind.PARSE, "no list")
 
     /** Opens the page in the browser engine, as the logged-in user, and returns what it received under one of [keys]. */
-    private suspend fun watch(path: String, keys: List<String>, scroll: Boolean): String {
-        gate.await(platform, RequestGate.PROFILE_PAGE)
+    private suspend fun watch(path: String, keys: List<String>, scroll: Boolean, area: Area = Area.ACCOUNT): String {
+        gate.await(platform, RequestGate.PROFILE_PAGE, area = area)
         try {
             return web.readInstagram(platform.homeUrl + path, keys, scroll)
         } catch (e: AppException) {
-            if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT) gate.block(platform, e.kind)
-            throw e
+            throw if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT) gate.block(platform, e.kind, area) else e
         }
     }
 
@@ -241,17 +241,19 @@ internal class InstagramExtractor @Inject constructor(
 
     private suspend fun call(
         gapMs: LongRange = RequestGate.NORMAL,
+        area: Area = Area.ACCOUNT,
         request: suspend (Map<String, String>) -> Response<ResponseBody>,
-    ): JsonObject = fetch(gapMs, request).json ?: throw AppException(ErrorKind.PARSE, "not JSON")
+    ): JsonObject = fetch(gapMs, area, request).json ?: throw AppException(ErrorKind.PARSE, "not JSON")
 
     /** An answer as text and, if it is that, as JSON. [path] is where redirects ended. */
     private class Answer(val text: String, val json: JsonObject?, val path: String)
 
     private suspend fun fetch(
         gapMs: LongRange = RequestGate.NORMAL,
+        area: Area = Area.ACCOUNT,
         request: suspend (Map<String, String>) -> Response<ResponseBody>,
     ): Answer {
-        gate.await(platform, gapMs)
+        gate.await(platform, gapMs, area = area)
         val headers = mapOf(
             "X-IG-App-ID" to INSTAGRAM_WEB_APP_ID,
             "X-Requested-With" to "XMLHttpRequest",
@@ -264,8 +266,8 @@ internal class InstagramExtractor @Inject constructor(
         val path = response.raw().request.url.encodedPath
         val problem = problem(response.code(), path, json)
         if (problem != null) {
-            AppLog.d("instagram", "HTTP ${response.code()} ${json.str("message").orEmpty()} -> $problem")
-            if (problem == ErrorKind.RATE_LIMITED || problem == ErrorKind.CHECKPOINT) gate.block(platform, problem)
+            AppLog.d("instagram", "$path: HTTP ${response.code()} ${json.str("message").orEmpty()} -> $problem")
+            if (problem == ErrorKind.RATE_LIMITED || problem == ErrorKind.CHECKPOINT) throw gate.block(platform, problem, area)
             throw AppException(problem, "HTTP ${response.code()}")
         }
         return Answer(body, json, path)

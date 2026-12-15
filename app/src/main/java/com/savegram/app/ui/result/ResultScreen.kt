@@ -147,7 +147,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 items(ui.failures, span = { GridItemSpan(maxLineSpan) }) { failure ->
                     Column {
                         ErrorView(
-                            failure.kind, onRetry = { vm.retry(failure) },
+                            failure.kind, retryAt = failure.retryAt, onRetry = { vm.retry(failure) },
                             onLogin = { go.login(if ("tiktok" in failure.input) Platform.TIKTOK else Platform.INSTAGRAM) },
                         )
                         Text(

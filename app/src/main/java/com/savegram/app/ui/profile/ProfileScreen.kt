@@ -122,8 +122,11 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
     }
     BackHandler(ui.selecting) { vm.stopSelecting() }
 
-    // Asks for the next page while the last loaded rows come into view.
-    val nearEnd by remember { derivedStateOf { grid.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) >= totalItemsCount - 9 } } }
+    // Asks for the next page while the last loaded rows come into view, but only once the person scrolls: older posts are
+    // fetched with their account, and a short first page alone must not trigger that.
+    val nearEnd by remember {
+        derivedStateOf { grid.canScrollBackward && grid.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) >= totalItemsCount - 9 } }
+    }
     LaunchedEffect(nearEnd, ui.list.loading, ui.tab) {
         if (nearEnd && ui.list.cursor != null && !ui.list.loading && ui.list.error == null && !ui.scanning) vm.loadMore()
     }
@@ -198,7 +201,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
     ) {
         item("header", { full() }) { ui.profile?.let { Header(it, vm::downloadAvatar) } ?: if (ui.error == null) HeaderSkeleton() else Unit }
         ui.error?.let { kind ->
-            item("error", { full() }) { ErrorView(kind, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
+            item("error", { full() }) { ErrorView(kind, retryAt = ui.retryAt, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
         }
         if (ui.profile != null && !ui.profile.isPrivate) {
             item("tabs", { full() }) {
@@ -237,7 +240,11 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
             }
             val list = ui.list
             list.error?.let { kind ->
-                item("listError", { full() }) { ErrorView(kind, onRetry = vm::loadMore, onLogin = { go.login(vm.platform) }) }
+                item("listError", { full() }) { ErrorView(kind, retryAt = list.retryAt, onRetry = vm::loadMore, onLogin = { go.login(vm.platform) }) }
+            }
+            // For lists too short to scroll.
+            if (list.cursor != null && !list.loading && list.error == null && !ui.scanning) {
+                item("more", { full() }) { TextButton(vm::loadMore) { Text(stringResource(R.string.load_more)) } }
             }
             if (list.loading) items(if (list.posts.isEmpty()) 12 else 3, key = { "s$it" }) { Box(Modifier.aspectRatio(1f).skeleton()) }
             val empty = if (ui.tab == ProfileTab.HIGHLIGHTS) ui.highlights.isEmpty() else ui.visible.isEmpty()

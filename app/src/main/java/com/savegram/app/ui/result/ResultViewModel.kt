@@ -37,7 +37,7 @@ val MediaPost.media: List<Choice> get() = items.map { Choice(it) }
 val MediaPost.sounds: List<Choice>
     get() = listOfNotNull(audio?.let { Choice(it) }) + items.filter { it.type == MediaType.VIDEO }.map { Choice(it, extractAudio = true) }
 
-data class Failure(val input: String, val kind: ErrorKind)
+data class Failure(val input: String, val kind: ErrorKind, val retryAt: Long = 0)
 
 data class ResultUi(
     val posts: List<MediaPost> = emptyList(),
@@ -105,7 +105,7 @@ class ResultViewModel @Inject constructor(
                 else -> add(media.extract(target))
             }
         } catch (e: AppException) {
-            _ui.update { it.copy(failures = it.failures + Failure(input, e.kind)) }
+            _ui.update { it.copy(failures = it.failures + Failure(input, e.kind, e.retryAt)) }
         }
         _ui.update { it.copy(remaining = it.remaining - 1) }
     }

@@ -34,6 +34,7 @@ data class Listing(
     val started: Boolean = false,
     val loading: Boolean = false,
     val error: ErrorKind? = null,
+    val retryAt: Long = 0,
 ) {
     val complete get() = started && !loading && error == null && cursor == null
 }
@@ -59,6 +60,7 @@ data class Plan(val requests: List<DownloadRequest>, val bytes: Long) {
 data class ProfileUi(
     val profile: Profile? = null,
     val error: ErrorKind? = null,
+    val retryAt: Long = 0,
     val tab: ProfileTab = ProfileTab.POSTS,
     val lists: Map<ProfileTab, Listing> = emptyMap(),
     val highlights: List<Highlight> = emptyList(),
@@ -105,7 +107,7 @@ class ProfileViewModel @Inject constructor(
                 _ui.update { it.copy(profile = profile, error = if (profile.isPrivate) ErrorKind.PRIVATE else null) }
                 if (!profile.isPrivate) loadMore()
             } catch (e: AppException) {
-                _ui.update { it.copy(error = e.kind) }
+                _ui.update { it.copy(error = e.kind, retryAt = e.retryAt) }
             }
         }
     }
@@ -140,7 +142,7 @@ class ProfileViewModel @Inject constructor(
             }
             true
         } catch (e: AppException) {
-            change(tab) { it.copy(loading = false, error = e.kind) }
+            change(tab) { it.copy(loading = false, error = e.kind, retryAt = e.retryAt) }
             false
         }
     }
@@ -221,7 +223,7 @@ class ProfileViewModel @Inject constructor(
                 val item = media.avatar(profile) ?: return@launch
                 queued.value = downloads.enqueue(listOf(DownloadRequest(item, item.variants.first())), skipExisting = false)
             } catch (e: AppException) {
-                _ui.update { it.copy(error = e.kind) }
+                _ui.update { it.copy(error = e.kind, retryAt = e.retryAt) }
             }
         }
     }

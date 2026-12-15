@@ -9,44 +9,54 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /** Spaces out API calls per platform, and stops them altogether for a while once the platform complains. */
 @Singleton
 class RequestGate @Inject constructor(private val settings: SettingsRepository) {
+    /** What a pause covers. Lists of posts are limited on their own, which says nothing about stories or single posts. */
+    enum class Area { ACCOUNT, LISTS }
+
+    private class Pause(val since: Long, val reason: ErrorKind)
+
     private class Lane {
         val mutex = Mutex()
         var lastCall = 0L
-        @Volatile var blockedAt = 0L
-        @Volatile var reason = ErrorKind.RATE_LIMITED
+        val pauses = ConcurrentHashMap<Area, Pause>()
     }
 
     private val lanes = Platform.entries.associateWith { Lane() }
 
     /** [guest] requests carry no account, so a pause that protects the account does not hold them back. */
-    suspend fun await(platform: Platform, gapMs: LongRange = NORMAL, guest: Boolean = false) = lanes.getValue(platform).run {
+    suspend fun await(
+        platform: Platform, gapMs: LongRange = NORMAL, guest: Boolean = false, area: Area = Area.ACCOUNT,
+    ) = lanes.getValue(platform).run {
         mutex.withLock {
-            if (!guest && System.currentTimeMillis() < blockedUntil(blockedAt)) throw AppException(reason, "paused after ${reason.name}")
+            val pause = if (guest) null else setOf(Area.ACCOUNT, area).mapNotNull { pauses[it] }.maxByOrNull { it.since }
+            if (pause != null && System.currentTimeMillis() < end(pause)) throw paused(pause)
             delay((lastCall + gapMs.random() - System.currentTimeMillis()).coerceAtLeast(0))
             lastCall = System.currentTimeMillis()
         }
     }
 
     /** Worked out on every call, so a changed setting also counts for a pause that has already begun. */
-    private suspend fun blockedUntil(blockedAt: Long): Long =
-        if (blockedAt == 0L) 0 else blockedAt + settings.settings.first().coolDownMinutes * 60_000L
+    private suspend fun end(pause: Pause): Long = pause.since + settings.settings.first().coolDownMinutes * 60_000L
 
-    fun block(platform: Platform, reason: ErrorKind) {
-        AppLog.d("gate", "$platform paused: $reason")
-        lanes.getValue(platform).let {
-            it.reason = reason
-            it.blockedAt = System.currentTimeMillis()
-        }
+    private suspend fun paused(pause: Pause) = AppException(pause.reason, "paused after ${pause.reason}", retryAt = end(pause))
+
+    /** Starts a pause and returns the error to throw. A checkpoint concerns the account as a whole, whatever led to it. */
+    suspend fun block(platform: Platform, reason: ErrorKind, area: Area = Area.ACCOUNT): AppException {
+        val covered = if (reason == ErrorKind.CHECKPOINT) Area.ACCOUNT else area
+        AppLog.d("gate", "$platform $covered paused: $reason")
+        val pause = Pause(System.currentTimeMillis(), reason)
+        lanes.getValue(platform).pauses[covered] = pause
+        return paused(pause)
     }
 
     fun reset(platform: Platform) {
-        lanes.getValue(platform).blockedAt = 0
+        lanes.getValue(platform).pauses.clear()
     }
 
     companion object {

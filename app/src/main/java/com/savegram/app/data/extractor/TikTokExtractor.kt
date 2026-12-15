@@ -54,8 +54,7 @@ internal class TikTokExtractor @Inject constructor(
         gate.await(platform)
         val response = api.page(url)
         if (response.code() == 429) {
-            gate.block(platform, ErrorKind.RATE_LIMITED)
-            throw AppException(ErrorKind.RATE_LIMITED)
+            throw gate.block(platform, ErrorKind.RATE_LIMITED)
         }
         val html = (if (response.isSuccessful) response.body() else response.errorBody())?.string().orEmpty()
         TikTokParser.scope(TikTokParser.embeddedData(html))?.let { return it }

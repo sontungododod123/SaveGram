@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,7 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -69,6 +72,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.delay
 
 @get:StringRes
 val ErrorKind.text: Int
@@ -88,7 +92,9 @@ val ErrorKind.text: Int
     }
 
 @Composable
-fun ErrorView(kind: ErrorKind, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null, onLogin: (() -> Unit)? = null) {
+fun ErrorView(
+    kind: ErrorKind, modifier: Modifier = Modifier, retryAt: Long = 0, onRetry: (() -> Unit)? = null, onLogin: (() -> Unit)? = null,
+) {
     Column(
         modifier.fillMaxWidth().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -96,12 +102,29 @@ fun ErrorView(kind: ErrorKind, modifier: Modifier = Modifier, onRetry: (() -> Un
     ) {
         Icon(Icons.Default.ErrorOutline, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.error)
         Text(stringResource(kind.text), textAlign = TextAlign.Center)
+        if (retryAt > 0) Countdown(retryAt)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onRetry != null && kind != ErrorKind.PRIVATE) OutlinedButton(onRetry) { Text(stringResource(R.string.retry)) }
             if (onLogin != null && kind == ErrorKind.LOGIN_REQUIRED) Button(onLogin) { Text(stringResource(R.string.login)) }
         }
     }
 }
+
+@Composable
+private fun Countdown(until: Long) {
+    val left by produceState(minutesLeft(until), until) {
+        while (value > 0) {
+            delay(1_000)
+            value = minutesLeft(until)
+        }
+    }
+    Text(
+        if (left > 0) pluralStringResource(R.plurals.retry_in, left, left) else stringResource(R.string.retry_now),
+        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+    )
+}
+
+private fun minutesLeft(until: Long): Int = ((until - System.currentTimeMillis()).coerceAtLeast(0) + 59_999).toInt() / 60_000
 
 @Composable
 fun EmptyView(@StringRes text: Int, modifier: Modifier = Modifier) {

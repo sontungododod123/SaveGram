@@ -152,6 +152,28 @@ class InstagramExtractorTest {
         assertTrue(System.currentTimeMillis() - realNow < 10_000)
     }
 
+    @Test fun aLimitedListLeavesStoriesAlone() = runBlocking {
+        answers["/demo/"] = profilePage()
+        answers["/api/v1/feed/user/7/"] = 429 to ""
+        answers["/stories/highlights/55/"] = 200 to """<script type="application/json">{"d":{"xdt_api__v1__feed__reels_media__connection":
+            {"edges":[{"node":{"id":"highlight:55","user":{"username":"demo"},"items":[${storyItem("2")}]}}]}}}</script>"""
+        val instagram = extractor(loggedIn = true)
+        val profile = instagram.profile("demo")
+        suspend fun older() = runCatching { instagram.page(profile, ProfileTab.POSTS, "1730_7") }.exceptionOrNull() as AppException
+        val error = older()
+        assertEquals(ErrorKind.RATE_LIMITED, error.kind)
+        assertTrue("tells when the 10 minutes are over", error.retryAt - System.currentTimeMillis() in 590_000..600_000)
+        assertEquals(error.retryAt, older().retryAt)
+        assertEquals("the second try was not sent", 1, asked.count { it == "/api/v1/feed/user/7/" })
+        assertEquals("2", instagram.extract(LinkTarget.Highlight("55")).single().id)
+
+        // The other way round everything stops, as it does when the account itself has to be verified.
+        gate.reset(Platform.INSTAGRAM)
+        gate.block(Platform.INSTAGRAM, ErrorKind.CHECKPOINT, RequestGate.Area.LISTS)
+        val blocked = runCatching { instagram.extract(LinkTarget.Highlight("55")) }.exceptionOrNull() as AppException
+        assertEquals(ErrorKind.CHECKPOINT, blocked.kind)
+    }
+
     @Test fun reelsAreListedWithoutTheAccount() = runBlocking {
         answers["/demo/"] = profilePage()
         answers["/demo/reels/"] = 200 to """<script type="application/json">{"x":{"xig_user_by_username":{"pk":"7","polaris_clips_connection":{"edges":[
