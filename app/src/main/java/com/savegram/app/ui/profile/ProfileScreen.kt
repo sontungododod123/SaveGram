@@ -1,0 +1,391 @@
+package com.savegram.app.ui.profile
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FlipToBack
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.toIntRect
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.savegram.app.R
+import com.savegram.app.domain.model.MediaPost
+import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Profile
+import com.savegram.app.domain.model.ProfileTab
+import com.savegram.app.ui.Navigator
+import com.savegram.app.ui.common.BackButton
+import com.savegram.app.ui.common.EmptyView
+import com.savegram.app.ui.common.ErrorView
+import com.savegram.app.ui.common.MediaThumb
+import com.savegram.app.ui.common.duration
+import com.savegram.app.ui.common.rememberDownloadGate
+import com.savegram.app.ui.common.size
+import com.savegram.app.ui.common.skeleton
+import com.savegram.app.ui.common.toastQueued
+import com.savegram.app.ui.result.DoneBadge
+import java.text.NumberFormat
+
+private val ProfileTab.label: Int
+    get() = when (this) {
+        ProfileTab.POSTS -> R.string.tab_posts
+        ProfileTab.REELS -> R.string.tab_reels
+        ProfileTab.STORY -> R.string.tab_story
+        ProfileTab.HIGHLIGHTS -> R.string.tab_highlights
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val done by vm.downloaded.collectAsStateWithLifecycle()
+    val queued by vm.queued.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val gate = rememberDownloadGate()
+    val grid = rememberLazyGridState()
+
+    LaunchedEffect(queued) {
+        queued?.let { context.toastQueued(it) }
+        vm.queued.value = null
+    }
+    BackHandler(ui.selecting) { vm.stopSelecting() }
+
+    // Asks for the next page while the last loaded rows come into view.
+    val nearEnd by remember { derivedStateOf { grid.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) >= totalItemsCount - 9 } } }
+    LaunchedEffect(nearEnd, ui.list.loading, ui.tab) {
+        if (nearEnd && ui.list.cursor != null && !ui.list.loading && ui.list.error == null && !ui.scanning) vm.loadMore()
+    }
+
+    Scaffold(
+        topBar = {
+            if (ui.selecting) {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.selected_count, ui.selected.size)) },
+                    navigationIcon = { IconButton(vm::stopSelecting) { Icon(Icons.Default.Close, stringResource(R.string.close)) } },
+                    actions = {
+                        IconButton(vm::selectAll) { Icon(Icons.Default.SelectAll, stringResource(R.string.select_all)) }
+                        IconButton(vm::invert) { Icon(Icons.Default.FlipToBack, stringResource(R.string.invert)) }
+                    },
+                )
+            } else {
+                TopAppBar(
+                    title = { Text("@${vm.username}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = { BackButton(go::back) },
+                    actions = {
+                        if (ui.visible.isNotEmpty() && !ui.scanning) {
+                            TextButton(vm::planAll) { Text(stringResource(R.string.download_all)) }
+                        }
+                    },
+                )
+            }
+        },
+        floatingActionButton = {
+            if (ui.selecting && ui.selected.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = { vm.planSelected() },
+                    icon = { Icon(Icons.Default.Download, null) },
+                    text = { Text(stringResource(R.string.download_selected, ui.selected.size)) },
+                )
+            }
+        },
+    ) { padding ->
+        PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
+            PostGrid(ui, done, grid, vm, go)
+            if (ui.scanning) ScanBar(ui.list.posts.size, vm::stopAndOffer, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+
+    ui.plan?.let { plan ->
+        val count = plan.requests.size
+        AlertDialog(
+            onDismissRequest = vm::dismissPlan,
+            title = { Text(stringResource(R.string.confirm_title)) },
+            text = {
+                Text(
+                    if (count == 0) stringResource(R.string.confirm_nothing)
+                    else pluralStringResource(R.plurals.confirm_text, count, count, context.size(plan.bytes)),
+                )
+            },
+            confirmButton = {
+                if (count > 0) TextButton({ gate(vm::confirmPlan) }) { Text(stringResource(R.string.download)) }
+                else TextButton(vm::dismissPlan) { Text(stringResource(R.string.close)) }
+            },
+            dismissButton = { if (count > 0) TextButton(vm::dismissPlan) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: ProfileViewModel, go: Navigator) {
+    val full = { GridItemSpan(3) }
+    val press = remember { Press() }
+    LazyVerticalGrid(
+        GridCells.Fixed(3), Modifier.fillMaxSize().dragToSelect(grid, ui, vm, press), grid,
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        item("header", { full() }) { ui.profile?.let { Header(it, vm::downloadAvatar) } ?: if (ui.error == null) HeaderSkeleton() else Unit }
+        ui.error?.let { kind ->
+            item("error", { full() }) { ErrorView(kind, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
+        }
+        if (ui.profile != null && !ui.profile.isPrivate) {
+            item("tabs", { full() }) {
+                PrimaryTabRow(vm.tabs.indexOf(ui.tab)) {
+                    vm.tabs.forEach { tab ->
+                        val label = if (tab == ProfileTab.POSTS && vm.platform == com.savegram.app.domain.model.Platform.TIKTOK) R.string.tab_videos else tab.label
+                        Tab(tab == ui.tab, { vm.show(tab) }, text = { Text(stringResource(label), maxLines = 1) })
+                    }
+                }
+            }
+            if (ui.tab == ProfileTab.HIGHLIGHTS) {
+                items(ui.highlights, key = { "h" + it.id }) { highlight ->
+                    Column(
+                        Modifier.clickable { go.result("https://www.instagram.com/stories/highlights/${highlight.id}/") }.padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        MediaThumb(highlight.coverUrl, MediaType.IMAGE, Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape))
+                        Text(highlight.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        if (highlight.count > 0) Text("${highlight.count}", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            } else {
+                item("filters", { full() }) { Filters(ui.filter, vm::setFilter) }
+                items(ui.visible, key = { it.id }) { post ->
+                    PostCell(
+                        post, ui.selecting, post.id in ui.selected, post.items.all { it.key in done },
+                        Modifier.animateItem().clickable {
+                            when {
+                                press.long -> Unit
+                                ui.selecting -> vm.toggle(post.id)
+                                else -> go.result(post.sourceUrl)
+                            }
+                        },
+                    )
+                }
+            }
+            val list = ui.list
+            list.error?.let { kind ->
+                item("listError", { full() }) { ErrorView(kind, onRetry = vm::loadMore, onLogin = { go.login(vm.platform) }) }
+            }
+            if (list.loading) items(if (list.posts.isEmpty()) 12 else 3, key = { "s$it" }) { Box(Modifier.aspectRatio(1f).skeleton()) }
+            val empty = if (ui.tab == ProfileTab.HIGHLIGHTS) ui.highlights.isEmpty() else ui.visible.isEmpty()
+            if (list.complete && empty) item("empty", { full() }) { EmptyView(R.string.nothing_here) }
+        }
+    }
+}
+
+/** Set while a long press is held: the cell below still sees the finger lift as a tap and must not undo the selection. */
+private class Press(var long: Boolean = false)
+
+/** Long press starts selecting; dragging on from there selects everything between the first and the current cell. */
+@Composable
+private fun Modifier.dragToSelect(grid: LazyGridState, ui: ProfileUi, vm: ProfileViewModel, press: Press): Modifier {
+    val current by rememberUpdatedState(ui)
+    return pointerInput(grid) {
+        var first: Int? = null
+        var before = emptySet<String>()
+        fun indexAt(at: Offset): Int? {
+            val key = grid.layoutInfo.visibleItemsInfo.find { it.size.toIntRect().contains(at.round() - it.offset) }?.key ?: return null
+            return current.visible.indexOfFirst { it.id == key }.takeIf { it >= 0 }
+        }
+        detectDragGesturesAfterLongPress(
+            onDragStart = { at ->
+                if (current.tab != ProfileTab.HIGHLIGHTS) {
+                    first = indexAt(at)
+                    before = current.selected
+                    first?.let {
+                        press.long = true
+                        vm.startSelecting(current.visible[it].id)
+                    }
+                }
+            },
+            onDragEnd = { first = null; press.long = false },
+            onDragCancel = { first = null; press.long = false },
+            onDrag = { change, _ ->
+                val start = first
+                val end = indexAt(change.position)
+                if (start != null && end != null) {
+                    change.consume()
+                    vm.select(before + current.visible.subList(minOf(start, end), maxOf(start, end) + 1).map { it.id })
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun Header(profile: Profile, onAvatar: () -> Unit) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            AsyncImage(
+                profile.avatarUrl, stringResource(R.string.download_avatar),
+                Modifier.size(84.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onAvatar),
+            )
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Stat(profile.posts, R.string.stat_posts)
+                Stat(profile.followers, R.string.stat_followers)
+                Stat(profile.following, R.string.stat_following)
+            }
+        }
+        if (profile.fullName.isNotBlank()) Text(profile.fullName, fontWeight = FontWeight.Bold)
+        if (profile.bio.isNotBlank()) Text(profile.bio, style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+        TextButton(onAvatar) {
+            Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+            Text(stringResource(R.string.download_avatar), Modifier.padding(start = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun Stat(value: Long, label: Int) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(NumberFormat.getInstance().format(value), fontWeight = FontWeight.Bold)
+    Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun HeaderSkeleton() = Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Box(Modifier.size(84.dp).clip(CircleShape).skeleton())
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(3) { Text(" ", Modifier.fillMaxWidth(if (it == 2) 0.5f else 1f).skeleton()) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Filters(filter: Filter, onChange: (Filter) -> Unit) {
+    var dates by remember { mutableStateOf(false) }
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(null to R.string.filter_all, MediaType.IMAGE to R.string.filter_photos, MediaType.VIDEO to R.string.filter_videos).forEach { (type, label) ->
+            FilterChip(filter.type == type, { onChange(filter.copy(type = type)) }, { Text(stringResource(label)) })
+        }
+        FilterChip(
+            filter.from != null, { if (filter.from != null) onChange(filter.copy(from = null, to = null)) else dates = true },
+            { Text(stringResource(R.string.filter_date)) }, leadingIcon = { Icon(Icons.Default.DateRange, null, Modifier.size(18.dp)) },
+        )
+        FilterChip(
+            filter.oldestFirst, { onChange(filter.copy(oldestFirst = !filter.oldestFirst)) },
+            { Text(stringResource(if (filter.oldestFirst) R.string.sort_oldest else R.string.sort_newest)) },
+            leadingIcon = { Icon(Icons.Default.SwapVert, null, Modifier.size(18.dp)) },
+        )
+    }
+    if (dates) {
+        val state = rememberDateRangePickerState()
+        DatePickerDialog(
+            onDismissRequest = { dates = false },
+            confirmButton = {
+                TextButton(
+                    {
+                        dates = false
+                        val from = state.selectedStartDateMillis!!
+                        // The picker returns midnight UTC; shift it to the user's day and include the whole last one.
+                        val offset = java.util.TimeZone.getDefault().getOffset(from)
+                        val to = (state.selectedEndDateMillis ?: from) + DAY_MS - 1
+                        onChange(filter.copy(from = (from - offset) / 1000, to = (to - offset) / 1000))
+                    },
+                    enabled = state.selectedStartDateMillis != null,
+                ) { Text(stringResource(R.string.ok)) }
+            },
+            dismissButton = { TextButton({ dates = false }) { Text(stringResource(R.string.cancel)) } },
+        ) { DateRangePicker(state, Modifier.weight(1f)) }
+    }
+}
+
+private const val DAY_MS = 86_400_000L
+
+@Composable
+private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, done: Boolean, modifier: Modifier) {
+    val first = post.items.first()
+    Box(modifier.aspectRatio(1f)) {
+        MediaThumb(post.thumbnailUrl, first.type, Modifier.fillMaxSize(), duration(first.durationSec), many = post.items.size > 1)
+        if (selected) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
+        if (selecting) {
+            Icon(
+                if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null,
+                Modifier.align(Alignment.TopEnd).padding(6.dp), tint = Color.White,
+            )
+        }
+        if (done) DoneBadge(Modifier.align(Alignment.TopStart))
+    }
+}
+
+@Composable
+private fun ScanBar(found: Int, onStop: () -> Unit, modifier: Modifier) = Row(
+    modifier.padding(16.dp).fillMaxWidth()
+        .background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(16.dp)).padding(start = 16.dp, end = 8.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    CircularProgressIndicator(Modifier.padding(vertical = 14.dp).size(20.dp), color = MaterialTheme.colorScheme.inversePrimary, strokeWidth = 2.dp)
+    Text(stringResource(R.string.scanning, found), Modifier.weight(1f), color = MaterialTheme.colorScheme.inverseOnSurface)
+    TextButton(onStop) { Text(stringResource(R.string.stop), color = MaterialTheme.colorScheme.inversePrimary) }
+}

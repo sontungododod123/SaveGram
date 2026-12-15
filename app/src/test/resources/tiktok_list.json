@@ -1,0 +1,6 @@
+{"cursor":"1699999000000","hasMore":true,"statusCode":0,"itemList":[
+ {"id":"7300000000000000001","desc":"Ảnh đẹp","createTime":1700000000,"author":{"uniqueId":"demo_tt","nickname":"Demo TT"},
+  "imagePost":{"images":[{"imageURL":{"urlList":["https://cdn.example/p1.jpeg","https://cdn.example/p1b.jpeg"]},"imageWidth":1080,"imageHeight":1440},{"imageURL":{"urlList":["https://cdn.example/p2.jpeg"]},"imageWidth":1080,"imageHeight":1440}]},
+  "music":{"playUrl":"https://cdn.example/photo.mp3","duration":30},"video":{"duration":0}},
+ {"id":"7300000000000000002","desc":"","createTime":1699990000,"author":{"uniqueId":"demo_tt"},"video":{"duration":8,"width":576,"height":1024,"playAddr":"https://cdn.example/v2.mp4"}},
+ {"noId":1}]}

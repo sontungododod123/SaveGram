@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">SaveGram</string>
+
+    <string name="tab_downloads">Tải xuống</string>
+    <string name="tab_history">Lịch sử</string>
+    <string name="tab_library">Thư viện</string>
+    <string name="tab_settings">Cài đặt</string>
+
+    <string name="back">Quay lại</string>
+    <string name="cancel">Huỷ</string>
+    <string name="clear">Xoá nội dung</string>
+    <string name="close">Đóng</string>
+    <string name="done">Đã xong</string>
+    <string name="download">Tải</string>
+    <string name="more">Thêm</string>
+    <string name="no">Không</string>
+    <string name="ok">OK</string>
+    <string name="paste">Dán</string>
+    <string name="pause">Tạm dừng</string>
+    <string name="pause_all">Tạm dừng tất cả</string>
+    <string name="resume">Tiếp tục</string>
+    <string name="resume_all">Tiếp tục tất cả</string>
+    <string name="retry">Thử lại</string>
+    <string name="share">Chia sẻ</string>
+    <string name="stop">Dừng</string>
+    <string name="copied">Đã sao chép</string>
+    <string name="no_app">Không có ứng dụng nào mở được liên kết này</string>
+    <string name="storage_denied">Cần quyền bộ nhớ để lưu file vào thư viện</string>
+
+    <string name="home_hint">Dán link TikTok hoặc Instagram, mỗi dòng một link. Nhập @username để quét cả trang.</string>
+    <string name="input_placeholder" translatable="false">https://…</string>
+    <string name="clip_question">Tải link này?</string>
+    <string name="recent">Hoạt động gần đây</string>
+    <string name="recent_empty">Chưa có lượt tải nào</string>
+    <string name="which_platform">Tài khoản này ở nền tảng nào?</string>
+
+    <string name="status_queued">Đang chờ</string>
+    <string name="status_running">Đang tải…</string>
+    <string name="status_paused">Đã tạm dừng</string>
+    <string name="status_canceled">Đã huỷ</string>
+
+    <string name="open_source">Mở link gốc</string>
+    <string name="copy_caption">Sao chép caption</string>
+    <string name="copy_hashtags">Sao chép hashtag</string>
+    <string name="download_again">Tải lại</string>
+    <string name="remove_entry">Xoá khỏi lịch sử</string>
+    <string name="delete_file">Xoá file</string>
+
+    <string name="result_title">Nội dung tìm được</string>
+    <string name="select_all">Chọn tất cả</string>
+    <string name="select_none">Bỏ chọn</string>
+    <string name="invert">Đảo chọn</string>
+    <string name="download_selected">Tải đã chọn (%1$d)</string>
+    <string name="selected_count">Đã chọn %1$d mục</string>
+    <string name="scan_profile">Quét toàn bộ trang của @%1$s</string>
+    <string name="already_saved">Đã tải</string>
+    <string name="audio_only">Tải riêng âm thanh (M4A)</string>
+    <string name="audio_music">Nhạc nền</string>
+    <string name="with_watermark">Có watermark</string>
+    <string name="quality">Chất lượng</string>
+    <string name="quality_default">theo cài đặt</string>
+    <string name="quality_best">Cao nhất</string>
+    <string name="quality_720">Tối đa 720p</string>
+    <string name="quality_small">Tiết kiệm dung lượng</string>
+
+    <string name="tab_posts">Bài viết</string>
+    <string name="tab_videos">Video</string>
+    <string name="tab_reels">Reels</string>
+    <string name="tab_story">Story</string>
+    <string name="tab_highlights">Highlights</string>
+    <string name="stat_posts">Bài viết</string>
+    <string name="stat_followers">Người theo dõi</string>
+    <string name="stat_following">Đang theo dõi</string>
+    <string name="download_avatar">Tải ảnh đại diện</string>
+    <string name="download_all">Tải tất cả</string>
+    <string name="filter_all">Tất cả</string>
+    <string name="filter_photos">Ảnh</string>
+    <string name="filter_videos">Video</string>
+    <string name="filter_audio">Âm thanh</string>
+    <string name="filter_date">Ngày đăng</string>
+    <string name="sort_newest">Mới nhất</string>
+    <string name="sort_oldest">Cũ nhất</string>
+    <string name="nothing_here">Không có nội dung nào</string>
+    <string name="scanning">Đang quét… đã thấy %1$d bài</string>
+    <string name="confirm_title">Xác nhận tải</string>
+    <string name="confirm_nothing">Mọi file ở đây đều đã được tải.</string>
+
+    <string name="search_hint">Tìm theo tên hoặc caption</string>
+    <string name="history_empty">Lịch sử trống</string>
+    <string name="library_empty">Chưa có file nào được lưu</string>
+
+    <string name="login">Đăng nhập</string>
+    <string name="login_to">Đăng nhập %1$s</string>
+    <string name="login_note">Bạn đăng nhập trên trang chính thức. SaveGram không đọc và không lưu mật khẩu, chỉ giữ cookie phiên đã mã hoá trên máy này. Nên dùng tên đăng nhập, email hoặc số điện thoại: nút Google và Facebook có thể không chạy trong app.</string>
+    <string name="logged_in_as">%1$s: %2$s</string>
+    <string name="login_done">Đăng nhập thành công</string>
+    <string name="logout">Đăng xuất</string>
+    <string name="verify_message">TikTok cần bạn xác minh, hoặc trang đang tải chậm. Làm theo trang bên dưới, app sẽ tự chạy tiếp.</string>
+
+    <string name="section_accounts">Tài khoản</string>
+    <string name="section_downloads">Tải xuống</string>
+    <string name="section_look">Giao diện</string>
+    <string name="section_data">Dữ liệu &amp; hỗ trợ</string>
+    <string name="section_about">Giới thiệu</string>
+    <string name="folder">Thư mục lưu</string>
+    <string name="folder_hint">Pictures/%1$s và Movies/%1$s</string>
+    <string name="name_template">Mẫu tên file</string>
+    <string name="parallel">Số file tải cùng lúc: %1$d</string>
+    <string name="watermark">Tải bản có watermark</string>
+    <string name="watermark_hint">Chỉ áp dụng cho video TikTok</string>
+    <string name="wifi_only">Chỉ tải qua Wi-Fi</string>
+    <string name="auto_share">Tự tải khi chia sẻ vào app</string>
+    <string name="auto_share_hint">Không cần bấm nút Tải</string>
+    <string name="theme">Chủ đề</string>
+    <string name="theme_system">Theo hệ thống</string>
+    <string name="theme_light">Sáng</string>
+    <string name="theme_dark">Tối</string>
+    <string name="language">Ngôn ngữ</string>
+    <string name="lang_vi" translatable="false">Tiếng Việt</string>
+    <string name="lang_en" translatable="false">English</string>
+    <string name="clear_cache">Xoá bộ nhớ đệm</string>
+    <string name="clear_history">Xoá lịch sử</string>
+    <string name="clear_history_hint">Các file đã tải vẫn còn, nhưng dấu “đã tải” sẽ mất</string>
+    <string name="update_ytdlp">Cập nhật yt-dlp</string>
+    <string name="update_ytdlp_hint">Bộ tách link dự phòng, nên cập nhật khi tải hay lỗi</string>
+    <string name="updating">Đang cập nhật…</string>
+    <string name="debug_log">Ghi log gỡ lỗi</string>
+    <string name="debug_log_hint">Không ghi cookie hay mật khẩu</string>
+    <string name="share_log">Gửi file log</string>
+    <string name="no_log">Chưa có log. Hãy bật ghi log rồi thử lại thao tác bị lỗi.</string>
+    <string name="about_text">SaveGram chỉ dành cho mục đích cá nhân. Hãy tôn trọng bản quyền của chủ nội dung: chỉ tải nội dung của bạn hoặc khi được cho phép, và không đăng lại nếu chưa được đồng ý. Ứng dụng không liên kết với TikTok hay Instagram.</string>
+
+    <string name="error_bad_link">Link không hợp lệ hoặc chưa được hỗ trợ</string>
+    <string name="error_deleted">Không tìm thấy nội dung. Có thể bài đã bị xoá, story đã hết hạn hoặc tài khoản không tồn tại.</string>
+    <string name="error_private">Tài khoản riêng tư – không thể tải</string>
+    <string name="error_login">Nội dung này cần đăng nhập mới xem được</string>
+    <string name="error_rate_limited">Bạn đang thao tác quá nhanh. Hãy đợi khoảng 10 phút rồi thử lại để tránh bị khoá tài khoản.</string>
+    <string name="error_checkpoint">Nền tảng yêu cầu xác minh tài khoản. Hãy mở ứng dụng chính thức để xác minh, rồi đăng nhập lại ở đây.</string>
+    <string name="error_verify">TikTok chưa cho tải trang này. Hãy thử lại, hoàn tất bước xác minh nếu được hỏi, hoặc đăng nhập.</string>
+    <string name="error_network">Lỗi kết nối. Hãy kiểm tra mạng và thử lại.</string>
+    <string name="error_no_space">Máy đã hết dung lượng. Hãy giải phóng bộ nhớ rồi thử lại.</string>
+    <string name="error_no_audio">Video này không có âm thanh</string>
+    <string name="error_parse">Không đọc được dữ liệu. Nền tảng có thể vừa thay đổi, hãy thử cập nhật yt-dlp trong Cài đặt.</string>
+    <string name="error_unknown">Đã có lỗi xảy ra. Hãy thử lại.</string>
+
+    <string name="update_title">Đã có SaveGram %1$s</string>
+    <string name="update_waiting">Bạn cần cập nhật để dùng tiếp. Máy đang dùng mạng có tính dung lượng.</string>
+    <string name="update_downloading">Đang tải bản mới…</string>
+    <string name="update_ready">Đã tải xong. Hãy bấm Cập nhật trong cửa sổ của Android. Nếu được hỏi, cho phép SaveGram cài ứng dụng.</string>
+    <string name="update_no_network">Không tải được bản mới. Hãy kiểm tra mạng và dung lượng trống rồi thử lại.</string>
+    <string name="update_broken">Bản cập nhật này đang bị lỗi từ phía phát hành. Bạn có thể dùng tiếp bản hiện tại.</string>
+    <string name="update_download">Tải bản mới (%1$s)</string>
+    <string name="update_install">Cài đặt</string>
+    <string name="update_later">Để sau</string>
+
+    <string name="channel_downloads">Tiến độ tải</string>
+    <plurals name="notif_left">
+        <item quantity="other">Còn %1$d file</item>
+    </plurals>
+    <plurals name="queued">
+        <item quantity="other">Đã thêm %1$d file vào hàng đợi</item>
+    </plurals>
+    <plurals name="analysing">
+        <item quantity="other">Đang phân tích %1$d link…</item>
+    </plurals>
+    <plurals name="confirm_text">
+        <item quantity="other">Tải %1$d file, khoảng %2$s? File đã tải trước đó được bỏ qua.</item>
+    </plurals>
+</resources>

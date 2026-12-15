@@ -1,0 +1,4 @@
+{"reels_media":[{"id":1001,"user":{"pk":"1001","username":"demo.user"},"items":[
+  {"pk":"501","id":"501_1001","media_type":1,"taken_at":1700000000,"image_versions2":{"candidates":[{"url":"https://cdn.example/s1.jpg","width":1080,"height":1920}]}},
+  {"pk":"502","id":"502_1001","media_type":2,"taken_at":1700000050,"video_duration":9.4,"image_versions2":{"candidates":[{"url":"https://cdn.example/s2.jpg","width":1080,"height":1920}]},"video_versions":[{"url":"https://cdn.example/s2.mp4","width":720,"height":1280}]}]}],
+ "status":"ok"}

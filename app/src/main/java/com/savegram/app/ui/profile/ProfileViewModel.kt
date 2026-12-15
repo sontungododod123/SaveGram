@@ -1,0 +1,223 @@
+package com.savegram.app.ui.profile
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.savegram.app.domain.model.AppException
+import com.savegram.app.domain.model.ErrorKind
+import com.savegram.app.domain.model.Highlight
+import com.savegram.app.domain.model.MediaPost
+import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.model.Profile
+import com.savegram.app.domain.model.ProfileTab
+import com.savegram.app.domain.model.tabs
+import com.savegram.app.domain.repository.DownloadRepository
+import com.savegram.app.domain.repository.DownloadRequest
+import com.savegram.app.domain.repository.MediaRepository
+import com.savegram.app.domain.repository.SettingsRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class Listing(
+    val posts: List<MediaPost> = emptyList(),
+    val cursor: String? = null,
+    val started: Boolean = false,
+    val loading: Boolean = false,
+    val error: ErrorKind? = null,
+) {
+    val complete get() = started && !loading && error == null && cursor == null
+}
+
+data class Filter(
+    val type: MediaType? = null,
+    /** Epoch seconds, inclusive. */
+    val from: Long? = null,
+    val to: Long? = null,
+    val oldestFirst: Boolean = false,
+) {
+    fun apply(posts: List<MediaPost>): List<MediaPost> = posts
+        .filter { post -> type == null || post.items.any { it.type == type } }
+        .filter { (from == null || it.takenAt >= from) && (to == null || it.takenAt <= to) }
+        .let { list -> if (oldestFirst) list.sortedBy { it.takenAt } else list.sortedByDescending { it.takenAt } }
+}
+
+/** What a tap on "download" would fetch, shown before anything starts. */
+data class Plan(val requests: List<DownloadRequest>, val bytes: Long)
+
+data class ProfileUi(
+    val profile: Profile? = null,
+    val error: ErrorKind? = null,
+    val tab: ProfileTab = ProfileTab.POSTS,
+    val lists: Map<ProfileTab, Listing> = emptyMap(),
+    val highlights: List<Highlight> = emptyList(),
+    val filter: Filter = Filter(),
+    val selecting: Boolean = false,
+    val selected: Set<String> = emptySet(),
+    /** Loading every remaining page before a "download all". */
+    val scanning: Boolean = false,
+    val plan: Plan? = null,
+) {
+    val list: Listing get() = lists[tab] ?: Listing()
+    val visible: List<MediaPost> by lazy { filter.apply(list.posts) }
+}
+
+@HiltViewModel
+class ProfileViewModel @Inject constructor(
+    state: SavedStateHandle,
+    private val media: MediaRepository,
+    private val downloads: DownloadRepository,
+    private val settings: SettingsRepository,
+) : ViewModel() {
+    val platform = Platform.valueOf(state.get<String>("platform")!!)
+    val username: String = state.get<String>("username")!!
+    val tabs = platform.tabs
+
+    private val _ui = MutableStateFlow(ProfileUi())
+    val ui: StateFlow<ProfileUi> = _ui
+    val downloaded = downloads.downloadedKeys.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Number of files just queued; the screen shows it and sets it back to null. */
+    val queued = MutableStateFlow<Int?>(null)
+    private var scan: Job? = null
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        scan?.cancel()
+        _ui.update { ProfileUi(tab = it.tab, filter = it.filter) }
+        viewModelScope.launch {
+            try {
+                val profile = media.profile(platform, username)
+                _ui.update { it.copy(profile = profile, error = if (profile.isPrivate) ErrorKind.PRIVATE else null) }
+                if (!profile.isPrivate) loadMore()
+            } catch (e: AppException) {
+                _ui.update { it.copy(error = e.kind) }
+            }
+        }
+    }
+
+    fun show(tab: ProfileTab) {
+        stopScan()
+        _ui.update { it.copy(tab = tab, selecting = false, selected = emptySet()) }
+        if (!_ui.value.list.started) loadMore()
+    }
+
+    fun loadMore() {
+        viewModelScope.launch { loadPage(_ui.value.tab) }
+    }
+
+    /** Loads one more page of [tab]; false when there was nothing to load or it failed. */
+    private suspend fun loadPage(tab: ProfileTab): Boolean {
+        val ui = _ui.value
+        val profile = ui.profile?.takeIf { !it.isPrivate } ?: return false
+        val list = ui.lists[tab] ?: Listing()
+        if (list.loading || (list.started && list.error == null && list.cursor == null)) return false
+        change(tab) { it.copy(loading = true, error = null, started = true) }
+        return try {
+            if (tab == ProfileTab.HIGHLIGHTS) {
+                val highlights = media.highlights(profile)
+                _ui.update { it.copy(highlights = highlights) }
+                change(tab) { it.copy(loading = false) }
+            } else {
+                val page = media.page(profile, tab, list.cursor)
+                change(tab) { old ->
+                    old.copy(posts = (old.posts + page.posts).distinctBy { it.id }, cursor = page.nextCursor, loading = false)
+                }
+            }
+            true
+        } catch (e: AppException) {
+            change(tab) { it.copy(loading = false, error = e.kind) }
+            false
+        }
+    }
+
+    private fun change(tab: ProfileTab, edit: (Listing) -> Listing) =
+        _ui.update { it.copy(lists = it.lists + (tab to edit(it.lists[tab] ?: Listing()))) }
+
+    fun setFilter(filter: Filter) = _ui.update { it.copy(filter = filter) }
+
+    fun startSelecting(id: String) = _ui.update { it.copy(selecting = true, selected = it.selected + id) }
+
+    fun toggle(id: String) = _ui.update {
+        val selected = if (id in it.selected) it.selected - id else it.selected + id
+        it.copy(selected = selected, selecting = selected.isNotEmpty())
+    }
+
+    fun select(ids: Set<String>) = _ui.update { it.copy(selected = ids) }
+    fun selectAll() = _ui.update { ui -> ui.copy(selecting = true, selected = ui.visible.mapTo(mutableSetOf()) { it.id }) }
+    fun invert() = _ui.update { ui -> ui.copy(selected = ui.visible.map { it.id }.filterNotTo(mutableSetOf()) { it in ui.selected }) }
+    fun stopSelecting() = _ui.update { it.copy(selecting = false, selected = emptySet()) }
+
+    fun planSelected() = plan { ui -> ui.visible.filter { it.id in ui.selected } }
+
+    /** Walks through all remaining pages at the polite pace of the repository, then asks for confirmation. */
+    fun planAll() {
+        scan = viewModelScope.launch {
+            val tab = _ui.value.tab
+            _ui.update { it.copy(scanning = true) }
+            try {
+                _ui.first { it.lists[tab]?.loading != true } // a page may already be on its way
+                while (loadPage(tab)) { /* keeps going until there is no next page */ }
+            } finally {
+                _ui.update { it.copy(scanning = false) }
+            }
+            plan { it.visible }
+        }
+    }
+
+    fun stopAndOffer() {
+        stopScan()
+        plan { it.visible }
+    }
+
+    private fun stopScan() {
+        scan?.cancel()
+        scan = null
+        // A cancelled page load never reports back, so its marker has to go as well.
+        _ui.update { ui -> ui.copy(scanning = false, lists = ui.lists.mapValues { (_, l) -> l.copy(loading = false) }) }
+    }
+
+    private fun plan(pick: (ProfileUi) -> List<MediaPost>) {
+        viewModelScope.launch {
+            val config = settings.settings.first()
+            val ui = _ui.value
+            val done = downloaded.value
+            val requests = pick(ui).flatMap { post ->
+                post.items.filter { ui.filter.type == null || it.type == ui.filter.type } +
+                    listOfNotNull(post.audio.takeIf { ui.filter.type == null })
+            }.filter { it.key !in done }.map { DownloadRequest(it, it.pick(config.quality, config.watermark)) }
+            _ui.update { it.copy(plan = Plan(requests, requests.sumOf { r -> r.item.estimatedBytes(r.variant) })) }
+        }
+    }
+
+    fun dismissPlan() = _ui.update { it.copy(plan = null) }
+
+    fun confirmPlan() {
+        val plan = _ui.value.plan ?: return
+        _ui.update { it.copy(plan = null, selecting = false, selected = emptySet()) }
+        viewModelScope.launch { queued.value = downloads.enqueue(plan.requests, skipExisting = true) }
+    }
+
+    fun downloadAvatar() {
+        viewModelScope.launch {
+            val profile = _ui.value.profile ?: return@launch
+            try {
+                val item = media.avatar(profile) ?: return@launch
+                queued.value = downloads.enqueue(listOf(DownloadRequest(item, item.variants.first())), skipExisting = false)
+            } catch (e: AppException) {
+                _ui.update { it.copy(error = e.kind) }
+            }
+        }
+    }
+}

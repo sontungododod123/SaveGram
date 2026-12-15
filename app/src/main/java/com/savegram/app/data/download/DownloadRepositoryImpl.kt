@@ -1,0 +1,133 @@
+package com.savegram.app.data.download
+
+import android.content.Context
+import androidx.core.net.toUri
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.savegram.app.data.db.DownloadDao
+import com.savegram.app.domain.model.DownloadStatus
+import com.savegram.app.domain.model.DownloadTask
+import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.model.QueueSnapshot
+import com.savegram.app.domain.model.mediaKey
+import com.savegram.app.domain.repository.DownloadRepository
+import com.savegram.app.domain.repository.DownloadRequest
+import com.savegram.app.domain.repository.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class DownloadRepositoryImpl @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val dao: DownloadDao,
+    private val engine: DownloadEngine,
+    private val saver: MediaSaver,
+    private val settings: SettingsRepository,
+) : DownloadRepository {
+    override val queue: StateFlow<QueueSnapshot> = engine.state
+    override val downloadedKeys: Flow<Set<String>> = dao.doneKeys().map { it.toSet() }
+
+    init {
+        // A changed limit or Wi-Fi rule restarts the worker; running files carry on from their partial data.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            settings.settings.map { it.parallel to it.wifiOnly }.distinctUntilChanged().drop(1).collect {
+                if (dao.pending() > 0) start(restart = true)
+            }
+        }
+    }
+
+    override fun recent() = dao.recent()
+    override fun history(query: String, platform: Platform?) = dao.history(query, platform)
+
+    override suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int {
+        val known = if (skipExisting) dao.knownKeys().toSet() else emptySet()
+        val now = System.currentTimeMillis()
+        var count = 0
+        requests.asSequence().map { task(it, now) }.filter { it.mediaKey !in known }.distinctBy { it.mediaKey }.chunked(200).forEach {
+            dao.insert(it)
+            count += it.size
+        }
+        if (count > 0) start()
+        return count
+    }
+
+    private fun task(request: DownloadRequest, now: Long): DownloadTask {
+        val item = request.item
+        val type = if (request.extractAudio) MediaType.AUDIO else item.type
+        return DownloadTask(
+            mediaKey = mediaKey(item.platform, item.postId, item.index, type),
+            platform = item.platform, username = item.username, postId = item.postId, itemIndex = item.index,
+            type = type, extractAudio = request.extractAudio,
+            url = request.variant?.url.orEmpty(), sourceUrl = item.sourceUrl, thumbnailUrl = item.thumbnailUrl,
+            caption = item.caption, takenAt = item.takenAt, createdAt = now,
+        )
+    }
+
+    override suspend fun pause(id: Long) {
+        dao.setStatus(id, DownloadStatus.PAUSED)
+        engine.stop(id)
+    }
+
+    override suspend fun cancel(id: Long) {
+        dao.setStatus(id, DownloadStatus.CANCELED)
+        engine.stop(id)
+        engine.discardPartial(id)
+    }
+
+    override suspend fun resume(id: Long) {
+        dao.setStatus(id, DownloadStatus.QUEUED)
+        start()
+    }
+
+    override suspend fun pauseAll() {
+        dao.pauseAll()
+        engine.stopAll()
+    }
+
+    override suspend fun resumeAll() {
+        dao.resumeAll()
+        start()
+    }
+
+    override suspend fun remove(task: DownloadTask, deleteFile: Boolean) {
+        engine.stop(task.id)
+        engine.discardPartial(task.id)
+        if (deleteFile) task.outputUri?.let { saver.delete(it.toUri()) }
+        dao.delete(task.id)
+    }
+
+    override suspend fun clearHistory() = dao.deleteFinished()
+
+    private suspend fun start(restart: Boolean = false) {
+        // Append while downloads run: with KEEP, a worker that is just finishing could miss the new rows. Otherwise
+        // replace, because a worker waiting out its retry delay would hold back what the user just asked for.
+        val policy = if (engine.isRunning && !restart) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+        val network = if (settings.settings.first().wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+        val work = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, work)
+    }
+
+    private companion object {
+        const val WORK_NAME = "downloads"
+    }
+}

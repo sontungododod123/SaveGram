@@ -1,0 +1,62 @@
+package com.savegram.app
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Starts the real app (Hilt graph, manifest, navigation) and walks through its screens. No network involved. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "vi-w411dp-h891dp")
+class AppSmokeTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private fun text(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+    private fun tab(id: Int) = compose.onAllNodesWithText(text(id)).onLast().performClick()
+
+    @Test fun everyTabOpens() {
+        compose.onNodeWithText(text(R.string.recent_empty)).assertIsDisplayed()
+        tab(R.string.tab_history)
+        compose.waitUntil(30_000) { compose.onAllNodesWithText(text(R.string.history_empty)).fetchSemanticsNodes().isNotEmpty() }
+        tab(R.string.tab_library)
+        compose.waitUntil(30_000) { compose.onAllNodesWithText(text(R.string.library_empty)).fetchSemanticsNodes().isNotEmpty() }
+        tab(R.string.tab_settings)
+        // Not a dialog with a text field: at phone size the test framework itself re-measures those forever.
+        compose.onNodeWithText(text(R.string.theme)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.cancel)).performClick()
+        compose.onNodeWithText(text(R.string.about_text)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun bothLoginsStartFromTheHomeScreen() {
+        listOf("Instagram", "TikTok").forEach { name ->
+            val login = text(R.string.login_to, name)
+            compose.onNodeWithText(login).assertIsDisplayed().performClick()
+            compose.onNodeWithText(text(R.string.login_note)).assertIsDisplayed()
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText(text(R.string.recent_empty)).assertIsDisplayed()
+        }
+    }
+
+    @Test fun aBareUsernameAsksForThePlatform() {
+        compose.onNode(hasSetTextAction()).performTextInput("@abc")
+        compose.onAllNodesWithText(text(R.string.download)).onFirst().assertIsEnabled().performClick()
+        compose.onNodeWithText(text(R.string.which_platform)).assertIsDisplayed()
+    }
+
+    @Test fun anUnknownLinkIsExplained() {
+        compose.onNode(hasSetTextAction()).performTextInput("https://example.com/x")
+        compose.onAllNodesWithText(text(R.string.download)).onFirst().performClick()
+        compose.onNodeWithText(text(R.string.error_bad_link)).assertIsDisplayed()
+    }
+}

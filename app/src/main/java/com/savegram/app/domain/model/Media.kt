@@ -1,0 +1,102 @@
+package com.savegram.app.domain.model
+
+enum class Platform(val label: String) { TIKTOK("TikTok"), INSTAGRAM("Instagram") }
+
+enum class MediaType { IMAGE, VIDEO, AUDIO }
+
+enum class Quality { BEST, HD720, SMALLEST }
+
+/** One concrete URL of a media item. Sizes are 0 when the platform does not tell. */
+data class MediaVariant(
+    val url: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val bitrate: Long = 0,
+    val sizeBytes: Long = 0,
+    val watermark: Boolean = false,
+)
+
+/** One downloadable file: a photo, a video, or a soundtrack. [variants] is sorted best first. */
+data class MediaItem(
+    val platform: Platform,
+    val postId: String,
+    val index: Int,
+    val username: String,
+    val type: MediaType,
+    val variants: List<MediaVariant>,
+    val sourceUrl: String,
+    val thumbnailUrl: String? = null,
+    val durationSec: Int = 0,
+    val takenAt: Long = 0,
+    val caption: String = "",
+) {
+    val key: String get() = mediaKey(platform, postId, index, type)
+
+    fun pick(quality: Quality, watermark: Boolean): MediaVariant? {
+        val wanted = variants.filter { it.watermark == watermark }.ifEmpty { variants }
+        return when (quality) {
+            Quality.BEST -> wanted.firstOrNull()
+            // The short side is what "720p" means for portrait clips.
+            Quality.HD720 -> wanted.firstOrNull { minOf(it.width, it.height) in 1..720 } ?: wanted.lastOrNull()
+            Quality.SMALLEST -> wanted.lastOrNull()
+        }
+    }
+
+    /** Real size when known, otherwise a rough guess used only for the confirmation dialog. */
+    fun estimatedBytes(variant: MediaVariant?): Long = when {
+        variant != null && variant.sizeBytes > 0 -> variant.sizeBytes
+        type == MediaType.IMAGE -> 350_000L
+        type == MediaType.AUDIO -> maxOf(durationSec, 30) * 16_000L
+        variant != null && variant.bitrate > 0 && durationSec > 0 -> variant.bitrate / 8 * durationSec
+        else -> (if (durationSec > 0) durationSec else 20) * 300_000L
+    }
+}
+
+fun mediaKey(platform: Platform, postId: String, index: Int, type: MediaType) = "$platform:$postId:$index:$type"
+
+data class MediaPost(
+    val platform: Platform,
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val caption: String,
+    val takenAt: Long,
+    val sourceUrl: String,
+    val items: List<MediaItem>,
+    /** Separate soundtrack, e.g. the music of a TikTok photo post. */
+    val audio: MediaItem? = null,
+) {
+    val thumbnailUrl: String? get() = items.firstOrNull()?.let { it.thumbnailUrl ?: it.variants.firstOrNull()?.url }
+    val hashtags: List<String> get() = HASHTAG.findAll(caption).map { it.value }.distinct().toList()
+
+    private companion object {
+        val HASHTAG = Regex("#[\\p{L}\\p{N}\\p{M}_]+")
+    }
+}
+
+data class Profile(
+    val platform: Platform,
+    val id: String,
+    val username: String,
+    val fullName: String,
+    val bio: String,
+    val avatarUrl: String?,
+    val posts: Long,
+    val followers: Long,
+    val following: Long,
+    val isPrivate: Boolean,
+    /** TikTok's opaque user id, needed by some of its pages. */
+    val secUid: String? = null,
+)
+
+data class Highlight(val id: String, val title: String, val coverUrl: String?, val count: Int)
+
+data class MediaPage(val posts: List<MediaPost>, val nextCursor: String?)
+
+enum class ProfileTab { POSTS, REELS, STORY, HIGHLIGHTS }
+
+val Platform.tabs: List<ProfileTab>
+    get() = when (this) {
+        Platform.TIKTOK -> listOf(ProfileTab.POSTS, ProfileTab.STORY)
+        Platform.INSTAGRAM -> ProfileTab.entries
+    }

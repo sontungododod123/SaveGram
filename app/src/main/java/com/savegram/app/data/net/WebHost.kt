@@ -1,0 +1,268 @@
+package com.savegram.app.data.net
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.savegram.app.data.account.AccountStore
+import com.savegram.app.data.extractor.TikTokParser
+import com.savegram.app.data.extractor.parseJsonObject
+import com.savegram.app.data.extractor.str
+import com.savegram.app.data.log.AppLog
+import com.savegram.app.domain.model.AppException
+import com.savegram.app.domain.model.ErrorKind
+import com.savegram.app.domain.model.Platform
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+
+/**
+ * Opens TikTok pages in a real browser engine and reads what they loaded. TikTok refuses plain HTTP clients, so its own
+ * page does the talking; this class only watches. It never answers a CAPTCHA: when one blocks the page, [needsUser]
+ * turns true and the activity brings the page to the front for the person to solve.
+ */
+@Singleton
+class WebHost @Inject constructor(
+    @ApplicationContext private val app: Context,
+    private val accounts: AccountStore,
+    private val jar: SessionCookieJar,
+) {
+    /** A page that stays open so that scrolling it can load more of the list. */
+    private class Feed(val url: String, val web: WebView, val bodies: Channel<String>)
+
+    private val mutex = Mutex()
+    private val _needsUser = MutableStateFlow(false)
+    val needsUser: StateFlow<Boolean> = _needsUser
+
+    // Touched on the main thread only.
+    private var container: ViewGroup? = null
+    @Volatile private var feed: Feed? = null
+    private var abandoned = false
+
+    /** [view] lies under the app's own UI: a WebView that is not attached to a window never renders or scrolls. */
+    fun attach(view: ViewGroup) {
+        container = view
+    }
+
+    fun detach(view: ViewGroup) {
+        if (container !== view) return
+        closeFeed()
+        container = null
+    }
+
+    /** The person closed the verification page. */
+    fun giveUp() {
+        abandoned = true
+    }
+
+    /** JSON embedded in the page at [url]. */
+    suspend fun readData(url: String): String = onMain {
+        val (web, _) = open(url)
+        try {
+            awaitUser { dataOf(web) }.also { adoptCookies() }
+        } finally {
+            close(web)
+        }
+    }
+
+    /** Opens [url] as the current feed and returns its embedded JSON. */
+    suspend fun openFeed(url: String): String = onMain {
+        closeFeed()
+        val (web, bodies) = open(url)
+        feed = Feed(url, web, bodies)
+        awaitUser { dataOf(web) }.also { adoptCookies() }
+    }
+
+    fun isFeedOpen(url: String) = feed?.url == url
+
+    /** Next list the feed page receives; [scroll] asks for more the way a person would. */
+    suspend fun nextList(url: String, scroll: Boolean): String = onMain {
+        val current = feed?.takeIf { it.url == url } ?: throw AppException(ErrorKind.UNKNOWN, "feed closed")
+        var polls = 0
+        awaitUser {
+            if (scroll && polls++ % 4 == 0) current.web.evaluateJavascript(SCROLL, null)
+            current.bodies.tryReceive().getOrNull()
+        }.also { adoptCookies() }
+    }
+
+    /** Opens a profile, taps the avatar like a visitor would and returns the story list it loads, or null if there is none. */
+    suspend fun readStories(url: String): String? = onMain {
+        val (web, bodies) = open(url, STORY_LIST)
+        try {
+            awaitUser { dataOf(web) }
+            withTimeoutOrNull(STORY_TIMEOUT_MS) {
+                var body: String? = null
+                while (body == null) {
+                    web.evaluateJavascript(OPEN_STORY, null)
+                    body = withTimeoutOrNull(3_000) { bodies.receive() }?.takeIf { "\"itemList\"" in it }
+                }
+                body
+            }.also { adoptCookies() }
+        } finally {
+            close(web)
+        }
+    }
+
+    fun closeFeed() {
+        feed?.let { close(it.web) }
+        feed = null
+    }
+
+    /** Puts the active account's session into the WebView store, so pages open as that account. */
+    fun syncSession(platform: Platform) {
+        val manager = CookieManager.getInstance()
+        parseCookieHeader(accounts.active(platform)?.cookie).forEach { (name, value) ->
+            manager.setCookie(platform.homeUrl, "$name=$value; Domain=.${platform.domain}; Path=/; Secure")
+        }
+    }
+
+    private suspend fun <T> onMain(block: suspend () -> T): T {
+        withContext(Dispatchers.IO) { accounts.accounts } // first read decrypts a file
+        return mutex.withLock { withContext(Dispatchers.Main) { block() } }
+    }
+
+    /** Polls [read]. When it stays null, a CAPTCHA is the likely reason, so the page is shown to the person. */
+    private suspend fun <T> awaitUser(read: suspend () -> T?): T {
+        suspend fun poll(): T {
+            while (true) {
+                read()?.let { return it }
+                if (abandoned) throw AppException(ErrorKind.VERIFY, "closed by user")
+                delay(500)
+            }
+        }
+        abandoned = false
+        withTimeoutOrNull(PAGE_TIMEOUT_MS) { poll() }?.let { return it }
+        if (container == null) throw AppException(ErrorKind.VERIFY, "page did not load in background")
+        _needsUser.value = true
+        try {
+            return withTimeoutOrNull(USER_TIMEOUT_MS) { poll() } ?: throw AppException(ErrorKind.VERIFY, "timeout")
+        } finally {
+            _needsUser.value = false
+        }
+    }
+
+    private suspend fun dataOf(web: WebView): String? = suspendCancellableCoroutine { done ->
+        web.evaluateJavascript("(function(){var e=document.getElementById('${TikTokParser.DATA_ELEMENT}');return e?e.textContent:null})()") {
+            val text = runCatching { Json.parseToJsonElement(it).jsonPrimitive }.getOrNull()
+            if (done.isActive) done.resume(text?.takeIf { t -> t.isString }?.content)
+        }
+    }
+
+    private fun adoptCookies() =
+        jar.adopt(Platform.TIKTOK, parseCookieHeader(CookieManager.getInstance().getCookie(Platform.TIKTOK.homeUrl)))
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun open(url: String, lists: Regex = VIDEO_LIST): Pair<WebView, Channel<String>> {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        ) {
+            throw AppException(ErrorKind.VERIFY, "Android System WebView is too old")
+        }
+        syncSession(Platform.TIKTOK)
+        val bodies = Channel<String>(Channel.UNLIMITED)
+        val web = WebView(container?.context ?: app)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            userAgentString = Http.USER_AGENT
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        web.webViewClient = SiteClient()
+        val origins = setOf("https://www.tiktok.com")
+        WebViewCompat.addWebMessageListener(web, "SaveGram", origins) { _, message, _, isMainFrame, _ ->
+            val json = parseJsonObject(message.data.orEmpty())
+            if (isMainFrame && lists.containsMatchIn(json.str("u").orEmpty())) json.str("b")?.let { bodies.trySend(it) }
+        }
+        WebViewCompat.addDocumentStartJavaScript(web, WATCH_LISTS, origins)
+        container?.addView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            ?: web.layout(0, 0, 1080, 1920)
+        AppLog.d("web", "open $url")
+        web.loadUrl(url)
+        return web to bodies
+    }
+
+    private fun close(web: WebView) {
+        (web.parent as? ViewGroup)?.removeView(web)
+        web.stopLoading()
+        web.destroy()
+    }
+
+    /** Keeps the page on http(s): TikTok tries to jump into its app through custom schemes. */
+    open class SiteClient : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+            request.url.scheme != "https" && request.url.scheme != "http"
+
+        // Without this, a crashed renderer takes the whole app down.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            (view.parent as? ViewGroup)?.removeView(view)
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = AppLog.d("web", "page $url")
+    }
+
+    private companion object {
+        const val PAGE_TIMEOUT_MS = 20_000L
+        const val USER_TIMEOUT_MS = 5 * 60_000L
+        const val STORY_TIMEOUT_MS = 15_000L
+
+        val VIDEO_LIST = Regex("/api/(post|creator)/item_list")
+        val STORY_LIST = Regex("/api/story/item_list")
+
+        /** Hands the app a copy of every list the page receives; requests themselves are left untouched. */
+        const val WATCH_LISTS = """
+            (function(){
+              if(window.__sg)return; window.__sg=1;
+              var hit=function(u){return /\/api\/(post|creator|story)\/item_list/.test(u)};
+              var send=function(u,t){try{if(t)SaveGram.postMessage(JSON.stringify({u:u,b:t}))}catch(e){}};
+              var f=window.fetch;
+              window.fetch=function(){
+                var a=arguments,u=String((a[0]&&a[0].url)||a[0]),p=f.apply(this,a);
+                if(hit(u))p.then(function(r){return r.clone().text().then(function(t){send(u,t)})}).catch(function(){});
+                return p;
+              };
+              var o=XMLHttpRequest.prototype.open;
+              XMLHttpRequest.prototype.open=function(m,u){
+                if(hit(String(u)))this.addEventListener('load',function(){try{send(String(u),this.responseText)}catch(e){}});
+                return o.apply(this,arguments);
+              };
+            })()"""
+
+        const val SCROLL = """
+            (function(){
+              var n=document.querySelectorAll('[data-e2e="user-post-item"],a[href*="/video/"],a[href*="/photo/"]');
+              window.scrollBy(0,-200);
+              if(n.length)n[n.length-1].scrollIntoView({block:'end'});
+              window.scrollTo(0,document.documentElement.scrollHeight);
+            })()"""
+
+        const val OPEN_STORY = """
+            (function(){
+              var e=document.querySelector('[data-e2e="user-avatar"] img,[data-e2e="user-avatar"]');
+              if(e)e.click();
+            })()"""
+    }
+}

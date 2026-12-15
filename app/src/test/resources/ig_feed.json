@@ -1,0 +1,12 @@
+{"items":[
+ {"pk":"31","id":"31_1001","code":"CarouselAAA","media_type":8,"taken_at":1700000000,"product_type":"carousel_container",
+  "user":{"pk":"1001","username":"demo.user","full_name":"Demo User","is_private":false},"caption":{"text":"Album #travel"},
+  "carousel_media":[
+   {"media_type":1,"image_versions2":{"candidates":[{"url":"https://cdn.example/a_320.jpg","width":320,"height":400},{"url":"https://cdn.example/a_1440.jpg","width":1440,"height":1800},{"url":"https://cdn.example/a_150.jpg","width":150,"height":150}]}},
+   {"media_type":2,"video_duration":12.8,"image_versions2":{"candidates":[{"url":"https://cdn.example/b.jpg","width":640,"height":800}]},
+    "video_versions":[{"url":"https://cdn.example/b_480.mp4","width":480,"height":600,"type":103},{"url":"https://cdn.example/b_720.mp4","width":720,"height":900,"type":101},{"url":"https://cdn.example/b_720.mp4","width":720,"height":900,"type":102}]},
+   {"media_type":1}]},
+ {"pk":"32","code":"ReelBBBBBBB","media_type":2,"product_type":"clips","taken_at":1700000100,"caption":null,
+  "user":{"username":"demo.user"},"video_versions":[{"url":"https://cdn.example/r.mp4","width":1080,"height":1920}]},
+ {"broken":true}],
+ "more_available":true,"next_max_id":"CURSOR_1","num_results":3,"status":"ok"}

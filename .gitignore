@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+# signing secrets
+keystore.properties
+*.jks
+*.keystore
+# release files made by tools/update-manifest.mjs
+dist/

@@ -1,0 +1,7 @@
+{"id":"1","description":"clip","uploader":"Demo","uploader_id":"demo","timestamp":1700000000,"duration":15.2,"thumbnail":"https://cdn.example/t.jpg","formats":[
+ {"format_id":"audio","url":"https://cdn.example/a.m4a","vcodec":"none","acodec":"aac","protocol":"https"},
+ {"format_id":"dash","url":"https://cdn.example/v.mp4","vcodec":"h264","acodec":"none","width":1080,"height":1920,"protocol":"https"},
+ {"format_id":"hls","url":"https://cdn.example/v.m3u8","vcodec":"h264","acodec":"aac","width":1080,"height":1920,"protocol":"m3u8_native"},
+ {"format_id":"download","url":"https://cdn.example/wm.mp4","vcodec":"h264","acodec":"aac","width":1080,"height":1920,"protocol":"https","format_note":"watermarked"},
+ {"format_id":"540","url":"https://cdn.example/540.mp4","vcodec":"h264","acodec":"aac","width":576,"height":1024,"tbr":900,"filesize":1700000,"protocol":"https"},
+ {"format_id":"720","url":"https://cdn.example/720.mp4","vcodec":"h264","acodec":"aac","width":720,"height":1280,"tbr":1200,"protocol":"https"}]}

@@ -1,0 +1,165 @@
+# SaveGram
+
+App Android tải video, ảnh, story từ TikTok và Instagram. Viết bằng Kotlin, Jetpack Compose, không cần server riêng.
+
+> Chỉ dùng cho mục đích cá nhân. Tôn trọng bản quyền của chủ nội dung. App không vượt qua tài khoản riêng tư và không tự giải CAPTCHA.
+
+## Yêu cầu
+
+| Thứ cần có | Phiên bản |
+|---|---|
+| JDK | 17 trở lên (đã build bằng JDK 21) |
+| Android SDK | Platform 37.1, Build-Tools 36.0.0. Gradle tự tải phần thiếu nếu bạn đã chấp nhận license |
+| Thiết bị | Android 8.0 (API 26) trở lên |
+
+Không cần cài Gradle, `gradlew` sẽ tự tải. Cần cho Gradle biết vị trí SDK bằng **một** trong hai cách:
+
+- tạo file `local.properties` với dòng `sdk.dir=C\:\\Users\\<tên>\\Android\\Sdk`
+- hoặc đặt biến môi trường `ANDROID_HOME`
+
+## Build bản debug
+
+```powershell
+.\gradlew.bat assembleDebug
+```
+
+APK nằm ở `app/build/outputs/apk/debug/app-debug.apk`. Cài vào máy đang bật Gỡ lỗi USB:
+
+```powershell
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Chạy test:
+
+```powershell
+.\gradlew.bat testDebugUnitTest
+```
+
+## Ký và build bản release
+
+1. Tạo keystore, chỉ làm một lần. Giữ file này cẩn thận: mất nó thì không cập nhật được app đã cài.
+
+   ```powershell
+   keytool -genkeypair -v -keystore savegram.jks -alias savegram -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+2. Tạo file `keystore.properties` ở thư mục gốc. File này và `*.jks` đã nằm trong `.gitignore`.
+
+   ```properties
+   storeFile=savegram.jks
+   storePassword=mật_khẩu_của_bạn
+   keyAlias=savegram
+   keyPassword=mật_khẩu_của_bạn
+   ```
+
+3. Build:
+
+   ```powershell
+   .\gradlew.bat assembleRelease
+   ```
+
+   APK nằm ở `app/build/outputs/apk/release/app-release.apk`. Nếu thiếu `keystore.properties`, Gradle tạo `app-release-unsigned.apk`, bản này **không cài được**.
+
+   Bản build tay như trên **không tự cập nhật** vì chưa có địa chỉ cập nhật. Để phát cho người dùng, hãy làm theo mục dưới.
+
+## Phát hành và ép cập nhật
+
+Mỗi khi app được mở hoặc quay lại màn hình, nó hỏi máy chủ xem có bản mới không (tối đa một lần mỗi giờ). Có bản mới thì màn hình cập nhật che toàn bộ app: tự tải khi có Wi-Fi, hỏi trước khi dùng mạng có tính dung lượng, rồi mở trình cài đặt. Android luôn bắt người dùng bấm **Cập nhật**, app thường không thể cài im lặng.
+
+App vẫn mở bình thường khi không hỏi được máy chủ, và cho bấm **Để sau** khi file phát hành bị lỗi (sai checksum, sai khoá ký, sai phiên bản, không tải được).
+
+### Chuẩn bị, chỉ làm một lần
+
+1. Đưa mã nguồn lên một repo GitHub **công khai**. Repo riêng tư thì app không tải được bản mới.
+2. Tạo `savegram.jks` như bước 1 ở mục trên, alias phải là `savegram`, hai mật khẩu giống nhau.
+3. Vào **Settings → Secrets and variables → Actions** của repo, thêm hai secret:
+   - `KEYSTORE_PASSWORD`: mật khẩu keystore
+   - `KEYSTORE_BASE64`: nội dung keystore. Lệnh sau chép nó vào clipboard:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\savegram.jks")) | Set-Clipboard
+   ```
+
+### Mỗi lần ra bản mới
+
+Commit thay đổi, rồi đẩy một tag có số lớn hơn bản trước. Dòng đầu của commit sẽ hiện trong app làm ghi chú cập nhật.
+
+```powershell
+git tag v1.1.0
+```
+
+```powershell
+git push origin v1.1.0
+```
+
+`.github/workflows/release.yml` chạy test, build, ký rồi đăng APK kèm `update.json` lên trang **Releases**. Mọi máy đang dùng bản cũ sẽ bị yêu cầu cập nhật, nên hãy thử bản đó trước khi đẩy tag.
+
+### Cần nhớ
+
+- **Bản đầu tiên cũng phải lấy từ trang Releases.** Bản debug ký bằng khoá khác và không tự cập nhật, phải gỡ ra trước khi cài bản release. Gỡ app sẽ mất lịch sử và đăng nhập, file đã tải vẫn còn.
+- **Mất keystore là mất đường cập nhật.** Người dùng sẽ phải gỡ app rồi cài lại.
+- Muốn rút một bản lỗi: xoá release đó trên GitHub. Ai chưa cài sẽ không bị ép nữa. Ai đã cài thì cần một bản có số lớn hơn, Android không cho hạ phiên bản.
+
+### Dùng máy chủ khác thay cho GitHub
+
+Chỗ nào phục vụ được file tĩnh qua `https` đều dùng được. Có `keystore.properties` rồi thì chạy hai lệnh sau và tải mọi file trong `dist/` lên thư mục đó:
+
+```powershell
+.\gradlew.bat assembleRelease "-PappVersion=1.1.0" "-PupdateUrl=https://vidu.com/savegram/update.json"
+```
+
+```powershell
+node tools/update-manifest.mjs https://vidu.com/savegram "Ghi chú cập nhật"
+```
+
+## Cấu trúc
+
+```
+app/src/main/java/com/savegram/app/
+├── domain/            Không phụ thuộc mạng hay giao diện
+│   ├── link/          LinkParser: nhận diện mọi dạng link
+│   ├── model/         Media, Profile, DownloadTask, ErrorKind, AppSettings
+│   ├── repository/    Interface mà UI sử dụng
+│   └── FileNamer.kt   Đặt tên file theo mẫu
+├── data/
+│   ├── extractor/     TikTok, Instagram, yt-dlp. Nền tảng đổi API thì sửa ở đây
+│   ├── net/           OkHttp, cookie, giãn cách request, WebView chạy trang TikTok
+│   ├── account/       Phiên đăng nhập, mã hoá bằng Android Keystore
+│   ├── download/      Hàng đợi, tải tiếp bằng HTTP Range, tách audio, lưu MediaStore
+│   ├── update/        Tìm, tải và xác minh bản mới của app
+│   ├── db/ settings/ log/
+│   └── MediaRepositoryImpl.kt   Chọn extractor, tự chuyển sang yt-dlp khi lỗi
+├── ui/                Mỗi màn hình một package, ViewModel nằm cùng chỗ
+└── di/                Hilt
+```
+
+File được lưu vào `Pictures/SaveGram/<nền tảng>/<username>/`, video vào `Movies/SaveGram/…`, âm thanh vào `Music/SaveGram/…`.
+
+## Khi TikTok hoặc Instagram thay đổi
+
+Trước tiên vào **Cài đặt → Cập nhật yt-dlp**. Việc này thường đủ để tải lại được bài đơn mà không cần build lại app.
+
+Nếu vẫn lỗi: bật **Cài đặt → Ghi log gỡ lỗi**, thử lại thao tác bị lỗi, rồi **Gửi file log**. Log ghi lại request nào trả về mã gì, không chứa cookie.
+
+| Triệu chứng | Nơi cần sửa |
+|---|---|
+| Thiếu ảnh/video, sai caption, lỗi "không đọc được dữ liệu" | `InstagramParser.kt` hoặc `TikTokParser.kt` |
+| Instagram báo lỗi khi gọi một chức năng | `InstagramApi` và hàm `problem()` trong `InstagramExtractor.kt` |
+| Không đăng nhập thì không mở được bài Instagram | `POST_DOC_ID` trong `InstagramExtractor.kt`, Instagram đổi mã này theo thời gian |
+| Quét profile TikTok không ra video | `WATCH_LISTS` và `SCROLL` trong `WebHost.kt` |
+| Story TikTok không ra | `OPEN_STORY` trong `WebHost.kt` |
+| Dạng link mới | `LinkParser.kt` |
+
+Cách làm: lưu JSON mới vào `app/src/test/resources/` (nhớ xoá thông tin cá nhân), thêm trường hợp vào `ParserTest.kt`, sửa parser cho tới khi test đạt. Muốn thêm nền tảng khác thì cài đặt interface `MediaExtractor` hoặc `ProfileExtractor` rồi thêm vào danh sách trong `MediaRepositoryImpl.kt`.
+
+## Giới hạn đã biết
+
+- **Instagram:** khách chưa đăng nhập hầu như luôn bị chặn. Cần đăng nhập để quét profile, xem reels, story và highlight.
+- **TikTok:** trang được mở trong WebView thật. Nếu TikTok hiện CAPTCHA, app đưa trang lên để bạn tự giải.
+- App giãn cách request và dừng 10 phút khi gặp lỗi 429 hoặc checkpoint. Quét profile rất lớn vẫn có rủi ro cho tài khoản, nên cân nhắc dùng tài khoản phụ.
+- Âm thanh tách từ video là M4A, không phải MP3: app chép nguyên luồng AAC gốc, không nén lại. Nhạc của bài ảnh TikTok giữ đúng định dạng gốc, thường là MP3.
+- Bài của tài khoản riêng tư luôn bị từ chối, kể cả khi bạn đang theo dõi tài khoản đó. Ngoại lệ duy nhất là tài khoản của chính bạn khi đang đăng nhập.
+
+## GitHub Actions
+
+`.github/workflows/build.yml` chạy test và build APK debug mỗi lần push. Tải APK ở tab **Actions → lần chạy → Artifacts**. `.github/workflows/release.yml` phát hành bản mới khi có tag, xem [Phát hành và ép cập nhật](#phát-hành-và-ép-cập-nhật).
