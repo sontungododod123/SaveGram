@@ -104,9 +104,7 @@ internal class AccountRepositoryImpl @Inject constructor(
         gate.reset(platform)
         withContext(Dispatchers.Main) {
             web.closeFeed()
-            CookieManager.getInstance().removeAllCookies(null)
-            Platform.entries.forEach(web::syncSession)
-            CookieManager.getInstance().flush()
+            web.clearCookies()
         }
     }
 }

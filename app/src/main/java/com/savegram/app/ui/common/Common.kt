@@ -19,6 +19,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,18 +28,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,13 +61,16 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -68,6 +78,9 @@ import coil3.compose.AsyncImage
 import com.savegram.app.R
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
+import com.savegram.app.ui.theme.Brand
+import com.savegram.app.ui.theme.isDark
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -92,27 +105,103 @@ val ErrorKind.text: Int
         ErrorKind.UNKNOWN -> R.string.error_unknown
     }
 
+fun platformIcon(platform: Platform): ImageVector = when (platform) {
+    Platform.TIKTOK -> Icons.Default.MusicNote
+    Platform.INSTAGRAM -> Icons.Default.PhotoCamera
+    Platform.FACEBOOK -> Icons.Default.Public
+}
+
 @Composable
-fun ErrorView(
-    kind: ErrorKind, modifier: Modifier = Modifier, retryAt: Long = 0, onRetry: (() -> Unit)? = null, onLogin: (() -> Unit)? = null,
-) {
-    Column(
-        modifier.fillMaxWidth().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+fun BrandLogoBadge(size: Dp = 44.dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(Brand.gradient),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Default.ErrorOutline, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.error)
-        Text(stringResource(kind.text), textAlign = TextAlign.Center)
-        if (retryAt > 0) Countdown(retryAt)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onRetry != null && kind != ErrorKind.PRIVATE) OutlinedButton(onRetry) { Text(stringResource(R.string.retry)) }
-            if (onLogin != null && kind == ErrorKind.LOGIN_REQUIRED) Button(onLogin) { Text(stringResource(R.string.login)) }
+        Icon(Icons.Default.Download, null, Modifier.size(size * 0.56f), tint = Color.White)
+    }
+}
+
+@Composable
+fun PlatformPill(platform: Platform, modifier: Modifier = Modifier) {
+    val accent = Brand.platformColor(platform, MaterialTheme.colorScheme.isDark)
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.12f),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(platformIcon(platform), null, Modifier.size(13.dp), tint = accent)
+            Text(platform.label, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
-private fun Countdown(until: Long) {
+fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = CircleShape, color = color.copy(alpha = 0.14f)) {
+        Text(
+            text,
+            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+fun ErrorView(
+    kind: ErrorKind,
+    modifier: Modifier = Modifier,
+    retryAt: Long = 0,
+    onRetry: (() -> Unit)? = null,
+    onLogin: (() -> Unit)? = null,
+) {
+    Surface(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.ErrorOutline, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.error)
+            }
+            Text(stringResource(kind.text), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+            if (retryAt > 0) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                    Countdown(retryAt, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                }
+            }
+            if ((onRetry != null && kind != ErrorKind.PRIVATE) || (onLogin != null && kind == ErrorKind.LOGIN_REQUIRED)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onRetry != null && kind != ErrorKind.PRIVATE) {
+                        OutlinedButton(onRetry, shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.retry)) }
+                    }
+                    if (onLogin != null && kind == ErrorKind.LOGIN_REQUIRED) {
+                        Button(onLogin, shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.login)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Countdown(until: Long, modifier: Modifier = Modifier) {
     val left by produceState(minutesLeft(until), until) {
         while (value > 0) {
             delay(1_000)
@@ -121,18 +210,48 @@ private fun Countdown(until: Long) {
     }
     Text(
         if (left > 0) pluralStringResource(R.plurals.retry_in, left, left) else stringResource(R.string.retry_now),
-        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+        modifier = modifier,
+        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.labelMedium,
+        textAlign = TextAlign.Center,
     )
 }
 
 private fun minutesLeft(until: Long): Int = ((until - System.currentTimeMillis()).coerceAtLeast(0) + 59_999).toInt() / 60_000
 
 @Composable
-fun EmptyView(@StringRes text: Int, modifier: Modifier = Modifier) {
-    Text(
-        stringResource(text), modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+fun EmptyView(
+    @StringRes text: Int,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = Icons.Outlined.Inbox,
+    @StringRes subtitle: Int? = null,
+) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+        }
+        Text(
+            stringResource(text),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (subtitle != null) {
+            Text(
+                stringResource(subtitle),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            )
+        }
+    }
 }
 
 @Composable
@@ -141,35 +260,48 @@ fun BackButton(onClick: () -> Unit) = IconButton(onClick) {
 }
 
 /** Placeholder with a light passing over it while content loads. The position is read while drawing, so nothing recomposes. */
-fun Modifier.skeleton(): Modifier = composed {
+fun Modifier.skeleton(shape: Shape = RoundedCornerShape(10.dp)): Modifier = composed {
     val position = rememberInfiniteTransition(label = "skeleton").animateFloat(
-        -1f, 2f, infiniteRepeatable(tween(1_000, easing = LinearEasing)), label = "light",
+        -1f, 2f, infiniteRepeatable(tween(1_100, easing = LinearEasing)), label = "light",
     )
-    val base = MaterialTheme.colorScheme.surfaceVariant
-    val light = lerp(base, MaterialTheme.colorScheme.onSurfaceVariant, 0.18f)
-    clip(RoundedCornerShape(6.dp)).drawBehind {
+    val base = MaterialTheme.colorScheme.surfaceContainerHigh
+    val light = lerp(base, MaterialTheme.colorScheme.surfaceContainerLowest, 0.45f)
+    clip(shape).drawBehind {
         val x = size.width * position.value
-        drawRect(Brush.linearGradient(listOf(base, light, base), Offset(x, 0f), Offset(x + size.width, size.height)))
+        drawRect(Brush.linearGradient(listOf(base, light, base), Offset(x, 0f), Offset(x + size.width * 0.85f, size.height)))
     }
 }
 
 /** Thumbnail with a badge telling what it is. [model] may be a URL or a gallery URI; videos show their first frame. */
 @Composable
 fun MediaThumb(model: Any?, type: MediaType, modifier: Modifier = Modifier, badge: String? = null, many: Boolean = false) {
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
         if (type == MediaType.AUDIO) {
-            Icon(Icons.Default.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.secondaryContainer,
+                        ),
+                    ),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.MusicNote, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
         } else {
             AsyncImage(model, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         }
         val icon = if (many) Icons.Default.CollectionsBookmark else if (type == MediaType.VIDEO) Icons.Default.PlayArrow else null
         if (icon != null || badge != null) {
             Row(
-                Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(6.dp))
-                    .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 4.dp, vertical = 2.dp),
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.62f)).padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = Color.White)
+                if (icon != null) Icon(icon, null, Modifier.size(13.dp), tint = Color.White)
                 if (badge != null) Text(badge, color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -197,10 +329,14 @@ fun Context.copy(text: String) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) toast(R.string.copied)
 }
 
-fun Context.openLink(url: String) = try {
-    startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-} catch (_: ActivityNotFoundException) {
-    toast(R.string.no_app)
+fun Context.openLink(url: String) {
+    val uri = url.toUri()
+    if (uri.scheme?.lowercase() != "https") return
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (_: ActivityNotFoundException) {
+        toast(R.string.no_app)
+    }
 }
 
 fun Context.shareFile(uri: Uri, mime: String) {

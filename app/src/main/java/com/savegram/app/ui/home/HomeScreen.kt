@@ -1,7 +1,17 @@
 package com.savegram.app.ui.home
 
 import android.content.ClipboardManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
@@ -24,17 +35,18 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,7 +58,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,10 +82,16 @@ import com.savegram.app.domain.repository.AccountRepository
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.Navigator
+import com.savegram.app.ui.common.BrandLogoBadge
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.TaskActions
 import com.savegram.app.ui.common.TaskRow
+import com.savegram.app.ui.common.platformIcon
+import com.savegram.app.ui.common.pressable
+import com.savegram.app.ui.common.size
+import com.savegram.app.ui.theme.Brand
+import com.savegram.app.ui.theme.isDark
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -114,6 +137,7 @@ private fun label(link: String): String = when (val target = LinkParser.parse(li
 
 @Composable
 private fun Searches(links: List<String>, onOpen: (String) -> Unit, onForget: (String) -> Unit, onClear: () -> Unit, modifier: Modifier) {
+    val dark = MaterialTheme.colorScheme.isDark
     Column(modifier) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.searches), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -121,16 +145,32 @@ private fun Searches(links: List<String>, onOpen: (String) -> Unit, onForget: (S
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(links, key = { it }) { link ->
-                val profile = LinkParser.parse(link) is LinkTarget.Profile
+                val target = LinkParser.parse(link)
+                val profile = target is LinkTarget.Profile
+                val tint = when (target) {
+                    is LinkTarget.Profile -> Brand.platformColor(target.platform, dark)
+                    is LinkTarget.Post -> Brand.platformColor(target.platform, dark)
+                    is LinkTarget.Story -> Brand.platformColor(target.platform, dark)
+                    else -> MaterialTheme.colorScheme.primary
+                }
                 InputChip(
                     selected = false,
                     onClick = { onOpen(link) },
+                    shape = CircleShape,
+                    colors = InputChipDefaults.inputChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    border = InputChipDefaults.inputChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    ),
                     label = { Text(label(link), Modifier.widthIn(max = 220.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut),
-                    leadingIcon = { Icon(if (profile) Icons.Default.AccountCircle else Icons.Default.Link, null, Modifier.size(18.dp)) },
+                    leadingIcon = { Icon(if (profile) Icons.Default.AccountCircle else Icons.Default.Link, null, Modifier.size(18.dp), tint = tint) },
                     trailingIcon = {
-                        IconButton({ onForget(link) }, Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Clear, stringResource(R.string.searches_forget), Modifier.size(18.dp))
+                        IconButton({ onForget(link) }, Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Clear, stringResource(R.string.searches_forget), Modifier.size(16.dp))
                         }
                     },
                 )
@@ -142,12 +182,15 @@ private fun Searches(links: List<String>, onOpen: (String) -> Unit, onForget: (S
 @Composable
 fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val dark = MaterialTheme.colorScheme.isDark
     val recent by vm.recent.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val searches by vm.searches.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
     var invalid by rememberSaveable { mutableStateOf(false) }
+    var focusedInput by remember { mutableStateOf(false) }
     var clip by remember { mutableStateOf<String?>(null) }
     var askPlatform by remember { mutableStateOf<List<String>?>(null) }
 
@@ -165,6 +208,7 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
         val links = LinkParser.findAll(input)
         invalid = links.isEmpty()
         if (links.isEmpty()) return
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (links.any { LinkParser.parse(it) is LinkTarget.Handle }) askPlatform = links
         else open(links)
     }
@@ -178,85 +222,211 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
         clip = LinkParser.findLinks(clipText()).joinToString("\n").ifEmpty { null }
     }
 
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding()) {
+    val cardBorder by animateColorAsState(
+        when {
+            invalid -> MaterialTheme.colorScheme.error
+            focusedInput -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        },
+        label = "inputBorder",
+    )
+    val runningTasks = recent.any { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
+
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(bottom = 20.dp),
+    ) {
         item {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.home_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Platform.entries.forEach { platform ->
-                        val account = accounts.find { it.platform == platform && it.active }
-                        AssistChip(
-                            onClick = { if (account == null) go.login(platform) else go.settings() },
-                            label = {
-                                Text(
-                                    if (account == null) stringResource(R.string.login_to, platform.label)
-                                    else stringResource(R.string.logged_in_as, platform.label, account.username),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = { Icon(if (account == null) Icons.Default.AccountCircle else Icons.Default.CheckCircle, null) },
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BrandLogoBadge(42.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            stringResource(R.string.home_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it; invalid = false },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3, maxLines = 6,
-                    placeholder = { Text(stringResource(R.string.input_placeholder)) },
-                    isError = invalid,
-                    supportingText = if (invalid) ({ Text(stringResource(R.string.error_bad_link)) }) else null,
-                    trailingIcon = if (text.isEmpty()) null else ({
-                        IconButton({ text = "" }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
-                    }),
-                    shape = RoundedCornerShape(20.dp),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton({ text = clipText(); invalid = false }, Modifier.weight(1f).height(52.dp)) {
-                        Icon(Icons.Default.ContentPaste, null)
-                        Text(stringResource(R.string.paste), Modifier.padding(start = 8.dp))
-                    }
-                    Button({ submit(text) }, Modifier.weight(1f).height(52.dp), enabled = text.isNotBlank()) {
-                        Icon(Icons.Default.Download, null)
-                        Text(stringResource(R.string.download), Modifier.padding(start = 8.dp))
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Platform.entries.forEach { platform ->
+                        val account = accounts.find { it.platform == platform && it.active }
+                        val accent = Brand.platformColor(platform, dark)
+                        Surface(
+                            modifier = Modifier.pressable { if (account == null) go.login(platform) else go.settings() },
+                            shape = CircleShape,
+                            color = if (account != null) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (account != null) accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            ),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    if (account == null) platformIcon(platform) else Icons.Default.CheckCircle,
+                                    null,
+                                    Modifier.size(15.dp),
+                                    tint = if (account == null) accent else Brand.successColor(dark),
+                                )
+                                Text(
+                                    if (account == null) stringResource(R.string.login_to, platform.label)
+                                    else stringResource(R.string.logged_in_as, platform.label, account.username),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (account == null) MaterialTheme.colorScheme.onSurface else accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
-            }
-        }
-        clip?.let { found ->
-            item("clip") {
-                Card(
-                    Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).padding(horizontal = 16.dp).fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(if (focusedInput || invalid) 1.5.dp else 1.dp, cardBorder),
+                    shadowElevation = if (dark) 0.dp else 2.dp,
                 ) {
-                    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-                        Text(stringResource(R.string.clip_question), fontWeight = FontWeight.SemiBold)
-                        Text(found, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                        Row(Modifier.align(Alignment.End)) {
-                            TextButton({ clip = null }) { Text(stringResource(R.string.no)) }
-                            TextButton({ clip = null; submit(found) }) { Text(stringResource(R.string.download)) }
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it; invalid = false },
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { focusedInput = it.isFocused },
+                            minLines = 2,
+                            maxLines = 5,
+                            placeholder = { Text(stringResource(R.string.input_placeholder)) },
+                            isError = invalid,
+                            supportingText = if (invalid) ({ Text(stringResource(R.string.error_bad_link)) }) else null,
+                            trailingIcon = {
+                                AnimatedVisibility(text.isNotEmpty(), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                                    IconButton({ text = ""; invalid = false }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f),
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f),
+                                focusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = Color.Transparent,
+                                errorBorderColor = Color.Transparent,
+                            ),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FilledTonalButton(
+                                {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    text = clipText()
+                                    invalid = false
+                                },
+                                Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Default.ContentPaste, null, Modifier.size(18.dp))
+                                Text(stringResource(R.string.paste), Modifier.padding(start = 8.dp))
+                            }
+                            Button(
+                                { submit(text) },
+                                Modifier.weight(1f).height(48.dp),
+                                enabled = text.isNotBlank(),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                                Text(stringResource(R.string.download), Modifier.padding(start = 8.dp))
+                            }
                         }
                     }
                 }
             }
         }
+
+        item("clip") {
+            AnimatedVisibility(visible = clip != null, enter = Motion.revealIn, exit = Motion.revealOut) {
+                clip?.let { found ->
+                    Surface(
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    ) {
+                        Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Default.Link, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.clip_question), style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    found,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(Modifier.align(Alignment.End)) {
+                                    TextButton({ clip = null }) { Text(stringResource(R.string.no)) }
+                                    TextButton({ clip = null; submit(found) }) { Text(stringResource(R.string.download)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (searches.isNotEmpty()) {
             item("searches") {
                 Searches(searches, { open(listOf(it)) }, vm::forget, vm::forgetAll, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut))
             }
         }
+
+        item("speed") {
+            AnimatedVisibility(visible = runningTasks && queue.bytesPerSecond > 0, enter = Motion.revealIn, exit = Motion.revealOut) {
+                Surface(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Default.Download, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "${context.size(queue.bytesPerSecond)}/s",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+
         item("recent") {
-            Row(Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(stringResource(R.string.recent), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (recent.any { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }) {
+                if (runningTasks) {
                     TextButton({ vm.pauseAll() }) { Text(stringResource(R.string.pause_all)) }
                 } else if (recent.any { it.status == DownloadStatus.PAUSED }) {
                     TextButton({ vm.resumeAll() }) { Text(stringResource(R.string.resume_all)) }
                 }
             }
         }
-        if (recent.isEmpty()) item { EmptyView(R.string.recent_empty) }
+
+        if (recent.isEmpty()) item { EmptyView(R.string.recent_empty, icon = Icons.Outlined.CloudDownload) }
         items(recent, key = { it.id }) {
             TaskRow(it, queue.progress[it.id], vm.actions, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut))
         }
@@ -270,8 +440,35 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
         AlertDialog(
             onDismissRequest = { askPlatform = null },
             title = { Text(stringResource(R.string.which_platform)) },
-            text = { Text(links.filter { LinkParser.parse(it) is LinkTarget.Handle }.joinToString(", ") { "@" + it.removePrefix("@") }) },
-            confirmButton = { FlowRow { Platform.entries.forEach { TextButton({ choose(it) }) { Text(it.label) } } } },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        links.filter { LinkParser.parse(it) is LinkTarget.Handle }.joinToString(", ") { "@" + it.removePrefix("@") },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Platform.entries.forEach { platform ->
+                        val accent = Brand.platformColor(platform, dark)
+                        Surface(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { choose(platform) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = accent.copy(alpha = 0.12f),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(platformIcon(platform), null, Modifier.size(20.dp), tint = accent)
+                                Text(platform.label, style = MaterialTheme.typography.titleSmall, color = accent)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({ askPlatform = null }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
 }

@@ -1,6 +1,7 @@
 package com.savegram.app.data.log
 
 import android.util.Log
+import com.savegram.app.BuildConfig
 import java.io.File
 import java.time.LocalDateTime
 
@@ -8,7 +9,7 @@ import java.time.LocalDateTime
 object AppLog {
     private const val MAX_BYTES = 1_000_000L
     private val SECRET = Regex(
-        """(?i)((?:session|csrf|token|sid|uid|auth|sig|verify|password|cookie)[\w-]*["']?\s*[=:]\s*["']?)[^\s;&"',}]+""",
+        """(?i)((?:\b(?:xs|fr|sb|mid|rur|datr|c_user|ds_user_id|ig_did)|(?:session|csrf|token|sid|uid|auth|sig|verify|password|cookie)[\w-]*)["']?\s*[=:]\s*["']?)[^\s;&"',}]+""",
     )
     private val QUERY = Regex("""(https?://[^\s?"']+)\?[^\s"']*""")
 
@@ -28,7 +29,7 @@ object AppLog {
     fun d(tag: String, message: String, error: Throwable? = null) {
         if (!enabled) return
         val line = redact("${LocalDateTime.now()} $tag: $message" + (error?.let { " | ${it.javaClass.simpleName}: ${it.message}" } ?: ""))
-        Log.d("SaveGram", line)
+        if (BuildConfig.DEBUG) Log.d("SaveGram", line)
         synchronized(this) {
             val target = file ?: return
             runCatching {

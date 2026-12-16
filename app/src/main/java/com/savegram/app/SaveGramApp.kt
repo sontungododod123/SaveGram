@@ -9,6 +9,7 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
+import com.savegram.app.data.extractor.YtDlpFallbackExtractor
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.Lazy
@@ -33,8 +34,13 @@ class SaveGramApp : Application(), Configuration.Provider, SingletonImageLoader.
     override fun onCreate() {
         super.onCreate()
         AppLog.init(File(filesDir, "logs"))
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            settings.settings.collect { AppLog.enabled = it.debugLog }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope.launch(Dispatchers.IO) { YtDlpFallbackExtractor.cleanupOrphanedCookieFiles(cacheDir) }
+        scope.launch {
+            settings.settings.collect {
+                AppLog.enabled = it.debugLog
+                if (!it.debugLog) AppLog.clear()
+            }
         }
     }
 

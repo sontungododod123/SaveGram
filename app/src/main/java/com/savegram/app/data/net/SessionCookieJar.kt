@@ -20,10 +20,19 @@ val Platform.homeUrl: String get() = "https://www.$domain/"
 fun platformOfHost(host: String): Platform? =
     Platform.entries.find { host == it.domain || host.endsWith("." + it.domain) }
 
-/** Splits a "name=value; name=value" header. */
+private val COOKIE_NAME = Regex("""^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$""")
+private val HTTP_ONLY_COOKIES = setOf("sessionid", "sessionid_ss", "sid_tt", "sid_guard", "xs", "datr", "sb", "fr")
+
+fun isValidCookiePart(name: String, value: String): Boolean =
+    COOKIE_NAME.matches(name) && value.none { it == ';' || it == '\r' || it == '\n' || it == '\t' || it == '\u0000' }
+
+fun isHttpOnlyCookie(name: String): Boolean = name.lowercase() in HTTP_ONLY_COOKIES
+
+/** Splits a "name=value; name=value" header, dropping invalid or injection-prone entries. */
 fun parseCookieHeader(header: String?): Map<String, String> = header.orEmpty().split(';').mapNotNull { part ->
     val name = part.substringBefore('=').trim()
-    if (name.isEmpty() || '=' !in part) null else name to part.substringAfter('=').trim()
+    val value = part.substringAfter('=', "").trim()
+    if (name.isEmpty() || '=' !in part || !isValidCookiePart(name, value)) null else name to value
 }.toMap()
 
 /**
@@ -37,7 +46,7 @@ class SessionCookieJar @Inject constructor(private val accounts: AccountStore) :
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         val platform = platformOfHost(url.host) ?: return
         val now = System.currentTimeMillis()
-        cookies.filter { it.name !in IDENTITY && it.expiresAt > now && it.value.isNotEmpty() }
+        cookies.filter { it.name !in IDENTITY && it.expiresAt > now && it.value.isNotEmpty() && isValidCookiePart(it.name, it.value) }
             .forEach { extra.getValue(platform)[it.name] = it.value }
     }
 
@@ -56,7 +65,7 @@ class SessionCookieJar @Inject constructor(private val accounts: AccountStore) :
 
     /** Adopts cookies a WebView or yt-dlp obtained for [platform]; who is logged in is decided by [AccountStore] alone. */
     fun adopt(platform: Platform, cookies: Map<String, String>) {
-        extra.getValue(platform).putAll(cookies.filterKeys { it !in IDENTITY })
+        extra.getValue(platform).putAll(cookies.filter { (k, v) -> k !in IDENTITY && isValidCookiePart(k, v) })
     }
 
     fun reset(platform: Platform) = extra.getValue(platform).clear()

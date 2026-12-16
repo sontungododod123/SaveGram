@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import com.savegram.app.data.download.FileDownloader
 import com.savegram.app.data.download.HttpStatusException
@@ -20,6 +21,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -59,13 +62,14 @@ data class PendingUpdate(val manifest: UpdateManifest, val step: UpdateStep, val
  */
 class AppUpdater(
     private val context: Context,
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     /** Empty in debug builds: they are signed with another key, so a release could never be installed over them. */
     private val manifestUrl: String,
     private val installedVersion: Long,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val downloader = FileDownloader(client)
+    private val http = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
+    private val downloader = FileDownloader(http)
     private val folder = File(context.cacheDir, "update")
     private val json = Json { ignoreUnknownKeys = true }
     private val _pending = MutableStateFlow<PendingUpdate?>(null)
@@ -130,17 +134,35 @@ class AppUpdater(
     }
 
     private fun fetchManifest(): UpdateManifest =
-        client.newCall(Request.Builder().url(manifestUrl).header("Cache-Control", "no-cache").build()).execute().use {
+        http.newCall(Request.Builder().url(manifestUrl).header("Cache-Control", "no-cache").build()).execute().use {
             if (!it.isSuccessful) throw HttpStatusException(it.code)
             json.decodeFromString(it.peekBody(MAX_MANIFEST_BYTES).string())
         }
 
+    internal fun isAllowedApkUrl(apkUrl: String): Boolean {
+        val base = manifestUrl.toHttpUrlOrNull() ?: return false
+        val target = apkUrl.toHttpUrlOrNull() ?: return false
+        return when {
+            base.isHttps -> target.isHttps && (
+                target.host == base.host ||
+                    (base.host == "github.com" && (target.host == "github.com" || target.host.endsWith(".githubusercontent.com")))
+                )
+            base.host in setOf("localhost", "127.0.0.1", "::1") -> target.host == base.host && target.port == base.port
+            else -> false
+        }
+    }
+
     private suspend fun prepare() {
         val update = _pending.value ?: return
+        if (update.manifest.size !in 1..MAX_APK_BYTES || !isAllowedApkUrl(update.manifest.url)) {
+            AppLog.d("update", "rejected ${update.manifest.versionName}: untrusted url or size")
+            step(UpdateStep.BROKEN)
+            return
+        }
         step(UpdateStep.DOWNLOADING)
         val result = try {
             folder.mkdirs()
-            downloader.download(update.manifest.url, update.apk, update.manifest.size) { _, done, total ->
+            downloader.download(update.manifest.url, update.apk, update.manifest.size, maxBytes = MAX_APK_BYTES) { _, done, total ->
                 if (total > 0) _pending.update { it?.copy(fraction = done.toFloat() / total) }
             }
             val problem = problem(update)
@@ -176,7 +198,16 @@ class AppUpdater(
     }
 
     @Suppress("DEPRECATION")
-    private fun PackageInfo.signers() = signatures.orEmpty().filterNotNull().toSet()
+    private fun PackageInfo.signers(): Set<android.content.pm.Signature> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            signingInfo?.let { info ->
+                val list = if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+                val modern = list.orEmpty().filterNotNull().toSet()
+                if (modern.isNotEmpty()) return modern
+            }
+        }
+        return signatures.orEmpty().filterNotNull().toSet()
+    }
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -190,10 +221,15 @@ class AppUpdater(
     private companion object {
         const val CHECK_EVERY_MS = 60 * 60_000L
         const val MAX_MANIFEST_BYTES = 64 * 1024L
+        const val MAX_APK_BYTES = 200L * 1024 * 1024
 
-        // The newer GET_SIGNING_CERTIFICATES is ignored for APK files on Android 9, this one works everywhere.
+        // The newer GET_SIGNING_CERTIFICATES is ignored for APK files on Android 9, so keep GET_SIGNATURES alongside it.
         @Suppress("DEPRECATION")
         @SuppressLint("PackageManagerGetSignatures")
-        const val SIGNATURES = PackageManager.GET_SIGNATURES
+        val SIGNATURES = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
     }
 }

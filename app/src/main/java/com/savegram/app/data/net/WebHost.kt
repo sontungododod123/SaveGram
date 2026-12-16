@@ -8,6 +8,7 @@ import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
@@ -230,15 +231,36 @@ class WebHost @Inject constructor(
     }
 
     fun closeFeed() {
-        feed?.let { close(it.web) }
+        val existing = feed
         feed = null
+        existing?.let { close(it.web) }
+    }
+
+    /** Clears all cookies from the WebView store and waits briefly for the callback. */
+    suspend fun clearCookies() {
+        withTimeoutOrNull(1_000L) {
+            suspendCancellableCoroutine { done ->
+                runCatching {
+                    CookieManager.getInstance().apply {
+                        removeAllCookies {
+                            runCatching { flush() }
+                            if (done.isActive) done.resume(Unit)
+                        }
+                    }
+                }.onFailure {
+                    if (done.isActive) done.resume(Unit)
+                }
+            }
+        }
     }
 
     /** Puts the active account's session into the WebView store, so pages open as that account. */
     fun syncSession(platform: Platform) {
         val manager = CookieManager.getInstance()
         parseCookieHeader(accounts.active(platform)?.cookie).forEach { (name, value) ->
-            manager.setCookie(platform.homeUrl, "$name=$value; Domain=.${platform.domain}; Path=/; Secure")
+            if (!isValidCookiePart(name, value)) return@forEach
+            val attrs = if (isHttpOnlyCookie(name)) "; Secure; HttpOnly" else "; Secure"
+            manager.setCookie(platform.homeUrl, "$name=$value; Domain=.${platform.domain}; Path=/$attrs")
         }
     }
 
@@ -281,20 +303,21 @@ class WebHost @Inject constructor(
     private fun adoptCookies(platform: Platform = Platform.TIKTOK) =
         jar.adopt(platform, parseCookieHeader(CookieManager.getInstance().getCookie(platform.homeUrl)))
 
-    private fun open(url: String, marks: List<String>) =
+    private suspend fun open(url: String, marks: List<String>) =
         open(url, platformOfHost(Uri.parse(url).host.orEmpty())!!) { _, body -> marks.any { it in body } }
 
-    private fun open(url: String, lists: Regex = VIDEO_LIST) = open(url, Platform.TIKTOK) { address, _ -> lists.containsMatchIn(address) }
+    private suspend fun open(url: String, lists: Regex = VIDEO_LIST) = open(url, Platform.TIKTOK) { address, _ -> lists.containsMatchIn(address) }
 
     /** [wanted] picks from the address and the text of what the page receives. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun open(url: String, platform: Platform, wanted: (String, String) -> Boolean): Pair<WebView, Channel<String>> {
+    private suspend fun open(url: String, platform: Platform, wanted: (String, String) -> Boolean): Pair<WebView, Channel<String>> {
         val tiktok = platform == Platform.TIKTOK
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         ) {
             throw AppException(ErrorKind.VERIFY, "Android System WebView is too old")
         }
+        clearCookies()
         syncSession(platform)
         val bodies = Channel<String>(Channel.UNLIMITED)
         val web = WebView(container?.context ?: app)
@@ -306,8 +329,10 @@ class WebHost @Inject constructor(
             loadWithOverviewMode = true
             allowFileAccess = false
             allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
-        web.webViewClient = if (tiktok) SiteClient() else object : SiteClient() {
+        val allowed = platformAllowedDomains(platform)
+        web.webViewClient = if (tiktok) SiteClient(allowed) else object : SiteClient(allowed) {
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                 if (errorResponse.statusCode == 429 && "/graphql" in request.url.path.orEmpty()) bodies.close(AppException(ErrorKind.RATE_LIMITED, "HTTP 429 in page"))
             }
@@ -334,14 +359,30 @@ class WebHost @Inject constructor(
         (web.parent as? ViewGroup)?.removeView(web)
         web.stopLoading()
         web.destroy()
+        if (feed == null) {
+            runCatching { CookieManager.getInstance().apply { removeAllCookies(null); flush() } }
+        }
     }
 
-    /** Keeps the page on http(s): TikTok tries to jump into its app through custom schemes. */
-    open class SiteClient : WebViewClient() {
+    private fun platformAllowedDomains(platform: Platform): Set<String> = when (platform) {
+        Platform.TIKTOK -> setOf("tiktok.com", "tiktokv.com", "tiktokcdn.com", "bytedance.com", "byteoversea.com")
+        Platform.INSTAGRAM -> setOf("instagram.com", "facebook.com", "meta.com")
+        Platform.FACEBOOK -> setOf("facebook.com", "fb.com", "meta.com", "messenger.com")
+    }
+
+    /** Keeps the page on HTTPS and within [allowedDomains]: TikTok tries to jump into its app through custom schemes. */
+    open class SiteClient(private val allowedDomains: Set<String> = emptySet()) : WebViewClient() {
+        fun isAllowedUrl(url: Uri?): Boolean {
+            if (url?.scheme?.lowercase() != "https") return false
+            if (allowedDomains.isEmpty()) return true
+            val host = url.host?.lowercase() ?: return false
+            return allowedDomains.any { host == it || host.endsWith(".$it") }
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val foreign = request.url.scheme != "https" && request.url.scheme != "http"
-            if (foreign) AppLog.d("web", "ignored a ${request.url.scheme} link")
-            return foreign
+            val allowed = isAllowedUrl(request.url)
+            if (!allowed) AppLog.d("web", "blocked ${request.url.scheme}://${request.url.host}")
+            return !allowed
         }
 
         // Without this, a crashed renderer takes the whole app down.

@@ -1,30 +1,51 @@
 package com.savegram.app.ui.library
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +63,7 @@ import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.MediaThumb
+import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.shareFile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,38 +106,109 @@ fun LibraryScreen(go: Navigator, vm: LibraryViewModel = hiltViewModel()) {
     }
     val groups = remember(files, type) { files.orEmpty().filter { type == null || it.type == type }.groupBy { it.username } }
     LazyVerticalGrid(
-        GridCells.Fixed(3), Modifier.fillMaxSize().statusBarsPadding(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+        GridCells.Fixed(3),
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.padding(16.dp)) {
-                Text(stringResource(R.string.tab_library), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = 4.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.tab_library), style = MaterialTheme.typography.headlineMedium)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     listOf(
-                        null to R.string.filter_all, MediaType.IMAGE to R.string.filter_photos,
-                        MediaType.VIDEO to R.string.filter_videos, MediaType.AUDIO to R.string.filter_audio,
-                    ).forEach { (value, label) -> FilterChip(type == value, { type = value }, { Text(stringResource(label)) }) }
+                        Triple(null, R.string.filter_all, null),
+                        Triple(MediaType.IMAGE, R.string.filter_photos, Icons.Default.Image),
+                        Triple(MediaType.VIDEO, R.string.filter_videos, Icons.Default.Videocam),
+                        Triple(MediaType.AUDIO, R.string.filter_audio, Icons.Default.MusicNote),
+                    ).forEach { (value, label, icon) ->
+                        FilterChip(
+                            selected = type == value,
+                            onClick = { type = value },
+                            label = { Text(stringResource(label)) },
+                            leadingIcon = icon?.let { { Icon(it, null, Modifier.size(16.dp)) } },
+                            shape = CircleShape,
+                        )
+                    }
                 }
             }
         }
-        if (files != null && groups.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyView(R.string.library_empty) }
+        if (files != null && groups.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyView(R.string.library_empty, icon = Icons.Outlined.PhotoLibrary)
+            }
+        }
         groups.forEach { (username, list) ->
             item(key = "u$username", span = { GridItemSpan(maxLineSpan) }) {
-                Text("@$username · ${list.size}", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium)
+                Row(
+                    Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            username.firstOrNull()?.uppercase() ?: "@",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                    Text("@$username", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(
+                            "${list.size}",
+                            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-            items(list, key = { it.uri.toString() }) { file -> FileCell(file, { go.viewer(file.uri.toString(), file.type) }) { vm.delete(file) } }
+            items(list, key = { it.uri.toString() }) { file ->
+                FileCell(
+                    file,
+                    Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut),
+                    { go.viewer(file.uri.toString(), file.type) },
+                ) { vm.delete(file) }
+            }
         }
     }
 }
 
 @Composable
-private fun FileCell(file: LibraryFile, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun FileCell(file: LibraryFile, modifier: Modifier = Modifier, onOpen: () -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
-    Box(Modifier.aspectRatio(1f).combinedClickable(onLongClick = { menu = true }, onClick = onOpen)) {
+    Box(
+        modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menu = true
+                },
+                onClick = onOpen,
+            ),
+    ) {
         MediaThumb(file.uri, file.type, Modifier.fillMaxSize())
         if (file.type == MediaType.AUDIO) {
-            Text(file.name, Modifier.padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+            ) {
+                Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = Color.White)
+            }
         }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; context.shareFile(file.uri, file.mime) })

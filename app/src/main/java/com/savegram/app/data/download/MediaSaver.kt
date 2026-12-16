@@ -142,8 +142,9 @@ class MediaSaver @Inject constructor(
         )
         // From Android 10 on, an app without storage permission is shown its own files only, which is the exact list wanted.
         val owned = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        val where = if (owned) null else "${MediaStore.MediaColumns.DATA} LIKE ?"
-        val args = if (owned) null else arrayOf("%/$folder/%")
+        val escaped = folder.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        val where = if (owned) null else "${MediaStore.MediaColumns.DATA} LIKE ? ESCAPE '\\'"
+        val args = if (owned) null else arrayOf("%/$escaped/%")
         return resolver.query(collection(type), columns, where, args, null)?.use { c ->
             buildList {
                 while (c.moveToNext()) {

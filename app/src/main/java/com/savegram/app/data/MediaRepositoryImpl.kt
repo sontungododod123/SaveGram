@@ -24,6 +24,7 @@ import com.savegram.app.domain.repository.MediaRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CookieJar
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -41,7 +42,7 @@ internal class MediaRepositoryImpl @Inject constructor(
     private val gate: RequestGate,
 ) : MediaRepository {
     private val extractors: List<ProfileExtractor> = listOf(tiktok, instagram, facebook)
-    private val noRedirects = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    private val noRedirects = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false).build()
 
     override suspend fun resolve(input: String): LinkTarget = guarded {
         var target = LinkParser.parse(input) ?: throw AppException(ErrorKind.BAD_LINK)

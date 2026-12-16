@@ -6,13 +6,20 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -23,7 +30,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -45,14 +55,20 @@ import com.savegram.app.ui.login.LoginScreen
 import com.savegram.app.ui.profile.ProfileScreen
 import com.savegram.app.ui.result.ResultScreen
 import com.savegram.app.ui.settings.SettingsScreen
+import com.savegram.app.ui.theme.isDark
 import com.savegram.app.ui.viewer.ViewerScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
-private enum class Tab(val route: String, val label: Int, val icon: ImageVector) {
-    HOME("home", R.string.tab_downloads, Icons.Default.Download),
-    HISTORY("history", R.string.tab_history, Icons.Default.History),
-    LIBRARY("library", R.string.tab_library, Icons.Default.PhotoLibrary),
-    SETTINGS("settings", R.string.tab_settings, Icons.Default.Settings),
+private enum class Tab(
+    val route: String,
+    val label: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    HOME("home", R.string.tab_downloads, Icons.Filled.Download, Icons.Outlined.Download),
+    HISTORY("history", R.string.tab_history, Icons.Filled.History, Icons.Outlined.History),
+    LIBRARY("library", R.string.tab_library, Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary),
+    SETTINGS("settings", R.string.tab_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
 }
 
 /** Every place that opens another screen, so route strings live in this file only. */
@@ -101,6 +117,8 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
     val go = Navigator(nav)
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    val haptics = LocalHapticFeedback.current
+    val dark = MaterialTheme.colorScheme.isDark
 
     val incoming by shared.collectAsStateWithLifecycle()
     LaunchedEffect(incoming) {
@@ -113,15 +131,31 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
     Scaffold(
         bottomBar = {
             AnimatedVisibility(route == null || tabIndex(route) >= 0, enter = Motion.barIn, exit = Motion.barOut) {
-                NavigationBar {
-                    Tab.entries.forEach { tab ->
-                        val scale = animateFloatAsState(if (route == tab.route) 1.15f else 1f, Motion.touch, label = "tab")
-                        NavigationBarItem(
-                            selected = route == tab.route,
-                            onClick = { nav.open(tab) },
-                            icon = { Icon(tab.icon, null, Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }) },
-                            label = { Text(stringResource(tab.label)) },
-                        )
+                Column {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    NavigationBar(
+                        containerColor = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
+                        tonalElevation = 0.dp,
+                    ) {
+                        Tab.entries.forEach { tab ->
+                            val selected = route == tab.route
+                            val scale = animateFloatAsState(if (selected) 1.12f else 1f, Motion.touch, label = "tab")
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    if (!selected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    nav.open(tab)
+                                },
+                                icon = {
+                                    Icon(
+                                        if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        null,
+                                        Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+                                    )
+                                },
+                                label = { Text(stringResource(tab.label)) },
+                            )
+                        }
                     }
                 }
             }

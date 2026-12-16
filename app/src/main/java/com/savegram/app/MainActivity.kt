@@ -98,10 +98,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readShare(intent: Intent) {
-        if (intent.action == Intent.ACTION_SEND) shared.value = intent.getStringExtra(Intent.EXTRA_TEXT)
+        if (intent.action == Intent.ACTION_SEND) {
+            shared.value = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(MAX_SHARED_CHARS)
+        }
     }
 
     private companion object {
+        const val MAX_SHARED_CHARS = 16_384
+
         /**
          * Text another app shared; the navigation takes it and sets it back to null. Outlives the activity because the
          * very first launch restarts it once to apply the language.

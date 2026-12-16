@@ -1,16 +1,24 @@
 package com.savegram.app.ui.common
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -22,8 +30,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,17 +43,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.savegram.app.R
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
+import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Progress
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.ui.Navigator
+import com.savegram.app.ui.theme.Brand
+import com.savegram.app.ui.theme.isDark
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -62,56 +79,153 @@ class TaskActions(private val scope: CoroutineScope, private val downloads: Down
 @Composable
 fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: Navigator, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val dark = MaterialTheme.colorScheme.isDark
     val done = task.status == DownloadStatus.DONE && task.outputUri != null
-    Row(
-        modifier.fillMaxWidth()
-            .then(if (done) Modifier.clickable { go.viewer(task.outputUri, task.type) } else Modifier)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val accent = Brand.platformColor(task.platform, dark)
+    val statusColor = when (task.status) {
+        DownloadStatus.DONE -> Brand.successColor(dark)
+        DownloadStatus.RUNNING -> MaterialTheme.colorScheme.primary
+        DownloadStatus.PAUSED -> Brand.warningColor(dark)
+        DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
+        DownloadStatus.QUEUED, DownloadStatus.CANCELED -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     ) {
-        MediaThumb(if (done) task.outputUri else task.thumbnailUrl, task.type, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                task.fileName ?: "@${task.username}", style = MaterialTheme.typography.titleSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            val status = when (task.status) {
-                DownloadStatus.QUEUED -> stringResource(R.string.status_queued)
-                DownloadStatus.PAUSED -> stringResource(R.string.status_paused)
-                DownloadStatus.CANCELED -> stringResource(R.string.status_canceled)
-                DownloadStatus.FAILED -> stringResource((task.error ?: com.savegram.app.domain.model.ErrorKind.UNKNOWN).text)
-                DownloadStatus.DONE -> listOfNotNull(date(task.finishedAt / 1000), context.size(task.totalBytes)).joinToString(" · ")
-                DownloadStatus.RUNNING -> if (progress == null) stringResource(R.string.status_running)
-                    else context.size(progress.bytes) + if (progress.total > 0) " / " + context.size(progress.total) else ""
-            }
-            Text(
-                "${task.platform.label} · $status", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = if (task.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (task.status == DownloadStatus.RUNNING) {
-                val fraction = progress?.fraction
-                if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else {
-                    // Reports come four times a second; gliding from one to the next hides the steps.
-                    val smooth = animateFloatAsState(fraction, tween(250, easing = LinearEasing), label = "progress")
-                    LinearProgressIndicator({ smooth.value }, Modifier.fillMaxWidth())
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .then(if (done) Modifier.clickable { go.viewer(task.outputUri, task.type) } else Modifier)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(60.dp)) {
+                MediaThumb(
+                    if (done) task.outputUri else task.thumbnailUrl,
+                    task.type,
+                    Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(platformIcon(task.platform), null, Modifier.size(11.dp), tint = accent)
                 }
             }
-        }
-        when (task.status) {
-            DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
-                IconButton({ actions.pause(task) }) { Icon(Icons.Default.Pause, stringResource(R.string.pause)) }
-            DownloadStatus.PAUSED ->
-                IconButton({ actions.resume(task) }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.resume)) }
-            DownloadStatus.FAILED, DownloadStatus.CANCELED ->
-                IconButton({ actions.resume(task) }) { Icon(Icons.Default.Refresh, stringResource(R.string.retry)) }
-            DownloadStatus.DONE -> Unit
-        }
-        if (task.status in setOf(DownloadStatus.RUNNING, DownloadStatus.QUEUED, DownloadStatus.PAUSED)) {
-            IconButton({ actions.cancel(task) }) { Icon(Icons.Default.Close, stringResource(R.string.cancel)) }
-        } else {
-            TaskMenu(task, done, actions)
+
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    task.fileName ?: "@${task.username}",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val status = when (task.status) {
+                    DownloadStatus.QUEUED -> stringResource(R.string.status_queued)
+                    DownloadStatus.PAUSED -> stringResource(R.string.status_paused)
+                    DownloadStatus.CANCELED -> stringResource(R.string.status_canceled)
+                    DownloadStatus.FAILED -> stringResource((task.error ?: ErrorKind.UNKNOWN).text)
+                    DownloadStatus.DONE -> listOfNotNull(date(task.finishedAt / 1000), context.size(task.totalBytes)).joinToString(" · ")
+                    DownloadStatus.RUNNING -> if (progress == null) {
+                        stringResource(R.string.status_running)
+                    } else {
+                        context.size(progress.bytes) + if (progress.total > 0) " / " + context.size(progress.total) else ""
+                    }
+                }
+                AnimatedContent(
+                    targetState = task.status to status,
+                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
+                    label = "status",
+                ) { (state, text) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
+                        Text(
+                            "${task.platform.label} · $text",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (state == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (task.status == DownloadStatus.RUNNING) {
+                    val fraction = progress?.fraction
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (fraction == null) {
+                            LinearProgressIndicator(
+                                Modifier.weight(1f).height(6.dp).clip(CircleShape),
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            )
+                        } else {
+                            val smooth = animateFloatAsState(fraction, tween(250, easing = LinearEasing), label = "progress")
+                            LinearProgressIndicator(
+                                { smooth.value },
+                                Modifier.weight(1f).height(6.dp).clip(CircleShape),
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            )
+                            Text(
+                                "${(smooth.value * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                val tonalColors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                )
+                when (task.status) {
+                    DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
+                        IconButton({
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            actions.pause(task)
+                        }, colors = tonalColors, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Pause, stringResource(R.string.pause), Modifier.size(18.dp))
+                        }
+                    DownloadStatus.PAUSED ->
+                        IconButton({
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            actions.resume(task)
+                        }, colors = tonalColors, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.PlayArrow, stringResource(R.string.resume), Modifier.size(18.dp))
+                        }
+                    DownloadStatus.FAILED, DownloadStatus.CANCELED ->
+                        IconButton({
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            actions.resume(task)
+                        }, colors = tonalColors, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Refresh, stringResource(R.string.retry), Modifier.size(18.dp))
+                        }
+                    DownloadStatus.DONE -> Unit
+                }
+                if (task.status in setOf(DownloadStatus.RUNNING, DownloadStatus.QUEUED, DownloadStatus.PAUSED)) {
+                    IconButton({
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        actions.cancel(task)
+                    }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Close, stringResource(R.string.cancel), Modifier.size(18.dp))
+                    }
+                } else {
+                    TaskMenu(task, done, actions)
+                }
+            }
         }
     }
 }
@@ -121,7 +235,9 @@ private fun TaskMenu(task: DownloadTask, done: Boolean, actions: TaskActions) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+        IconButton({ open = true }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.MoreVert, stringResource(R.string.more), Modifier.size(18.dp))
+        }
         DropdownMenu(open, { open = false }) {
             @Composable
             fun item(text: Int, action: () -> Unit) =

@@ -1,9 +1,11 @@
 package com.savegram.app.ui.login
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.CookieManager
+import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,13 +70,27 @@ private val LOGIN_ORIGINS = setOf(
     "https://*.instagram.com", "https://*.facebook.com", "https://*.meta.com", "https://*.tiktok.com",
 )
 
+internal fun allowedLoginDomains(platform: Platform): Set<String> = when (platform) {
+    Platform.TIKTOK -> setOf("tiktok.com", "tiktokv.com", "tiktokcdn.com", "bytedance.com", "byteoversea.com", "accounts.google.com", "appleid.apple.com", "facebook.com")
+    Platform.INSTAGRAM -> setOf("instagram.com", "facebook.com", "meta.com", "fb.com")
+    Platform.FACEBOOK -> setOf("facebook.com", "fb.com", "meta.com", "messenger.com", "instagram.com")
+}
+
 /** Shows the platform's own login page. The password goes straight to that page; the app only keeps the session cookie. */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltViewModel()) {
     val context = LocalContext.current
+    val start = remember(platform) {
+        when (platform) {
+            Platform.TIKTOK -> "https://www.tiktok.com/login"
+            Platform.INSTAGRAM -> "https://www.instagram.com/accounts/login/"
+            Platform.FACEBOOK -> "https://m.facebook.com/login/"
+        }
+    }
     var passkey by remember { mutableStateOf(false) }
+    var currentHost by remember(platform) { mutableStateOf(Uri.parse(start).host.orEmpty()) }
     LaunchedEffect(Unit) {
         delay(2_000) // the old session is being wiped from the WebView meanwhile
         while (!vm.capture(platform)) delay(1_000)
@@ -83,7 +99,17 @@ fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltView
     }
     Scaffold(
         topBar = {
-            TopAppBar({ Text(stringResource(R.string.login_to, platform.label)) }, navigationIcon = { BackButton(go::back) })
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(stringResource(R.string.login_to, platform.label))
+                        if (currentHost.isNotEmpty()) {
+                            Text(currentHost, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                },
+                navigationIcon = { BackButton(go::back) },
+            )
         },
     ) { padding ->
         Column(Modifier.padding(padding).imePadding()) {
@@ -107,27 +133,29 @@ fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltView
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true) // like any phone browser
                         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                             WebViewCompat.addDocumentStartJavaScript(this, NO_PASSKEYS, LOGIN_ORIGINS)
                         }
-                        webViewClient = object : WebHost.SiteClient() {
+                        webViewClient = object : WebHost.SiteClient(allowedLoginDomains(platform)) {
                             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
+                                val parsed = Uri.parse(url)
+                                parsed.host?.takeIf { h -> h.isNotEmpty() }?.let { h -> currentHost = h }
                                 passkey = "/passkey" in url.substringBefore('?')
                             }
-                        }
-                        val start = when (platform) {
-                            Platform.TIKTOK -> "https://www.tiktok.com/login"
-                            Platform.INSTAGRAM -> "https://www.instagram.com/accounts/login/"
-                            Platform.FACEBOOK -> "https://m.facebook.com/login/"
                         }
                         // A second account needs a clean page, otherwise the first one is simply still logged in.
                         CookieManager.getInstance().removeAllCookies { loadUrl(start) }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                onRelease = { it.destroy() },
+                onRelease = {
+                    it.destroy()
+                    runCatching { CookieManager.getInstance().apply { removeAllCookies(null); flush() } }
+                },
             )
         }
     }

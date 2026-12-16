@@ -65,6 +65,7 @@ class ResultViewModel @Inject constructor(
 ) : ViewModel() {
     private val inputs = LinkParser.findAll(state.get<String>("input").orEmpty())
         .filter { LinkParser.parse(it) !is LinkTarget.Handle }
+        .take(MAX_LINKS)
     private val shared = state.get<Boolean>("shared") == true
 
     private val _ui = MutableStateFlow(ResultUi())
@@ -138,5 +139,9 @@ class ResultViewModel @Inject constructor(
             // The user ticked these on purpose, so a file that was saved before is saved again.
             event.value = ResultEvent.Queued(downloads.enqueue(requests, skipExisting = false))
         }
+    }
+
+    private companion object {
+        const val MAX_LINKS = 50
     }
 }

@@ -34,6 +34,7 @@ object LinkParser {
     private val IG_NAME = Regex("""[A-Za-z0-9._]{1,30}""")
     private val TT_NAME = Regex("""@[A-Za-z0-9._]{1,30}""")
     private val IG_CODE = Regex("""[A-Za-z0-9_-]{5,60}""")
+    private val SHORT_CODE = Regex("""[A-Za-z0-9_-]{1,80}""")
     private val DIGITS = Regex("""\d{5,25}""")
     private val IG_RESERVED = setOf(
         "explore", "accounts", "direct", "about", "developer", "legal", "web", "api", "graphql", "static",
@@ -61,7 +62,10 @@ object LinkParser {
 
     fun parse(input: String): LinkTarget? {
         val text = input.trim()
-        if (HANDLE.matches(text) && !isKnownHost(text.lowercase())) return LinkTarget.Handle(text.removePrefix("@"))
+        if (HANDLE.matches(text) && !isKnownHost(text.lowercase())) {
+            val handle = text.removePrefix("@")
+            return if (isSafeSegment(handle)) LinkTarget.Handle(handle) else null
+        }
         val uri = runCatching {
             URI(if (text.contains("://")) text else "https://$text")
         }.recoverCatching {
@@ -75,11 +79,13 @@ object LinkParser {
         return when {
             host.isIn("tiktok.com") -> tiktok(host, path)
             host.isIn("instagram.com") || host.isIn("instagr.am") -> instagram(path, uri.path.orEmpty())
-            host.isIn("fb.watch") -> path.firstOrNull()?.let { LinkTarget.ShortLink(FACEBOOK, "https://fb.watch/$it/") }
+            host.isIn("fb.watch") -> path.firstOrNull()?.takeIf(SHORT_CODE::matches)?.let { LinkTarget.ShortLink(FACEBOOK, "https://fb.watch/$it/") }
             host.isIn("facebook.com") || host.isIn("fb.com") -> facebook(path, query(uri.rawQuery), uri.path.orEmpty())
             else -> null
         }
     }
+
+    private fun isSafeSegment(segment: String) = segment != "." && segment != ".." && segment.any { it != '.' }
 
     private fun String.isIn(domain: String) = this == domain || endsWith(".$domain")
 
@@ -87,11 +93,16 @@ object LinkParser {
 
     private fun tiktok(host: String, path: List<String>): LinkTarget? {
         val first = path.firstOrNull() ?: return null
-        if (host.startsWith("vm.") || host.startsWith("vt.")) return LinkTarget.ShortLink(TIKTOK, "https://$host/$first/")
-        if (first == "t" && path.size > 1) return LinkTarget.ShortLink(TIKTOK, "https://www.tiktok.com/t/${path[1]}/")
+        if (host == "vm.tiktok.com" || host == "vt.tiktok.com") {
+            return first.takeIf(SHORT_CODE::matches)?.let { LinkTarget.ShortLink(TIKTOK, "https://$host/$it/") }
+        }
+        if (first == "t" && path.size > 1) {
+            return path[1].takeIf(SHORT_CODE::matches)?.let { LinkTarget.ShortLink(TIKTOK, "https://www.tiktok.com/t/$it/") }
+        }
 
         if (TT_NAME.matches(first)) {
             val user = first.drop(1)
+            if (!isSafeSegment(user)) return null
             val id = path.getOrNull(2)?.takeIf(DIGITS::matches)
             return when (path.getOrNull(1)) {
                 null -> LinkTarget.Profile(TIKTOK, user)
@@ -116,11 +127,16 @@ object LinkParser {
         val first = path.firstOrNull()?.lowercase() ?: return null
         when (first) {
             "p", "reel", "reels", "tv" -> return path.getOrNull(1)?.let { igPost(it, null, first) }
-            "share" -> return if (path.size > 1) LinkTarget.ShortLink(INSTAGRAM, "https://www.instagram.com$rawPath") else null
+            "share" -> {
+                val rest = path.drop(1)
+                if (rest.size !in 1..2 || !rest.all(SHORT_CODE::matches)) return null
+                val suffix = if (rawPath.endsWith("/")) "/" else ""
+                return LinkTarget.ShortLink(INSTAGRAM, "https://www.instagram.com/share/${rest.joinToString("/")}$suffix")
+            }
             "stories" -> {
                 val second = path.getOrNull(1) ?: return null
                 if (second == "highlights") return path.getOrNull(2)?.takeIf(DIGITS::matches)?.let(LinkTarget::Highlight)
-                if (!IG_NAME.matches(second)) return null
+                if (!IG_NAME.matches(second) || !isSafeSegment(second)) return null
                 return LinkTarget.Story(INSTAGRAM, second, path.getOrNull(2)?.takeIf(DIGITS::matches))
             }
             // Shared highlight: the path is base64 of "highlight:<id>".
@@ -129,7 +145,7 @@ object LinkParser {
                 ?.substringAfter("highlight:", "")?.takeIf(DIGITS::matches)?.let(LinkTarget::Highlight)
         }
         val name = path.first()
-        if (first in IG_RESERVED || !IG_NAME.matches(name)) return null
+        if (first in IG_RESERVED || !IG_NAME.matches(name) || !isSafeSegment(name)) return null
         val second = path.getOrNull(1)?.lowercase()
         if (second in setOf("p", "reel", "tv") && path.size > 2) return igPost(path[2], name, second!!)
         return LinkTarget.Profile(INSTAGRAM, name)
@@ -151,7 +167,12 @@ object LinkParser {
         fun photo(text: String?, user: String? = null) = number(text)?.let { fbPost(it, user, "photo/?fbid=$it") }
         val first = path.firstOrNull()?.lowercase() ?: return null
         when (first) {
-            "share" -> return if (path.size > 1) LinkTarget.ShortLink(FACEBOOK, "https://www.facebook.com$rawPath") else null
+            "share" -> {
+                val rest = path.drop(1)
+                if (rest.size !in 1..2 || !rest.all(SHORT_CODE::matches)) return null
+                val suffix = if (rawPath.endsWith("/")) "/" else ""
+                return LinkTarget.ShortLink(FACEBOOK, "https://www.facebook.com/share/${rest.joinToString("/")}$suffix")
+            }
             "reel", "reels" -> return number(path.getOrNull(1))?.let { fbPost(it, null, "reel/$it/") }
             "watch", "video.php" -> return video(query["v"])
             "photo", "photo.php" -> return photo(query["fbid"])
@@ -163,7 +184,7 @@ object LinkParser {
             }
             "media" -> return query["set"]?.removePrefix("pcb.")?.let(::number)?.let { fbPost(it, null, "media/set/?set=pcb.$it") }
             "groups" -> {
-                val group = path.getOrNull(1)?.takeIf(FB_NAME::matches) ?: return null
+                val group = path.getOrNull(1)?.takeIf { FB_NAME.matches(it) && isSafeSegment(it) } ?: return null
                 if (path.getOrNull(2) !in setOf("posts", "permalink")) return null
                 return post(path.getOrNull(3))?.let { fbPost(it, null, "groups/$group/posts/$it/") }
             }
@@ -171,7 +192,7 @@ object LinkParser {
             "people" -> return number(path.getOrNull(2))?.let { LinkTarget.Profile(FACEBOOK, it) }
         }
         val name = path.first()
-        if (first in FB_RESERVED || !FB_NAME.matches(name)) return null
+        if (first in FB_RESERVED || !FB_NAME.matches(name) || !isSafeSegment(name)) return null
         // /name/posts/some-words/ID, /name/videos/some-words/ID and /name/photos/a.SET/ID all end with the id.
         return when (path.getOrNull(1)?.takeIf { path.size > 2 }) {
             "posts" -> post(path.last())?.let { fbPost(it, name, "$name/posts/$it") }

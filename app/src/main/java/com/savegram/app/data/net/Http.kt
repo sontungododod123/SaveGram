@@ -1,6 +1,7 @@
 package com.savegram.app.data.net
 
 import com.savegram.app.data.log.AppLog
+import com.savegram.app.domain.model.Platform
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -10,12 +11,17 @@ object Http {
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 
+    private fun String.matchesDomain(domain: String) = this == domain || endsWith(".$domain")
+
     private val headers = Interceptor { chain ->
         val request = chain.request()
-        val host = request.url.host
+        val host = request.url.host.lowercase()
+        val platform = platformOfHost(host)
         val referer = when {
-            "tiktok" in host -> "https://www.tiktok.com/"
-            "instagram" in host || "fbcdn" in host -> "https://www.instagram.com/"
+            platform == Platform.TIKTOK || host.matchesDomain("tiktokcdn.com") -> "https://www.tiktok.com/"
+            platform == Platform.INSTAGRAM || host.matchesDomain("cdninstagram.com") || host.matchesDomain("fbcdn.net") ->
+                "https://www.instagram.com/"
+            platform == Platform.FACEBOOK -> "https://www.facebook.com/"
             else -> null
         }
         chain.proceed(

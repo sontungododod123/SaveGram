@@ -79,7 +79,7 @@ internal class FacebookExtractor @Inject constructor(
     private suspend fun files(album: String): List<LinkTarget.Post> {
         val path = "media/set/?set=$album"
         return FacebookParser.album(guestPage(path)).ifEmpty { FacebookParser.album(memberPage(path)) }
-            .mapNotNull { LinkParser.parse(it) as? LinkTarget.Post }
+            .mapNotNull { (LinkParser.parse(it) as? LinkTarget.Post)?.takeIf { p -> p.platform == platform } }
     }
 
     /** One file of an album. A file that has been taken out since must not spoil the others. */

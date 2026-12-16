@@ -4,6 +4,7 @@ import android.content.Context
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.data.net.SessionCookieJar
 import com.savegram.app.data.net.domain
+import com.savegram.app.data.net.isValidCookiePart
 import com.savegram.app.data.net.parseCookieHeader
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
@@ -40,8 +41,11 @@ internal class YtDlpFallbackExtractor @Inject constructor(
         try {
             val request = YoutubeDLRequest(target.url).addOption("--dump-single-json").addOption("--no-warnings")
             if (session.isNotEmpty()) {
-                jar.writeText(netscape(target.platform, session))
-                request.addOption("--cookies", jar.path)
+                val content = formatNetscapeCookies(target.platform, session)
+                if (content.isNotEmpty()) {
+                    jar.writeText(content)
+                    request.addOption("--cookies", jar.path)
+                }
             }
             val out = runInterruptible {
                 YoutubeDL.getInstance().init(context)
@@ -59,6 +63,7 @@ internal class YtDlpFallbackExtractor @Inject constructor(
             AppLog.d("yt-dlp", "failed", e)
             throw AppException(ErrorKind.UNKNOWN, "yt-dlp", e)
         } finally {
+            runCatching { if (jar.exists()) jar.writeBytes(ByteArray(0)) }
             jar.delete()
         }
     }
@@ -70,9 +75,26 @@ internal class YtDlpFallbackExtractor @Inject constructor(
         YoutubeDL.getInstance().versionName(context)
     }
 
-    private fun netscape(platform: Platform, values: Map<String, String>) = buildString {
-        appendLine("# Netscape HTTP Cookie File")
-        values.forEach { (name, value) -> appendLine(".${platform.domain}\tTRUE\t/\tTRUE\t0\t$name\t$value") }
+    companion object {
+        fun formatNetscapeCookies(platform: Platform, values: Map<String, String>): String {
+            val safe = values.filter { (name, value) -> isValidCookiePart(name, value) }
+            if (safe.isEmpty()) return ""
+            return buildString {
+                appendLine("# Netscape HTTP Cookie File")
+                safe.forEach { (name, value) -> appendLine(".${platform.domain}\tTRUE\t/\tTRUE\t0\t$name\t$value") }
+            }
+        }
+
+        fun cleanupOrphanedCookieFiles(cacheDir: File) {
+            cacheDir.listFiles { _, name -> name.startsWith("yt") && name.endsWith(".txt") }?.forEach { file ->
+                runCatching {
+                    if (file.isFile) {
+                        file.writeBytes(ByteArray(0))
+                        file.delete()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -105,10 +127,11 @@ internal object YtDlpParser {
         return MediaPost(target.platform, target.id, user, head.str("uploader").orEmpty(), caption, takenAt, target.url, items)
     }
 
-    /** Only single files with both picture and sound: there is no FFmpeg on board to merge separate tracks. */
+    /** Only single HTTPS files with both picture and sound: there is no FFmpeg on board to merge separate tracks. */
     private fun playable(f: JsonElement): Boolean =
-        f.str("url") != null && f.str("vcodec") != "none" && f.str("acodec") != "none" &&
-            f.str("protocol").let { it == null || it == "https" || it == "http" }
+        f.str("url")?.startsWith("https://", ignoreCase = true) == true &&
+            f.str("vcodec") != "none" && f.str("acodec") != "none" &&
+            f.str("protocol").let { it == null || it.equals("https", ignoreCase = true) }
 
     private fun variant(f: JsonElement) = MediaVariant(
         f.str("url")!!, f.int("width"), f.int("height"), f.long("tbr") * 1000,
