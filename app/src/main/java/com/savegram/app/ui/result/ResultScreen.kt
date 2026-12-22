@@ -1,8 +1,10 @@
 package com.savegram.app.ui.result
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -86,16 +89,21 @@ import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Quality
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.BackButton
+import com.savegram.app.ui.common.Entrance
 import com.savegram.app.ui.common.ErrorView
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.PlatformPill
+import com.savegram.app.ui.common.ThumbCorner
+import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.copy
 import com.savegram.app.ui.common.date
 import com.savegram.app.ui.common.duration
 import com.savegram.app.ui.common.openLink
 import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.rememberDownloadGate
+import com.savegram.app.ui.common.rememberEntrance
+import com.savegram.app.ui.common.sharedMedia
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.skeleton
 import com.savegram.app.ui.common.toastQueued
@@ -123,6 +131,8 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
         }
         vm.event.value = null
     }
+
+    val entrance = rememberEntrance()
 
     Scaffold(
         topBar = {
@@ -169,11 +179,15 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (ui.noLink) full { ErrorView(com.savegram.app.domain.model.ErrorKind.BAD_LINK) }
-                ui.posts.forEach { post -> post(post, ui, done, vm, go, dark) }
-                items(ui.profiles, span = { GridItemSpan(maxLineSpan) }) { profile ->
+                if (ui.noLink) full("noLink") { ErrorView(com.savegram.app.domain.model.ErrorKind.BAD_LINK) }
+                var before = 0
+                ui.posts.forEach { post ->
+                    post(post, ui, done, vm, go, dark, entrance, before)
+                    before += post.items.size
+                }
+                items(ui.profiles, key = { "p${it.platform}${it.username}" }, span = { GridItemSpan(maxLineSpan) }) { profile ->
                     Surface(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { go.profile(profile.platform, profile.username) },
+                        Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).fillMaxWidth().padding(vertical = 4.dp).clickable { go.profile(profile.platform, profile.username) },
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
@@ -184,8 +198,9 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                         )
                     }
                 }
-                items(ui.failures, span = { GridItemSpan(maxLineSpan) }) { failure ->
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(ui.failures.size, key = { "f$it" }, span = { GridItemSpan(maxLineSpan) }) { index ->
+                    val failure = ui.failures[index]
+                    Column(Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ErrorView(
                             failure.kind, retryAt = failure.retryAt, onRetry = { vm.retry(failure) },
                             onLogin = { go.login(platformOf(failure.input)) },
@@ -207,17 +222,19 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                     }
                 }
                 if (ui.remaining > 0) {
-                    full {
+                    full("analysing") {
                         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 pluralStringResource(R.plurals.analysing, ui.remaining, ui.remaining),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                            Box(Modifier.fillMaxWidth().height(92.dp).skeleton(RoundedCornerShape(20.dp)))
+                            Box(Modifier.fillMaxWidth().height(212.dp).skeleton(RoundedCornerShape(20.dp)))
                         }
                     }
-                    items(6) { Box(Modifier.aspectRatio(1f).skeleton(RoundedCornerShape(14.dp))) }
+                    items(6, key = { "s$it" }) {
+                        Box(Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).aspectRatio(1f).skeleton(RoundedCornerShape(ThumbCorner)))
+                    }
                 }
             }
         }
@@ -236,7 +253,9 @@ private fun owner(input: String): Pair<Platform, String>? = when (val t = LinkPa
     else -> null
 }
 
-private fun LazyGridScope.full(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
+private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) {
+    Box(Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) { content() }
+}
 
 private fun LazyGridScope.post(
     post: MediaPost,
@@ -245,19 +264,26 @@ private fun LazyGridScope.post(
     vm: ResultViewModel,
     go: Navigator,
     dark: Boolean,
+    entrance: Entrance,
+    before: Int,
 ) {
-    full { PostHeader(post, go, dark) }
+    full("h${post.id}") { PostHeader(post, go, dark) }
     val single = post.items.size == 1
-    items(post.media, key = { it.key }, span = { GridItemSpan(if (single) maxLineSpan else 1) }) { choice ->
-        MediaCell(choice, single, choice.key in ui.selected, choice.key in done, { vm.toggle(choice.key) }) {
-            // A look is enough before downloading; the original is fetched only by the download.
-            choice.item.pick(Quality.HD720, watermark = false)?.let { go.viewer(it.url, choice.item.type) }
+    itemsIndexed(post.media, key = { _, it -> it.key }, span = { _, _ -> GridItemSpan(if (single) maxLineSpan else 1) }) { index, choice ->
+        // A look is enough before downloading; the original is fetched only by the download.
+        val preview = choice.item.pick(Quality.HD720, watermark = false)?.url
+        val thumbnail = choice.item.thumbnailUrl ?: choice.item.variants.firstOrNull()?.url
+        MediaCell(
+            choice, single, choice.key in ui.selected, choice.key in done, preview, thumbnail, { vm.toggle(choice.key) },
+            Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, before + index),
+        ) {
+            preview?.let { go.viewer(it, choice.item.type, thumbnail ?: it) }
         }
     }
     val hasVariants = post.items.any { it.variants.size > 1 && it.type == MediaType.VIDEO }
     val hasSounds = post.sounds.isNotEmpty()
     if (hasVariants || hasSounds) {
-        full {
+        full("o${post.id}") {
             Surface(
                 Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp),
                 shape = RoundedCornerShape(18.dp),
@@ -378,23 +404,28 @@ private fun MediaCell(
     single: Boolean,
     selected: Boolean,
     done: Boolean,
+    preview: String?,
+    thumbnail: String?,
     onToggle: () -> Unit,
+    modifier: Modifier,
     onOpen: () -> Unit,
 ) {
     val item = choice.item
     val haptics = LocalHapticFeedback.current
     val scale by animateFloatAsState(if (selected) 0.94f else 1f, Motion.touch, label = "pickScale")
-    val shape = RoundedCornerShape(if (single) 20.dp else 14.dp)
+    val corner = if (single) 20.dp else ThumbCorner
+    val shape = RoundedCornerShape(corner)
 
     Box(
-        Modifier
+        modifier
             .aspectRatio(1f)
+            .sharedMedia(preview, corner)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .pressable(onClick = onOpen),
     ) {
-        MediaThumb(item.thumbnailUrl ?: item.variants.firstOrNull()?.url, item.type, Modifier.fillMaxSize(), duration(item.durationSec))
+        MediaThumb(thumbnail, item.type, Modifier.fillMaxSize(), duration(item.durationSec))
         Box(
             Modifier
                 .align(Alignment.TopEnd)
@@ -408,12 +439,14 @@ private fun MediaCell(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                null,
-                Modifier.size(22.dp),
-                tint = if (selected) MaterialTheme.colorScheme.primary else Color.White,
-            )
+            AnimatedContent(selected, transitionSpec = { Motion.iconIn togetherWith Motion.iconOut }, label = "pick") { on ->
+                Icon(
+                    if (on) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                    null,
+                    Modifier.size(22.dp),
+                    tint = if (on) MaterialTheme.colorScheme.primary else Color.White,
+                )
+            }
         }
         if (done) DoneBadge(Modifier.align(Alignment.TopStart))
     }

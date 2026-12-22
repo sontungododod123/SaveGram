@@ -1,11 +1,9 @@
 package com.savegram.app.ui.common
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -28,14 +27,17 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -76,6 +79,7 @@ class TaskActions(private val scope: CoroutineScope, private val downloads: Down
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: Navigator, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -83,7 +87,19 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
     val dark = MaterialTheme.colorScheme.isDark
     val done = task.status == DownloadStatus.DONE && task.outputUri != null
     val accent = Brand.platformColor(task.platform, dark)
-    val statusColor = when (task.status) {
+    val shift = remember { Animatable(0f) }
+    var seen by remember(task.id) { mutableStateOf(task.status) }
+    LaunchedEffect(task.id, task.status) {
+        // Only what happens in front of the person is worth a sign, not what a row looked like when it scrolled into view.
+        val before = seen
+        seen = task.status
+        shift.snapTo(0f) // a change in the middle of the shake would leave the row where it was
+        if (before == task.status) return@LaunchedEffect
+        if (task.status == DownloadStatus.DONE) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (task.status == DownloadStatus.FAILED) shift.animateTo(0f, Motion.shake)
+    }
+    @Composable
+    fun colorOf(status: DownloadStatus) = when (status) {
         DownloadStatus.DONE -> Brand.successColor(dark)
         DownloadStatus.RUNNING -> MaterialTheme.colorScheme.primary
         DownloadStatus.PAUSED -> Brand.warningColor(dark)
@@ -93,6 +109,7 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
 
     Surface(
         modifier = modifier
+            .graphicsLayer { translationX = shift.value.dp.toPx() }
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
         shape = RoundedCornerShape(18.dp),
@@ -103,15 +120,14 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
             Modifier
                 .fillMaxWidth()
                 .then(if (done) Modifier.clickable { go.viewer(task.outputUri, task.type) } else Modifier)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(Modifier.size(60.dp)) {
                 MediaThumb(
                     if (done) task.outputUri else task.thumbnailUrl,
                     task.type,
-                    Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)),
+                    Modifier.sharedMedia(task.outputUri.takeIf { done }).size(60.dp).clip(RoundedCornerShape(ThumbCorner)),
                 )
                 Box(
                     Modifier
@@ -126,7 +142,7 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
                 }
             }
 
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     task.fileName ?: "@${task.username}",
                     style = MaterialTheme.typography.titleSmall,
@@ -147,11 +163,13 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
                 }
                 AnimatedContent(
                     targetState = task.status to status,
-                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
+                    transitionSpec = { Motion.swapIn togetherWith Motion.swapOut },
+                    // The amount changes several times a second and must not fade each time.
+                    contentKey = { (state) -> state },
                     label = "status",
                 ) { (state, text) ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(colorOf(state)))
                         Text(
                             "${task.platform.label} · $text",
                             style = MaterialTheme.typography.bodySmall,
@@ -161,66 +179,57 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
                         )
                     }
                 }
-                if (task.status == DownloadStatus.RUNNING) {
+                AnimatedVisibility(task.status == DownloadStatus.RUNNING, enter = Motion.revealIn, exit = Motion.revealOut) {
                     val fraction = progress?.fraction
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val track = MaterialTheme.colorScheme.surfaceContainerHigh
                         if (fraction == null) {
-                            LinearProgressIndicator(
-                                Modifier.weight(1f).height(6.dp).clip(CircleShape),
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            )
+                            LinearWavyProgressIndicator(Modifier.weight(1f), trackColor = track)
                         } else {
-                            val smooth = animateFloatAsState(fraction, tween(250, easing = LinearEasing), label = "progress")
-                            LinearProgressIndicator(
-                                { smooth.value },
-                                Modifier.weight(1f).height(6.dp).clip(CircleShape),
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            )
-                            Text(
-                                "${(smooth.value * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            val smooth = animateFloatAsState(fraction, Motion.progress, label = "progress")
+                            LinearProgressIndicator({ smooth.value }, Modifier.weight(1f).height(6.dp).clip(CircleShape), trackColor = track)
                         }
+                        // Always there, so that the row keeps its height once the size is known.
+                        Text(
+                            if (fraction == null) "" else "${(fraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                val tonalColors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                )
-                when (task.status) {
-                    DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AnimatedContent(
+                    task.status, transitionSpec = { Motion.iconIn togetherWith Motion.iconOut },
+                    contentKey = ::buttonOf, contentAlignment = Alignment.Center, label = "button",
+                ) { status ->
+                    val button = buttonOf(status)
+                    if (button == null) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.CheckCircle, stringResource(R.string.already_saved), tint = colorOf(DownloadStatus.DONE))
+                        }
+                    } else {
                         IconButton({
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            actions.pause(task)
-                        }, colors = tonalColors, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.Pause, stringResource(R.string.pause), Modifier.size(18.dp))
+                            if (button == R.string.pause) actions.pause(task) else actions.resume(task)
+                        }, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                            val icon = when (button) {
+                                R.string.pause -> Icons.Default.Pause
+                                R.string.resume -> Icons.Default.PlayArrow
+                                else -> Icons.Default.Refresh
+                            }
+                            Icon(icon, stringResource(button), Modifier.size(20.dp))
                         }
-                    DownloadStatus.PAUSED ->
-                        IconButton({
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            actions.resume(task)
-                        }, colors = tonalColors, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.PlayArrow, stringResource(R.string.resume), Modifier.size(18.dp))
-                        }
-                    DownloadStatus.FAILED, DownloadStatus.CANCELED ->
-                        IconButton({
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            actions.resume(task)
-                        }, colors = tonalColors, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.Refresh, stringResource(R.string.retry), Modifier.size(18.dp))
-                        }
-                    DownloadStatus.DONE -> Unit
+                    }
                 }
                 if (task.status in setOf(DownloadStatus.RUNNING, DownloadStatus.QUEUED, DownloadStatus.PAUSED)) {
                     IconButton({
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         actions.cancel(task)
-                    }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Close, stringResource(R.string.cancel), Modifier.size(18.dp))
+                    }) {
+                        Icon(Icons.Default.Close, stringResource(R.string.cancel), Modifier.size(20.dp))
                     }
                 } else {
                     TaskMenu(task, done, actions)
@@ -230,13 +239,21 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
     }
 }
 
+/** Name of what the main button does in this state. Null: nothing left to do, a tick is shown instead. */
+private fun buttonOf(status: DownloadStatus): Int? = when (status) {
+    DownloadStatus.RUNNING, DownloadStatus.QUEUED -> R.string.pause
+    DownloadStatus.PAUSED -> R.string.resume
+    DownloadStatus.FAILED, DownloadStatus.CANCELED -> R.string.retry
+    DownloadStatus.DONE -> null
+}
+
 @Composable
 private fun TaskMenu(task: DownloadTask, done: Boolean, actions: TaskActions) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Default.MoreVert, stringResource(R.string.more), Modifier.size(18.dp))
+        IconButton({ open = true }) {
+            Icon(Icons.Default.MoreVert, stringResource(R.string.more), Modifier.size(20.dp))
         }
         DropdownMenu(open, { open = false }) {
             @Composable

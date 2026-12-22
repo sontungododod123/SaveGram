@@ -3,9 +3,7 @@ package com.savegram.app.ui.update
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -54,6 +52,7 @@ import com.savegram.app.BuildConfig
 import com.savegram.app.R
 import com.savegram.app.data.update.PendingUpdate
 import com.savegram.app.data.update.UpdateStep
+import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.size
 import java.io.File
 
@@ -134,7 +133,7 @@ fun UpdateScreen(update: PendingUpdate, onDownload: () -> Unit, onSkip: () -> Un
                     Text(stringResource(R.string.update_download, context.size(update.manifest.size)))
                 }
                 UpdateStep.DOWNLOADING -> {
-                    val smooth by animateFloatAsState(update.fraction, tween(200, easing = LinearEasing), label = "updateProgress")
+                    val smooth by animateFloatAsState(update.fraction, Motion.progress, label = "updateProgress")
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LinearProgressIndicator(
                             { smooth },

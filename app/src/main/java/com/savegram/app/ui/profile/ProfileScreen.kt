@@ -4,8 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -17,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -84,7 +84,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -106,12 +108,15 @@ import com.savegram.app.ui.common.AnimatedCount
 import com.savegram.app.ui.common.BackButton
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.ErrorView
+import com.savegram.app.ui.common.FittingText
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.PlatformPill
+import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.duration
 import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.rememberDownloadGate
+import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.skeleton
 import com.savegram.app.ui.common.toastQueued
@@ -135,6 +140,7 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
     val done by vm.downloaded.collectAsStateWithLifecycle()
     val queued by vm.queued.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val gate = rememberDownloadGate()
     val grid = rememberLazyGridState()
 
@@ -157,7 +163,7 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
         topBar = {
             AnimatedContent(
                 targetState = ui.selecting,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = { Motion.swapIn togetherWith Motion.swapOut },
                 label = "profileTopBar",
             ) { selecting ->
                 if (selecting) {
@@ -166,7 +172,7 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
                             AnimatedCount(
                                 ui.selected.size,
                                 style = MaterialTheme.typography.titleLarge,
-                                format = { count -> context.getString(R.string.selected_count, count) },
+                                format = { count -> resources.getString(R.string.selected_count, count) },
                             )
                         },
                         navigationIcon = { IconButton(vm::stopSelecting) { Icon(Icons.Default.Close, stringResource(R.string.close)) } },
@@ -184,7 +190,8 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
                         title = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("@${vm.username}", Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                PlatformPill(vm.platform)
+                                // With very large text there is only room for one of the two.
+                                if (LocalDensity.current.fontScale < 1.5f) PlatformPill(vm.platform)
                             }
                         },
                         navigationIcon = { BackButton(go::back) },
@@ -246,6 +253,7 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
 private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: ProfileViewModel, go: Navigator) {
     val full = { GridItemSpan(3) }
     val press = remember { Press() }
+    val entrance = rememberEntrance()
     LazyVerticalGrid(
         GridCells.Fixed(3),
         Modifier.fillMaxSize().dragToSelect(grid, ui, vm, press),
@@ -254,9 +262,15 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        item("header", { full() }) { ui.profile?.let { Header(it, vm::downloadAvatar) } ?: if (ui.error == null) HeaderSkeleton() else Unit }
+        item("header", { full() }) {
+            AnimatedContent(
+                ui.profile, transitionSpec = { Motion.swapIn togetherWith Motion.swapOut }, contentKey = { it != null }, label = "header",
+            ) { profile ->
+                if (profile != null) Header(profile, vm::downloadAvatar) else if (ui.error == null) HeaderSkeleton()
+            }
+        }
         ui.error?.let { kind ->
-            item("error", { full() }) { ErrorView(kind, retryAt = ui.retryAt, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
+            item("error", { full() }) { ErrorView(kind, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), retryAt = ui.retryAt, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
         }
         if (ui.profile != null && !ui.profile.isPrivate) {
             item("tabs", { full() }) {
@@ -268,14 +282,14 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                             tab == ProfileTab.REELS && vm.platform == Platform.FACEBOOK -> R.string.tab_videos
                             else -> tab.label
                         }
-                        Tab(tab == ui.tab, { vm.show(tab) }, text = { Text(stringResource(label), maxLines = 1) })
+                        Tab(tab == ui.tab, { vm.show(tab) }, text = { FittingText(stringResource(label)) })
                     }
                 }
             }
             if (ui.tab == ProfileTab.HIGHLIGHTS) {
-                items(ui.highlights, key = { "h" + it.id }) { highlight ->
+                itemsIndexed(ui.highlights, key = { _, it -> "h" + it.id }) { index, highlight ->
                     Column(
-                        Modifier.pressable {
+                        Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index).pressable {
                             val site = if (vm.platform == Platform.FACEBOOK) "https://www.facebook.com/stories" else "https://www.instagram.com/stories/highlights"
                             go.result("$site/${highlight.id}/")
                         }.padding(10.dp),
@@ -299,10 +313,10 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                 }
             } else {
                 item("filters", { full() }) { Filters(ui.filter, vm::setFilter) }
-                items(ui.visible, key = { it.id }) { post ->
+                itemsIndexed(ui.visible, key = { _, it -> it.id }) { index, post ->
                     PostCell(
                         post, ui.selecting, post.id in ui.selected, post.savedIn(done),
-                        Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).pressable {
+                        Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index).pressable {
                             when {
                                 press.long -> Unit
                                 ui.selecting -> vm.toggle(post.id)
@@ -314,7 +328,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
             }
             val list = ui.list
             list.error?.let { kind ->
-                item("listError", { full() }) { ErrorView(kind, retryAt = list.retryAt, onRetry = vm::loadMore, onLogin = { go.login(vm.platform) }) }
+                item("listError", { full() }) { ErrorView(kind, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), retryAt = list.retryAt, onRetry = vm::loadMore, onLogin = { go.login(vm.platform) }) }
             }
             // For lists too short to scroll.
             if (list.cursor != null && !list.loading && list.error == null && !ui.scanning) {
@@ -324,9 +338,9 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                     }
                 }
             }
-            if (list.loading) items(if (list.posts.isEmpty()) 12 else 3, key = { "s$it" }) { Box(Modifier.aspectRatio(1f).skeleton(RoundedCornerShape(6.dp))) }
+            if (list.loading) items(if (list.posts.isEmpty()) 12 else 3, key = { "s$it" }) { Box(Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).aspectRatio(1f).skeleton(RoundedCornerShape(6.dp))) }
             val empty = if (ui.tab == ProfileTab.HIGHLIGHTS) ui.highlights.isEmpty() else ui.visible.isEmpty()
-            if (list.complete && empty) item("empty", { full() }) { EmptyView(R.string.nothing_here, icon = Icons.Outlined.Collections) }
+            if (list.complete && empty) item("empty", { full() }) { EmptyView(R.string.nothing_here, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), icon = Icons.Outlined.Collections) }
         }
     }
 }
@@ -397,7 +411,10 @@ private fun Header(profile: Profile, onAvatar: () -> Unit) {
                 color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             ) {
-                Row(Modifier.padding(vertical = 12.dp, horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                FlowRow(
+                    Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly, verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Stat(profile.posts, R.string.stat_posts)
                     Stat(profile.followers, R.string.stat_followers)
                     Stat(profile.following, R.string.stat_following)
@@ -421,12 +438,15 @@ private fun Stat(value: Long, label: Int) = Column(horizontalAlignment = Alignme
     Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** Same places and sizes as [Header], so that nothing moves when the profile arrives. */
 @Composable
-private fun HeaderSkeleton() = Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.size(88.dp).clip(CircleShape).skeleton(CircleShape))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        repeat(3) { Box(Modifier.fillMaxWidth(if (it == 2) 0.55f else 1f).height(16.dp).skeleton(RoundedCornerShape(8.dp))) }
+private fun HeaderSkeleton() = Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(88.dp).skeleton(CircleShape))
+        Box(Modifier.weight(1f).height(56.dp).skeleton(RoundedCornerShape(18.dp)))
     }
+    Box(Modifier.fillMaxWidth(0.45f).height(22.dp).skeleton(RoundedCornerShape(8.dp)))
+    Box(Modifier.fillMaxWidth(0.5f).height(48.dp).padding(vertical = 4.dp).skeleton(RoundedCornerShape(14.dp)))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

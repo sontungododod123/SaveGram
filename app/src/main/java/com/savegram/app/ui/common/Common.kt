@@ -14,11 +14,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CollectionsBookmark
@@ -43,6 +41,7 @@ import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -72,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
@@ -254,6 +254,13 @@ fun EmptyView(
     }
 }
 
+/** One line that gets smaller rather than being cut off, for labels whose place cannot grow with the text size. */
+@Composable
+fun FittingText(text: String) {
+    val style = LocalTextStyle.current
+    Text(text, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp))
+}
+
 @Composable
 fun BackButton(onClick: () -> Unit) = IconButton(onClick) {
     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
@@ -262,7 +269,7 @@ fun BackButton(onClick: () -> Unit) = IconButton(onClick) {
 /** Placeholder with a light passing over it while content loads. The position is read while drawing, so nothing recomposes. */
 fun Modifier.skeleton(shape: Shape = RoundedCornerShape(10.dp)): Modifier = composed {
     val position = rememberInfiniteTransition(label = "skeleton").animateFloat(
-        -1f, 2f, infiniteRepeatable(tween(1_100, easing = LinearEasing)), label = "light",
+        -1f, 2f, Motion.shimmer, label = "light",
     )
     val base = MaterialTheme.colorScheme.surfaceContainerHigh
     val light = lerp(base, MaterialTheme.colorScheme.surfaceContainerLowest, 0.45f)

@@ -1,10 +1,6 @@
 package com.savegram.app.ui.history
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -49,17 +45,19 @@ import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.TaskActions
 import com.savegram.app.ui.common.TaskRow
+import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.platformIcon
+import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import javax.inject.Inject
 
 @HiltViewModel
 class HistoryViewModel @Inject constructor(downloads: DownloadRepository) : ViewModel() {
@@ -82,6 +80,7 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
     val platform by vm.platform.collectAsStateWithLifecycle()
     val dark = MaterialTheme.colorScheme.isDark
 
+    val entrance = rememberEntrance()
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(bottom = 20.dp),
@@ -101,7 +100,7 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
                     shape = CircleShape,
                     leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     trailingIcon = {
-                        AnimatedVisibility(query.isNotEmpty(), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                        AnimatedVisibility(query.isNotEmpty(), enter = Motion.iconIn, exit = Motion.iconOut) {
                             IconButton({ vm.query.value = "" }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
                         }
                     },
@@ -141,8 +140,11 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
             }
         }
         if (tasks?.isEmpty() == true) item { EmptyView(R.string.history_empty, icon = Icons.Outlined.History) }
-        items(tasks.orEmpty(), key = { it.id }) {
-            TaskRow(it, queue.progress[it.id], vm.actions, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut))
+        itemsIndexed(tasks.orEmpty(), key = { _, task -> task.id }) { index, task ->
+            TaskRow(
+                task, queue.progress[task.id], vm.actions, go,
+                Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index),
+            )
         }
     }
 }

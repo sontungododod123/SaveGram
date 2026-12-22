@@ -116,8 +116,8 @@ object Brand {
 
     fun platformColor(platform: Platform, dark: Boolean): Color = when (platform) {
         Platform.TIKTOK -> if (dark) Color(0xFFFF4D6D) else Color(0xFF161823)
-        Platform.INSTAGRAM -> if (dark) Color(0xFFFF6B9D) else Color(0xFFE1306C)
-        Platform.FACEBOOK -> if (dark) Color(0xFF60A5FA) else Color(0xFF1877F2)
+        Platform.INSTAGRAM -> if (dark) Color(0xFFFF6B9D) else Color(0xFFAD1457)
+        Platform.FACEBOOK -> if (dark) Color(0xFF60A5FA) else Color(0xFF0B57B8)
     }
 
     fun successColor(dark: Boolean): Color = if (dark) Color(0xFF34D399) else Color(0xFF059669)

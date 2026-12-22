@@ -3,8 +3,12 @@ package com.savegram.app.ui
 import android.net.Uri
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -23,10 +27,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,9 +40,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -47,7 +54,10 @@ import androidx.navigation.navArgument
 import com.savegram.app.R
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.ui.common.FittingText
+import com.savegram.app.ui.common.LocalSharedMedia
 import com.savegram.app.ui.common.Motion
+import com.savegram.app.ui.common.SharedMedia
 import com.savegram.app.ui.history.HistoryScreen
 import com.savegram.app.ui.home.HomeScreen
 import com.savegram.app.ui.library.LibraryScreen
@@ -89,7 +99,9 @@ class Navigator(private val nav: NavController) {
 
     fun settings() = nav.open(Tab.SETTINGS)
 
-    fun viewer(uri: String, type: MediaType) = nav.navigate("viewer?uri=${Uri.encode(uri)}&type=$type")
+    /** [thumbnail] is the picture shown where the viewer opens from. It stands in until the file itself is there. */
+    fun viewer(uri: String, type: MediaType, thumbnail: String = uri) =
+        nav.navigate("viewer?uri=${Uri.encode(uri)}&type=$type&thumbnail=${Uri.encode(thumbnail)}")
 }
 
 private fun NavController.open(tab: Tab) = navigate(tab.route) {
@@ -99,7 +111,7 @@ private fun NavController.open(tab: Tab) = navigate(tab.route) {
 }
 
 private const val RESULT = "result?input={input}&shared={shared}"
-private const val VIEWER = "viewer?uri={uri}&type={type}"
+private const val VIEWER = "viewer?uri={uri}&type={type}&thumbnail={thumbnail}"
 
 private val NavBackStackEntry.route get() = destination.route
 private fun tabIndex(route: String?) = Tab.entries.indexOfFirst { it.route == route }
@@ -109,6 +121,18 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.direction(otherwis
     val from = tabIndex(initialState.route)
     val to = tabIndex(targetState.route)
     return if (from >= 0 && to >= 0) (if (to > from) 1 else -1) else otherwise
+}
+
+/** A screen whose thumbnails can grow into the viewer, or the viewer itself, which then tells the screen it was opened from. */
+private fun NavGraphBuilder.mediaScreen(
+    route: String,
+    shared: SharedTransitionScope,
+    arguments: List<NamedNavArgument> = emptyList(),
+    origin: () -> String = { route },
+    content: @Composable (NavBackStackEntry) -> Unit,
+) = composable(route, arguments) { entry ->
+    val media = remember(this) { SharedMedia(shared, this, origin()) }
+    CompositionLocalProvider(LocalSharedMedia provides media) { content(entry) }
 }
 
 @Composable
@@ -153,7 +177,7 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
                                         Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
                                     )
                                 },
-                                label = { Text(stringResource(tab.label)) },
+                                label = { FittingText(stringResource(tab.label)) },
                             )
                         }
                     }
@@ -163,35 +187,40 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
     ) { padding ->
         // Only the tabs make room for the bar. If everything did, the whole screen would jump once the bar has slid away.
-        val tabs = Modifier.padding(padding)
-        NavHost(
-            nav, startDestination = Tab.HOME.route,
-            enterTransition = { Motion.enter(direction(1)) },
-            exitTransition = { if (targetState.route == VIEWER) fadeOut(Motion.rowOut) else Motion.exit(direction(1)) },
-            popEnterTransition = { if (initialState.route == VIEWER) Motion.still else Motion.enter(direction(-1)) },
-            popExitTransition = { Motion.exit(direction(-1)) },
-        ) {
-            composable(Tab.HOME.route) { Box(tabs) { HomeScreen(go) } }
-            composable(Tab.HISTORY.route) { Box(tabs) { HistoryScreen(go) } }
-            composable(Tab.LIBRARY.route) { Box(tabs) { LibraryScreen(go) } }
-            composable(Tab.SETTINGS.route) { Box(tabs) { SettingsScreen(go) } }
-            composable(
-                RESULT,
-                listOf(
-                    navArgument("input") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("shared") { type = NavType.BoolType; defaultValue = false },
-                ),
-            ) { ResultScreen(go) }
-            composable("profile/{platform}/{username}") { ProfileScreen(go) }
-            composable("login/{platform}") {
-                LoginScreen(Platform.valueOf(it.arguments?.getString("platform")!!), go)
-            }
-            composable(VIEWER, enterTransition = { Motion.zoomIn }, popExitTransition = { Motion.zoomOut }) {
-                ViewerScreen(
-                    it.arguments?.getString("uri").orEmpty(),
-                    MediaType.valueOf(it.arguments?.getString("type")!!),
-                    go,
-                )
+        // Opaque, because the back gesture shrinks the screen on top of the one below.
+        val tabs = Modifier.background(MaterialTheme.colorScheme.surface).padding(padding)
+        SharedTransitionLayout {
+            NavHost(
+                nav, startDestination = Tab.HOME.route,
+                enterTransition = { if (targetState.route == VIEWER) Motion.mediaIn else Motion.enter(direction(1)) },
+                // The screen below stays in place until the viewer covers it, and is there again when the viewer fades.
+                exitTransition = { if (targetState.route == VIEWER) ExitTransition.KeepUntilTransitionsFinished else Motion.exit(direction(1)) },
+                popEnterTransition = { if (initialState.route == VIEWER) EnterTransition.None else Motion.enter(direction(-1)) },
+                popExitTransition = { if (initialState.route == VIEWER) Motion.mediaOut else Motion.exit(direction(-1)) },
+            ) {
+                mediaScreen(Tab.HOME.route, this@SharedTransitionLayout) { Box(tabs) { HomeScreen(go) } }
+                mediaScreen(Tab.HISTORY.route, this@SharedTransitionLayout) { Box(tabs) { HistoryScreen(go) } }
+                mediaScreen(Tab.LIBRARY.route, this@SharedTransitionLayout) { Box(tabs) { LibraryScreen(go) } }
+                composable(Tab.SETTINGS.route) { Box(tabs) { SettingsScreen(go) } }
+                mediaScreen(
+                    RESULT, this@SharedTransitionLayout,
+                    listOf(
+                        navArgument("input") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("shared") { type = NavType.BoolType; defaultValue = false },
+                    ),
+                ) { ResultScreen(go) }
+                composable("profile/{platform}/{username}") { ProfileScreen(go) }
+                composable("login/{platform}") {
+                    LoginScreen(Platform.valueOf(it.arguments?.getString("platform")!!), go)
+                }
+                mediaScreen(VIEWER, this@SharedTransitionLayout, origin = { nav.previousBackStackEntry?.route.orEmpty() }) {
+                    ViewerScreen(
+                        it.arguments?.getString("uri").orEmpty(),
+                        MediaType.valueOf(it.arguments?.getString("type")!!),
+                        it.arguments?.getString("thumbnail").orEmpty(),
+                        go,
+                    )
+                }
             }
         }
     }

@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,12 +64,16 @@ import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
+import com.savegram.app.ui.common.ThumbCorner
+import com.savegram.app.ui.common.arriving
+import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.common.shareFile
+import com.savegram.app.ui.common.sharedMedia
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(private val saver: MediaSaver, downloads: DownloadRepository) : ViewModel() {
@@ -105,6 +109,7 @@ fun LibraryScreen(go: Navigator, vm: LibraryViewModel = hiltViewModel()) {
         onPauseOrDispose { }
     }
     val groups = remember(files, type) { files.orEmpty().filter { type == null || it.type == type }.groupBy { it.username } }
+    val entrance = rememberEntrance()
     LazyVerticalGrid(
         GridCells.Fixed(3),
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -141,7 +146,10 @@ fun LibraryScreen(go: Navigator, vm: LibraryViewModel = hiltViewModel()) {
                 EmptyView(R.string.library_empty, icon = Icons.Outlined.PhotoLibrary)
             }
         }
+        var before = 0
         groups.forEach { (username, list) ->
+            val first = before
+            before += list.size
             item(key = "u$username", span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
@@ -170,10 +178,10 @@ fun LibraryScreen(go: Navigator, vm: LibraryViewModel = hiltViewModel()) {
                     }
                 }
             }
-            items(list, key = { it.uri.toString() }) { file ->
+            itemsIndexed(list, key = { _, file -> file.uri.toString() }) { index, file ->
                 FileCell(
                     file,
-                    Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut),
+                    Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, first + index),
                     { go.viewer(file.uri.toString(), file.type) },
                 ) { vm.delete(file) }
             }
@@ -189,7 +197,8 @@ private fun FileCell(file: LibraryFile, modifier: Modifier = Modifier, onOpen: (
     Box(
         modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(14.dp))
+            .sharedMedia(file.uri.toString())
+            .clip(RoundedCornerShape(ThumbCorner))
             .combinedClickable(
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)

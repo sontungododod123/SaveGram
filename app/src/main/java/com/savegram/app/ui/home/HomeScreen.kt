@@ -3,10 +3,7 @@ package com.savegram.app.ui.home
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +36,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -87,17 +87,19 @@ import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.TaskActions
 import com.savegram.app.ui.common.TaskRow
+import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
+import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -232,6 +234,14 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
     )
     val runningTasks = recent.any { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
 
+    // The button lights up once there is something it can download.
+    val ready = remember(text) { LinkParser.findAll(text).isNotEmpty() }
+    val scheme = MaterialTheme.colorScheme
+    val glow = animateFloatAsState(if (ready) 1f else 0f, Motion.touch, label = "ready")
+    val buttonColor by animateColorAsState(if (ready) scheme.primary else scheme.primaryContainer, Motion.light, label = "button")
+    val buttonText by animateColorAsState(if (ready) scheme.onPrimary else scheme.onPrimaryContainer, Motion.light, label = "buttonText")
+    val entrance = rememberEntrance()
+
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(bottom = 20.dp),
@@ -306,7 +316,7 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
                             isError = invalid,
                             supportingText = if (invalid) ({ Text(stringResource(R.string.error_bad_link)) }) else null,
                             trailingIcon = {
-                                AnimatedVisibility(text.isNotEmpty(), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                                AnimatedVisibility(text.isNotEmpty(), enter = Motion.iconIn, exit = Motion.iconOut) {
                                     IconButton({ text = ""; invalid = false }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
                                 }
                             },
@@ -334,9 +344,17 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
                             }
                             Button(
                                 { submit(text) },
-                                Modifier.weight(1f).height(48.dp),
+                                Modifier.weight(1f).height(48.dp).graphicsLayer {
+                                    // Swells while it lights up and is back to its size at the end.
+                                    scaleX = 1f + 0.2f * glow.value * (1f - glow.value)
+                                    scaleY = scaleX
+                                    shadowElevation = 6.dp.toPx() * glow.value.coerceAtLeast(0f)
+                                    shape = RoundedCornerShape(14.dp)
+                                    spotShadowColor = scheme.primary
+                                },
                                 enabled = text.isNotBlank(),
                                 shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = buttonColor, contentColor = buttonText),
                             ) {
                                 Icon(Icons.Default.Download, null, Modifier.size(18.dp))
                                 Text(stringResource(R.string.download), Modifier.padding(start = 8.dp))
@@ -427,8 +445,8 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
         }
 
         if (recent.isEmpty()) item { EmptyView(R.string.recent_empty, icon = Icons.Outlined.CloudDownload) }
-        items(recent, key = { it.id }) {
-            TaskRow(it, queue.progress[it.id], vm.actions, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut))
+        itemsIndexed(recent, key = { _, task -> task.id }) { index, task ->
+            TaskRow(task, queue.progress[task.id], vm.actions, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index))
         }
     }
 
