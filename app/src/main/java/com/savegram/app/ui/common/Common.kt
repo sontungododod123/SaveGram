@@ -33,10 +33,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -299,7 +301,15 @@ fun MediaThumb(model: Any?, type: MediaType, modifier: Modifier = Modifier, badg
                 Icon(Icons.Default.MusicNote, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         } else {
-            AsyncImage(model, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            // Addresses of pictures expire and files get deleted. An empty square would look like it was still loading.
+            var failed by remember(model) { mutableStateOf(false) }
+            if (failed) {
+                Icon(
+                    if (type == MediaType.VIDEO) Icons.Default.Videocam else Icons.Default.Image, null,
+                    Modifier.size(28.dp), tint = MaterialTheme.colorScheme.outline,
+                )
+            }
+            AsyncImage(model, null, Modifier.matchParentSize(), onError = { failed = true }, contentScale = ContentScale.Crop)
         }
         val icon = if (many) Icons.Default.CollectionsBookmark else if (type == MediaType.VIDEO) Icons.Default.PlayArrow else null
         if (icon != null || badge != null) {
@@ -323,7 +333,8 @@ fun duration(seconds: Int): String? =
 fun date(epochSeconds: Long): String? = if (epochSeconds <= 0) null else
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()))
 
-fun Context.size(bytes: Long): String = Formatter.formatShortFileSize(this, bytes)
+/** The unit stays on the line of its number. */
+fun Context.size(bytes: Long): String = Formatter.formatShortFileSize(this, bytes).replace(' ', '\u00A0')
 
 fun Context.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 

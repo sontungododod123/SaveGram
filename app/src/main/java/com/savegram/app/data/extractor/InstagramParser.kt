@@ -219,7 +219,7 @@ internal object InstagramParser {
                 platform = Platform.INSTAGRAM, postId = id, index = index, username = user,
                 type = if (video) MediaType.VIDEO else MediaType.IMAGE,
                 variants = if (video) videos else images.ifEmpty { return@mapIndexedNotNull null },
-                sourceUrl = url, thumbnailUrl = thumbnail(images), durationSec = part.int("video_duration"),
+                sourceUrl = url, thumbnailUrl = thumbnail(images), posterUrl = thumbnail(images, 640), durationSec = part.int("video_duration"),
                 takenAt = takenAt, caption = caption,
             )
         }
@@ -243,7 +243,7 @@ internal object InstagramParser {
     private fun variant(json: JsonElement) =
         json.str("url")?.let { MediaVariant(it, json.int("width"), json.int("height"), json.long("bandwidth")) }
 
-    /** Big enough for a three-column grid, small enough to scroll smoothly. */
-    private fun thumbnail(images: List<MediaVariant>): String? =
-        (images.lastOrNull { it.width >= 320 } ?: images.firstOrNull())?.url
+    /** 320 is big enough for a three-column grid and small enough to scroll smoothly. */
+    private fun thumbnail(images: List<MediaVariant>, width: Int = 320): String? =
+        (images.lastOrNull { it.width >= width } ?: images.firstOrNull())?.url
 }

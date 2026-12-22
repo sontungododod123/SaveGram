@@ -2,10 +2,10 @@ package com.savegram.app.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,7 +71,9 @@ import com.savegram.app.ui.common.sharedMedia
 import com.savegram.app.ui.viewer.Preview
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -81,7 +82,13 @@ class LibraryViewModel @Inject constructor(private val saver: MediaSaver, privat
     val files = MutableStateFlow<List<LibraryFile>?>(null)
 
     init {
-        viewModelScope.launch { downloads.downloadedKeys.drop(1).collect { load() } }
+        viewModelScope.launch {
+            // Reading the whole gallery after every single file of a long queue would keep the phone busy.
+            downloads.downloadedKeys.drop(1).conflate().collect {
+                load()
+                delay(3_000)
+            }
+        }
     }
 
     fun refresh() {
@@ -113,7 +120,7 @@ fun LibraryScreen(go: Navigator, vm: LibraryViewModel = hiltViewModel()) {
     val previews = remember(groups) { groups.values.flatten().map { Preview(it.uri.toString(), it.type, mime = it.mime) } }
     val entrance = rememberEntrance()
     LazyVerticalGrid(
-        GridCells.Fixed(3),
+        GridCells.Adaptive(102.dp), // three on a phone
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -122,10 +129,7 @@ fun LibraryScreen(go: Navigator, vm: LibraryViewModel = hiltViewModel()) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(horizontal = 4.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.tab_library), style = MaterialTheme.typography.headlineMedium)
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         Triple(null, R.string.filter_all, null),
                         Triple(MediaType.IMAGE, R.string.filter_photos, Icons.Default.Image),

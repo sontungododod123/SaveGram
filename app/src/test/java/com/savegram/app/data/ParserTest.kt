@@ -70,6 +70,7 @@ class ParserTest {
         assertEquals(listOf(3000 to 4000, 1080 to 1440, 720 to 960, 320 to 426), item.variants.map { it.width to it.height })
         assertEquals(720, item.pick(Quality.HD720, false)!!.width)
         assertTrue("_p320x320" in item.thumbnailUrl!!)
+        assertTrue("for the whole width of the screen", "_p720x720" in item.posterUrl!!)
     }
 
     /** What the page receives while it is scrolled: several objects, one per line. */

@@ -27,11 +27,15 @@ import java.util.WeakHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,6 +70,8 @@ class WebHost @Inject constructor(
     private var container: ViewGroup? = null
     @Volatile private var feed: Feed? = null
     private var abandoned = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var idle: Job? = null
 
     /** Pages whose browser process has died, mostly for lack of memory while the app was in the background. They never answer again. */
     private val dead: MutableSet<WebView> = Collections.newSetFromMap(WeakHashMap())
@@ -278,7 +284,28 @@ class WebHost @Inject constructor(
 
     private suspend fun <T> onMain(block: suspend () -> T): T {
         withContext(Dispatchers.IO) { accounts.accounts } // first read decrypts a file
-        return mutex.withLock { withContext(Dispatchers.Main) { block() } }
+        return mutex.withLock {
+            withContext(Dispatchers.Main) {
+                idle?.cancel()
+                feed?.web?.onResume()
+                try {
+                    block()
+                } finally {
+                    if (feed != null) idle = scope.launch { rest() }
+                }
+            }
+        }
+    }
+
+    /**
+     * A page nobody scrolls would go on animating behind the app, which costs battery and smoothness. It is closed much later
+     * only: a new one starts at the top of the list again, and each page on the way down is one more request.
+     */
+    private suspend fun rest() {
+        delay(FEED_PAUSE_MS)
+        feed?.web?.onPause()
+        delay(FEED_CLOSE_MS)
+        mutex.withLock { closeFeed() }
     }
 
     /** Polls [read]. When it stays null, a CAPTCHA is the likely reason, so the page is shown to the person. */
@@ -428,6 +455,8 @@ class WebHost @Inject constructor(
 
     private companion object {
         const val PAGE_TIMEOUT_MS = 20_000L
+        const val FEED_PAUSE_MS = 5_000L
+        const val FEED_CLOSE_MS = 10 * 60_000L
         const val USER_TIMEOUT_MS = 5 * 60_000L
         const val STORY_TIMEOUT_MS = 15_000L
 

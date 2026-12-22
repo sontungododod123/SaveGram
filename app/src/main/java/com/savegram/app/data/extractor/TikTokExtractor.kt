@@ -73,9 +73,11 @@ internal class TikTokExtractor @Inject constructor(
         if (tab != ProfileTab.POSTS || profile.posts == 0L) return MediaPage(emptyList(), null)
         val url = url(profile.username)
         gate.await(platform, RequestGate.PROFILE_PAGE)
-        // Another tab or screen may have replaced the page: the first list is then loaded afresh.
-        if (cursor == null && !web.isFeedOpen(url)) web.openFeed(url)
-        return TikTokParser.listPage(parseJsonObject(web.nextList(url, scroll = cursor != null)))
+        // Another screen may have replaced the page, or it was closed for lack of use. It then starts with the first list again,
+        // which is known already, and the next calls scroll on from there.
+        val open = web.isFeedOpen(url)
+        if (!open) web.openFeed(url)
+        return TikTokParser.listPage(parseJsonObject(web.nextList(url, scroll = open && cursor != null)))
     }
 
     override suspend fun avatar(profile: Profile): MediaItem? = profile.avatarUrl?.let {

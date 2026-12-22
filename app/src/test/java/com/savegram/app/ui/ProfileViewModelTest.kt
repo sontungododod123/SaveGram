@@ -14,17 +14,18 @@ import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.profile.Filter
 import com.savegram.app.ui.profile.ProfileViewModel
+import java.lang.reflect.Proxy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
@@ -95,6 +96,17 @@ class ProfileViewModelTest {
         vm.loadMore()
         idle()
         assertEquals(listOf(null, "2", "2"), asked.map { it.first })
+    }
+
+    @Test fun tickingAPostDoesNotSortTheListAgain() {
+        idle()
+        answer(0, null, "a", "b")
+        val list = vm.ui.value.visible
+        assertEquals(listOf("a", "b"), list.map { it.id })
+        vm.toggle("a")
+        assertSame(list, vm.ui.value.visible)
+        vm.setFilter(Filter(type = MediaType.VIDEO))
+        assertEquals(emptyList<MediaPost>(), vm.ui.value.visible)
     }
 
     /** Facebook does not tell when things in a list were published. */

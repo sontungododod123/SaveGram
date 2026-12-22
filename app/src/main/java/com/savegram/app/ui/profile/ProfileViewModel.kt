@@ -73,9 +73,10 @@ data class ProfileUi(
     /** Loading every remaining page before a "download all". */
     val scanning: Boolean = false,
     val plan: Plan? = null,
+    /** The posts of [list] that pass [filter]. */
+    val visible: List<MediaPost> = emptyList(),
 ) {
     val list: Listing get() = lists[tab] ?: Listing()
-    val visible: List<MediaPost> by lazy { filter.apply(list.posts) }
 }
 
 @HiltViewModel
@@ -121,7 +122,7 @@ class ProfileViewModel @Inject constructor(
 
     fun show(tab: ProfileTab) {
         stopScan()
-        _ui.update { it.copy(tab = tab, selecting = false, selected = emptySet()) }
+        relist { it.copy(tab = tab, selecting = false, selected = emptySet()) }
         if (!_ui.value.list.started) loadMore()
     }
 
@@ -159,9 +160,12 @@ class ProfileViewModel @Inject constructor(
     }
 
     private fun change(tab: ProfileTab, edit: (Listing) -> Listing) =
-        _ui.update { it.copy(lists = it.lists + (tab to edit(it.lists[tab] ?: Listing()))) }
+        relist { it.copy(lists = it.lists + (tab to edit(it.lists[tab] ?: Listing()))) }
 
-    fun setFilter(filter: Filter) = _ui.update { it.copy(filter = filter) }
+    /** For changes of what is shown. Sorting thousands of posts takes a while, so a mere tick on one of them must not lead to it. */
+    private fun relist(edit: (ProfileUi) -> ProfileUi) = _ui.update { old -> edit(old).run { copy(visible = filter.apply(list.posts)) } }
+
+    fun setFilter(filter: Filter) = relist { it.copy(filter = filter) }
 
     fun startSelecting(id: String) = _ui.update { it.copy(selecting = true, selected = it.selected + id) }
 

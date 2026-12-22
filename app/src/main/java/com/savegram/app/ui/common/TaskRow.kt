@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -159,7 +160,7 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, onOpe
                     DownloadStatus.PAUSED -> stringResource(R.string.status_paused)
                     DownloadStatus.CANCELED -> stringResource(R.string.status_canceled)
                     DownloadStatus.FAILED -> stringResource((task.error ?: ErrorKind.UNKNOWN).text)
-                    DownloadStatus.DONE -> listOfNotNull(date(task.finishedAt / 1000), context.size(task.totalBytes)).joinToString(" · ")
+                    DownloadStatus.DONE -> remember(task) { listOfNotNull(date(task.finishedAt / 1000), context.size(task.totalBytes)).joinToString(" · ") }
                     DownloadStatus.RUNNING -> if (progress == null) {
                         stringResource(R.string.status_running)
                     } else {
@@ -173,8 +174,10 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, onOpe
                     contentKey = { (state) -> state },
                     label = "status",
                 ) { (state, text) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(colorOf(state)))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // In the middle of the first line, also when there are two.
+                        val line = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+                        Box(Modifier.padding(top = (line - 6.dp) / 2).size(6.dp).clip(CircleShape).background(colorOf(state)))
                         Text(
                             "${task.platform.label} · $text",
                             style = MaterialTheme.typography.bodySmall,

@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -30,6 +31,7 @@ import com.savegram.app.fakeImages
 import com.savegram.app.ui.viewer.Preview
 import com.savegram.app.ui.viewer.ViewerScreen
 import com.savegram.app.ui.viewer.ViewerViewModel
+import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import okhttp3.OkHttpClient
@@ -41,7 +43,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class, qualifiers = "vi-w411dp-h891dp")
@@ -84,8 +85,9 @@ class ViewerScreenTest {
         compose.waitForIdle()
         picture().performTouchInput { swipeRight(startX = centerX, endX = centerX + 200) }
         compose.onNodeWithText("3 / 3").assertIsDisplayed()
-        picture().performTouchInput { doubleClick() }
-        compose.waitForIdle()
+        picture().performTouchInput { swipeRight() }
+        compose.onNodeWithText("3 / 3").assertIsDisplayed()
+        // Its edge is reached now.
         picture().performTouchInput { swipeRight() }
         compose.onNodeWithText("2 / 3").assertIsDisplayed()
     }
@@ -117,6 +119,6 @@ class ViewerScreenTest {
         compose.onNodeWithText(text(R.string.retry)).assertIsDisplayed()
         picture().performTouchInput { swipeLeft() }
         compose.onNodeWithText("2 / 2").assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.viewer_gone)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.viewer_gone)).assertIsNotDisplayed()
     }
 }

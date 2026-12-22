@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -83,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -251,18 +253,20 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: ProfileViewModel, go: Navigator) {
-    val full = { GridItemSpan(3) }
+    val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+    // Not [ui] itself: whatever a cell's tap refers to makes the cell compose again when it changes.
+    val selecting = ui.selecting
     val press = remember { Press() }
     val entrance = rememberEntrance()
     LazyVerticalGrid(
-        GridCells.Fixed(3),
+        GridCells.Adaptive(112.dp), // three on a phone
         Modifier.fillMaxSize().dragToSelect(grid, ui, vm, press),
         grid,
         contentPadding = PaddingValues(bottom = 84.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        item("header", { full() }) {
+        item("header", full) {
             AnimatedContent(
                 ui.profile, transitionSpec = { Motion.swapIn togetherWith Motion.swapOut }, contentKey = { it != null }, label = "header",
             ) { profile ->
@@ -270,10 +274,10 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
             }
         }
         ui.error?.let { kind ->
-            item("error", { full() }) { ErrorView(kind, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), retryAt = ui.retryAt, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
+            item("error", full) { ErrorView(kind, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), retryAt = ui.retryAt, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
         }
         if (ui.profile != null && !ui.profile.isPrivate) {
-            item("tabs", { full() }) {
+            item("tabs", full) {
                 PrimaryTabRow(vm.tabs.indexOf(ui.tab)) {
                     vm.tabs.forEach { tab ->
                         val label = when {
@@ -312,14 +316,14 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                     }
                 }
             } else {
-                item("filters", { full() }) { Filters(ui.filter, dated = vm.platform != Platform.FACEBOOK, vm::setFilter) }
+                item("filters", full) { Filters(ui.filter, dated = vm.platform != Platform.FACEBOOK, vm::setFilter) }
                 itemsIndexed(ui.visible, key = { _, it -> it.id }) { index, post ->
                     PostCell(
-                        post, ui.selecting, post.id in ui.selected, post.savedIn(done),
+                        post, selecting, post.id in ui.selected, post.savedIn(done),
                         Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index).pressable {
                             when {
                                 press.long -> Unit
-                                ui.selecting -> vm.toggle(post.id)
+                                selecting -> vm.toggle(post.id)
                                 else -> go.result(post.sourceUrl)
                             }
                         },
@@ -328,11 +332,11 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
             }
             val list = ui.list
             list.error?.let { kind ->
-                item("listError", { full() }) { ErrorView(kind, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), retryAt = list.retryAt, onRetry = vm::loadMore, onLogin = { go.login(vm.platform) }) }
+                item("listError", full) { ErrorView(kind, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), retryAt = list.retryAt, onRetry = vm::loadMore, onLogin = { go.login(vm.platform) }) }
             }
             // For lists too short to scroll.
             if (list.cursor != null && !list.loading && list.error == null && !ui.scanning) {
-                item("more", { full() }) {
+                item("more", full) {
                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                         FilledTonalButton(vm::loadMore, shape = CircleShape) { Text(stringResource(R.string.load_more)) }
                     }
@@ -340,7 +344,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
             }
             if (list.loading) items(if (list.posts.isEmpty()) 12 else 3, key = { "s$it" }) { Box(Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).aspectRatio(1f).skeleton(RoundedCornerShape(6.dp))) }
             val empty = if (ui.tab == ProfileTab.HIGHLIGHTS) ui.highlights.isEmpty() else ui.visible.isEmpty()
-            if (list.complete && empty) item("empty", { full() }) { EmptyView(R.string.nothing_here, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), icon = Icons.Outlined.Collections) }
+            if (list.complete && empty) item("empty", full) { EmptyView(R.string.nothing_here, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), icon = Icons.Outlined.Collections) }
         }
     }
 }
@@ -403,6 +407,7 @@ private fun Header(profile: Profile, onAvatar: () -> Unit) {
                     profile.avatarUrl,
                     stringResource(R.string.download_avatar),
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentScale = ContentScale.Crop,
                 )
             }
             Surface(

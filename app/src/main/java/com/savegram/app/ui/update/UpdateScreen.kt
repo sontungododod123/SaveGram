@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,9 +62,11 @@ import java.io.File
 fun UpdateScreen(update: PendingUpdate, onDownload: () -> Unit, onSkip: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(update.step) { if (update.step == UpdateStep.READY) context.install(update.apk) }
+    // Usually only the notes scroll, so that the button is always there. On a phone held sideways nothing would be left of them.
+    val low = LocalConfiguration.current.screenHeightDp < 480
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            Modifier.systemBarsPadding().padding(horizontal = 24.dp, vertical = 32.dp),
+            Modifier.then(if (low) Modifier.verticalScroll(rememberScrollState()) else Modifier).systemBarsPadding().padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
@@ -116,14 +119,14 @@ fun UpdateScreen(update: PendingUpdate, onDownload: () -> Unit, onSkip: () -> Un
             )
             if (update.manifest.notes.isNotBlank()) {
                 Surface(
-                    Modifier.fillMaxWidth().weight(1f, fill = false),
+                    Modifier.fillMaxWidth().then(if (low) Modifier else Modifier.weight(1f, fill = false)),
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 ) {
                     Text(
                         update.manifest.notes,
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                        Modifier.fillMaxWidth().then(if (low) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

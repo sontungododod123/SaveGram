@@ -57,7 +57,7 @@ class DownloadRepositoryImpl @Inject constructor(
             else -> null
         }
     }.distinctUntilChanged()
-    override val downloadedKeys: Flow<Set<String>> = dao.doneKeys().map { it.toSet() }
+    override val downloadedKeys: Flow<Set<String>> = dao.doneKeys().map { it.toSet() }.distinctUntilChanged()
 
     init {
         // A changed limit or Wi-Fi rule restarts the worker; running files carry on from their partial data.

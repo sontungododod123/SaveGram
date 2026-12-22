@@ -1,10 +1,13 @@
 package com.savegram.app
 
+import android.app.UiModeManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.FrameLayout
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Box
@@ -18,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,14 +33,16 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.savegram.app.data.net.WebHost
 import com.savegram.app.data.update.AppUpdater
-import com.savegram.app.domain.model.AppSettings
+import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.AppNavigation
 import com.savegram.app.ui.theme.SaveGramTheme
 import com.savegram.app.ui.update.UpdateScreen
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -52,8 +58,12 @@ class MainActivity : AppCompatActivity() {
         }
         enableEdgeToEdge()
         if (savedInstanceState == null) readShare(intent)
+        // Read before the first frame, a few milliseconds: otherwise the app starts light and then turns dark.
+        val stored = runBlocking { settings.settings.first() }
         setContent {
-            val config by settings.settings.collectAsStateWithLifecycle(AppSettings())
+            val config by settings.settings.collectAsStateWithLifecycle(stored)
+            // Android then uses the same colours for the splash screen.
+            LaunchedEffect(config.theme) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyNightMode(config.theme) }
             val needsUser by webHost.needsUser.collectAsStateWithLifecycle()
             val update by updater.pending.collectAsStateWithLifecycle()
             SaveGramTheme(config.theme) {
@@ -86,6 +96,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun applyNightMode(theme: ThemeMode) = getSystemService(UiModeManager::class.java).setApplicationNightMode(
+        when (theme) {
+            ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+            ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+        },
+    )
 
     override fun onStart() {
         super.onStart()

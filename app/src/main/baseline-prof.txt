@@ -1,0 +1,4 @@
+# Compiled ahead of time instead of being interpreted at first, which is what makes a freshly installed app stutter.
+# The libraries bring their own list; this is the app itself.
+HSPLcom/savegram/app/**;->**(**)**
+Lcom/savegram/app/**;

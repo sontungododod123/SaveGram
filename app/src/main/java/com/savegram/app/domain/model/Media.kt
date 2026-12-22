@@ -42,6 +42,8 @@ data class MediaItem(
     val caption: String = "",
     /** More than one only for [WHOLE_POST]. */
     val files: Int = 1,
+    /** The picture of [thumbnailUrl] larger, where the platform offers that. */
+    val posterUrl: String? = null,
 ) {
     val key: String get() = mediaKey(platform, postId, index, type)
 

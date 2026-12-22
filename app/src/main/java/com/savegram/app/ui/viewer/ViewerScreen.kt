@@ -1,12 +1,12 @@
 package com.savegram.app.ui.viewer
 
+import android.view.View
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateOffsetAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -15,11 +15,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,12 +59,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -78,6 +87,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.size.Precision
 import com.savegram.app.R
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.repository.DownloadRepository
@@ -94,7 +104,7 @@ import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.common.toastQueued
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlin.math.abs
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
@@ -108,6 +118,8 @@ data class Preview(
     val type: MediaType,
     /** The picture shown where the viewer opens from. It stands in until the file itself is there. */
     val thumbnail: String = uri,
+    /** For a video: what is shown until it plays. */
+    val poster: String = thumbnail,
     val mime: String? = null,
     val request: DownloadRequest? = null,
 )
@@ -164,6 +176,17 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
             scope.launch { pull.animateTo(0f, Motion.snappy) }
         }
     }
+    // The clock and the battery would be dark on black in the light theme.
+    val view = LocalView.current
+    val window = LocalActivity.current?.window
+    DisposableEffect(window, closing) {
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        val before = bars?.isAppearanceLightStatusBars == true
+        fun icons(dark: Boolean) = bars?.run { isAppearanceLightStatusBars = dark; isAppearanceLightNavigationBars = dark }
+        if (!closing) icons(dark = false)
+        onDispose { icons(before) }
+    }
+    LaunchedEffect(pager.settledPage) { showChrome = true }
     val shared = LocalSharedMedia.current
     val moving = shared != null && (shared.transition.isTransitionActive || shared.screen.transition.run { currentState != targetState })
 
@@ -178,19 +201,20 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
                 shape = RoundedCornerShape(32.dp * pull.value.coerceAtLeast(0f))
                 clip = pull.value > 0f
             }.drawBehind { if (pull.value > 0f) drawRect(Color.Black, alpha = backdropAlpha) },
+            // The neighbours are ready before the finger gets there.
+            beyondViewportPageCount = if (moving) 0 else 1,
             key = { previews[it].uri },
         ) { index ->
             Page(
-                previews[index], playing = !moving && index == pager.settledPage, vm.client,
-                onTap = { showChrome = !showChrome }, onBackdropAlpha = { backdropAlpha = it }, onDismiss = ::close,
+                previews[index], active = index == pager.settledPage, moving, vm.client,
+                onChrome = { showChrome = it ?: !showChrome }, onBackdropAlpha = { backdropAlpha = it }, onDismiss = ::close,
             )
         }
         AnimatedVisibility(
-            // The controls of the video player come and go by themselves.
-            visible = showChrome || current.type != MediaType.IMAGE,
+            visible = showChrome,
             enter = Motion.swapIn,
             exit = Motion.swapOut,
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(12.dp),
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 RoundButton(Icons.Default.Close, R.string.close, ::close)
@@ -220,16 +244,19 @@ private val Scrim = Color.Black.copy(alpha = 0.5f)
 private fun RoundButton(icon: ImageVector, label: Int, onClick: () -> Unit) =
     IconButton(onClick, Modifier.size(48.dp).clip(CircleShape).background(Scrim)) { Icon(icon, stringResource(label), tint = Color.White) }
 
-/** [playing] is false for a video that is still on its way in or out: a video surface cannot take part in a transition, it would flash black. */
+/**
+ * [onChrome] shows or hides the buttons above the file; null switches. While [moving], a video is replaced by its picture: a
+ * video surface cannot take part in a transition, it would flash black.
+ */
 @Composable
 private fun Page(
-    preview: Preview, playing: Boolean, client: OkHttpClient,
-    onTap: () -> Unit, onBackdropAlpha: (Float) -> Unit, onDismiss: () -> Unit,
+    preview: Preview, active: Boolean, moving: Boolean, client: OkHttpClient,
+    onChrome: (Boolean?) -> Unit, onBackdropAlpha: (Float) -> Unit, onDismiss: () -> Unit,
 ) {
     var failed by remember { mutableStateOf(false) }
     when {
         failed -> Column(
-            Modifier.fillMaxSize().padding(32.dp),
+            Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         ) {
             Icon(Icons.Default.BrokenImage, null, Modifier.size(48.dp), tint = Color.White)
@@ -240,103 +267,115 @@ private fun Page(
             FilledTonalButton({ failed = false }) { Text(stringResource(R.string.retry)) }
         }
         preview.type == MediaType.IMAGE ->
-            ZoomableImage(rememberFile(preview.uri, preview.thumbnail), onTap, onBackdropAlpha, onDismiss, onFail = { failed = true })
-        playing -> VideoPlayer(preview.uri, client, onFail = { failed = true }) { Poster(preview.thumbnail, preview.type) }
-        else -> Poster(preview.thumbnail, preview.type)
+            ZoomableImage(preview, active, { onChrome(null) }, onBackdropAlpha, onDismiss, onFail = { failed = true })
+        // The controls of the player are at the very bottom, where the phone has its own.
+        else -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+            if (active && !moving) VideoPlayer(preview.uri, client, onChrome, onFail = { failed = true }) { Poster(preview) }
+            else Poster(preview)
+        }
     }
 }
 
-/** The file itself, with the thumbnail that is already in memory shown until it has loaded. */
 @Composable
-private fun rememberFile(uri: String, thumbnail: String): ImageRequest {
+private fun Poster(preview: Preview) {
     val context = LocalContext.current
-    return remember(uri, thumbnail) { ImageRequest.Builder(context).data(uri).placeholderMemoryCacheKey(thumbnail).build() }
-}
-
-@Composable
-private fun Poster(thumbnail: String, type: MediaType) {
-    if (type == MediaType.AUDIO) MediaThumb(null, type, Modifier.fillMaxSize())
-    else AsyncImage(rememberFile(thumbnail, thumbnail), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    if (preview.type == MediaType.AUDIO) MediaThumb(null, preview.type, Modifier.fillMaxSize())
+    else AsyncImage(
+        remember(preview) { ImageRequest.Builder(context).data(preview.poster).placeholderMemoryCacheKey(preview.thumbnail).build() },
+        null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+    )
 }
 
 @Composable
 private fun ZoomableImage(
-    model: ImageRequest,
+    preview: Preview,
+    active: Boolean,
     onTap: () -> Unit,
     onBackdropAlpha: (Float) -> Unit,
     onDismiss: () -> Unit,
     onFail: () -> Unit,
 ) {
-    var targetScale by remember { mutableFloatStateOf(1f) }
-    var targetOffset by remember { mutableStateOf(Offset.Zero) }
+    val zoom = remember { Zoom() }
     var dismissY by remember { mutableFloatStateOf(0f) }
+    var sharp by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var settling by remember { mutableStateOf<Job?>(null) }
+    fun dismissBy(y: Float) {
+        dismissY = y
+        onBackdropAlpha((1f - y / zoom.view.height.coerceAtLeast(1f) * 1.6f).coerceIn(0.3f, 1f))
+    }
 
-    val transform = rememberTransformableState { zoom, pan, _ ->
-        val nextScale = (targetScale * zoom).coerceIn(1f, 6f)
-        if (nextScale <= 1.02f && zoom == 1f && dismissY != 0f || (nextScale <= 1.02f && zoom == 1f && pan.y > 0f)) {
-            dismissY = (dismissY + pan.y).coerceAtLeast(0f)
-            onBackdropAlpha((1f - dismissY / 600f).coerceIn(0.3f, 1f))
+    val transform = rememberTransformableState { centroid, factor, pan, _ ->
+        settling?.cancel()
+        if (!zoom.enlarged && factor == 1f && (pan.y > 0f || dismissY != 0f)) {
+            dismissBy((dismissY + pan.y).coerceAtLeast(0f))
         } else {
-            targetScale = nextScale
-            targetOffset = if (targetScale == 1f) Offset.Zero else targetOffset + pan
+            zoom.by(centroid, factor, pan)
+            if (zoom.scale > 1.3f) sharp = true
         }
     }
-
-    val gesturing = transform.isTransformInProgress
-    LaunchedEffect(gesturing) {
-        if (!gesturing && dismissY != 0f) {
-            if (abs(dismissY) > 200f) {
-                onDismiss()
-            } else {
-                dismissY = 0f
-                onBackdropAlpha(1f)
-            }
-        }
+    LaunchedEffect(transform.isTransformInProgress) {
+        if (transform.isTransformInProgress || dismissY == 0f) return@LaunchedEffect
+        if (dismissY > zoom.view.height * 0.1f) onDismiss()
+        else animate(dismissY, 0f, animationSpec = Motion.snappy) { y, _ -> dismissBy(y.coerceAtLeast(0f)) }
+    }
+    // Whoever comes back to a picture finds it whole.
+    LaunchedEffect(active) {
+        if (active) return@LaunchedEffect
+        settling?.cancel()
+        zoom.to(1f, Offset.Zero)
     }
 
-    val scale by animateFloatAsState(
-        targetScale * (1f - (dismissY / 1400f).coerceIn(0f, 0.2f)),
-        if (gesturing) snap() else Motion.snappy,
-        label = "viewerScale",
-    )
-    val offset by animateOffsetAsState(
-        targetOffset + Offset(0f, dismissY),
-        if (gesturing) snap() else Motion.offsetSnappy,
-        label = "viewerOffset",
-    )
-
+    val context = LocalContext.current
     AsyncImage(
-        model,
+        remember(preview, sharp) {
+            ImageRequest.Builder(context).data(preview.uri).run {
+                // First only as large as the screen, which is quick. All of it is loaded once somebody looks closer.
+                if (sharp) placeholderMemoryCacheKey(preview.uri).size(MAX_PIXELS).precision(Precision.INEXACT)
+                else placeholderMemoryCacheKey(preview.thumbnail)
+            }.build()
+        },
         null,
         Modifier
             .fillMaxSize()
+            .onSizeChanged { zoom.view = it.toSize() }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { onTap() },
-                    onDoubleTap = {
-                        dismissY = 0f
-                        onBackdropAlpha(1f)
-                        targetScale = if (targetScale > 1.05f) 1f else 2.5f
-                        targetOffset = Offset.Zero
+                    onDoubleTap = { point ->
+                        settling?.cancel()
+                        val scale = zoom.scale
+                        val offset = zoom.offset
+                        val next = if (zoom.enlarged) 1f else 2.5f
+                        val target = zoom.around(point, next)
+                        if (next > 1f) sharp = true
+                        settling = scope.launch {
+                            animate(0f, 1f, animationSpec = Motion.snappy) { part, _ ->
+                                zoom.to(scale + (next - scale) * part, offset + (target - offset) * part)
+                            }
+                        }
                     },
                 )
             }
-            // Sideways it is the next page that is wanted, unless the picture is enlarged.
-            .transformable(transform, canPan = { targetScale > 1.02f || abs(it.y) > abs(it.x) })
-            .graphicsLayer(
-                scaleX = scale,
-                scaleY = scale,
-                translationX = offset.x,
-                translationY = offset.y,
-            ),
+            .transformable(transform, canPan = zoom::takes)
+            .graphicsLayer {
+                scaleX = zoom.scale * (1f - (dismissY / size.height * 0.5f).coerceIn(0f, 0.2f))
+                scaleY = scaleX
+                translationX = zoom.offset.x
+                translationY = zoom.offset.y + dismissY
+            },
+        onSuccess = { zoom.picture = it.painter.intrinsicSize },
         onError = { onFail() },
         contentScale = ContentScale.Fit,
     )
 }
 
+/** Side of the largest picture that every phone can draw. */
+private const val MAX_PIXELS = 4096
+
 @OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(uri: String, client: OkHttpClient, onFail: () -> Unit, poster: @Composable () -> Unit) {
+private fun VideoPlayer(uri: String, client: OkHttpClient, onChrome: (Boolean) -> Unit, onFail: () -> Unit, poster: @Composable () -> Unit) {
     val context = LocalContext.current
     val player = remember {
         // The shared client brings the headers and cookies the video servers insist on.
@@ -368,6 +407,15 @@ private fun VideoPlayer(uri: String, client: OkHttpClient, onFail: () -> Unit, p
     }
     LifecycleResumeEffect(player) { onPauseOrDispose { player.pause() } }
     DisposableEffect(player) { onDispose { player.release() } }
-    AndroidView({ PlayerView(it).apply { this.player = player; keepScreenOn = true } }, Modifier.fillMaxSize())
+    AndroidView(
+        {
+            PlayerView(it).apply {
+                this.player = player
+                keepScreenOn = true
+                setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { shown -> onChrome(shown == View.VISIBLE) })
+            }
+        },
+        Modifier.fillMaxSize(),
+    )
     if (covered) poster()
 }

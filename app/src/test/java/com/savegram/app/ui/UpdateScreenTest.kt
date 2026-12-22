@@ -9,11 +9,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.savegram.app.R
 import com.savegram.app.data.update.PendingUpdate
 import com.savegram.app.data.update.UpdateManifest
 import com.savegram.app.data.update.UpdateStep
 import com.savegram.app.ui.update.UpdateScreen
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,7 +25,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class, qualifiers = "vi-w411dp-h891dp")
@@ -59,6 +60,12 @@ class UpdateScreenTest {
         // Still reachable below very long notes, for whoever closed the installer.
         compose.onNodeWithText(text(R.string.update_install)).assertIsDisplayed().performClick()
         assertEquals(intent.dataString, shadowOf(compose.activity).nextStartedActivity.dataString)
+    }
+
+    @Test @Config(qualifiers = "vi-w891dp-h411dp-land") fun theNotesStayReadableSideways() {
+        show()
+        assertTrue(compose.onNodeWithText("Ghi chú", substring = true).fetchSemanticsNode().size.height > 1_000)
+        compose.onNodeWithText("(", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun onlyABrokenReleaseCanBeSkipped() {

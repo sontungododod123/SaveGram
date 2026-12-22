@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -136,7 +138,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
 
     val entrance = rememberEntrance()
     val previews = remember(ui.posts, ui.variants) {
-        ui.posts.flatMap { it.media }.mapNotNull { choice -> choice.preview(ui.variants[choice.item.key])?.let { choice.key to it } }.toMap()
+        ui.posts.flatMap { post -> post.media.mapNotNull { it.preview(ui.variants[it.item.key], post.items.size == 1)?.let { preview -> it.key to preview } } }.toMap()
     }
 
     Scaffold(
@@ -178,7 +180,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
     ) { padding ->
         PullToRefreshBox(isRefreshing = false, onRefresh = vm::load, modifier = Modifier.padding(padding)) {
             LazyVerticalGrid(
-                GridCells.Fixed(3),
+                GridCells.Adaptive(102.dp), // three on a phone
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -276,9 +278,10 @@ private fun LazyGridScope.post(
     full("h${post.id}") { PostHeader(post, go, dark) }
     val single = post.items.size == 1
     itemsIndexed(post.media, key = { _, it -> it.key }, span = { _, _ -> GridItemSpan(if (single) maxLineSpan else 1) }) { index, choice ->
-        val preview = previews[choice.key]
+        val key = choice.key
+        val preview = previews[key]
         MediaCell(
-            choice, single, choice.key in ui.selected, choice.key in done, preview?.uri, { vm.toggle(choice.key) },
+            choice.item, single, preview?.thumbnail, key in ui.selected, key in done, preview?.uri, { vm.toggle(key) },
             Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, before + index),
         ) {
             preview?.let { go.viewer(previews.values.toList(), it.uri) }
@@ -322,8 +325,10 @@ private fun LazyGridScope.post(
 private val MediaItem.thumbnail get() = thumbnailUrl ?: variants.firstOrNull()?.url
 
 /** A look is enough before downloading; the original is fetched only by the download. */
-private fun Choice.preview(variant: MediaVariant?): Preview? = item.pick(Quality.HD720, watermark = false)?.url?.let {
-    Preview(it, item.type, item.thumbnail ?: it, request = DownloadRequest(item, variant))
+private fun Choice.preview(variant: MediaVariant?, single: Boolean): Preview? = item.pick(Quality.HD720, watermark = false)?.url?.let {
+    // Over the whole width the small picture of a grid would be blurred.
+    val large = if (item.type == MediaType.IMAGE) it else item.posterUrl ?: item.thumbnail ?: it
+    Preview(it, item.type, if (single) large else item.thumbnail ?: it, large, request = DownloadRequest(item, variant))
 }
 
 @Composable
@@ -411,8 +416,9 @@ private fun ScanButton(username: String, onClick: () -> Unit) {
 
 @Composable
 private fun MediaCell(
-    choice: Choice,
+    item: MediaItem,
     single: Boolean,
+    picture: String?,
     selected: Boolean,
     done: Boolean,
     preview: String?,
@@ -420,7 +426,6 @@ private fun MediaCell(
     modifier: Modifier,
     onOpen: () -> Unit,
 ) {
-    val item = choice.item
     val haptics = LocalHapticFeedback.current
     val scale by animateFloatAsState(if (selected) 0.94f else 1f, Motion.touch, label = "pickScale")
     val corner = if (single) 20.dp else ThumbCorner
@@ -428,6 +433,8 @@ private fun MediaCell(
 
     Box(
         modifier
+            // On a wide screen a single picture would be larger than the screen is high.
+            .wrapContentWidth().widthIn(max = 480.dp)
             .aspectRatio(1f)
             .sharedMedia(preview, corner)
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -435,7 +442,7 @@ private fun MediaCell(
             .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .pressable(onClick = onOpen),
     ) {
-        MediaThumb(item.thumbnail, item.type, Modifier.fillMaxSize(), duration(item.durationSec))
+        MediaThumb(picture ?: item.thumbnail, item.type, Modifier.fillMaxSize(), duration(item.durationSec))
         Box(
             Modifier
                 .align(Alignment.TopEnd)

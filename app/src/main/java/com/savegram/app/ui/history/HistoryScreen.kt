@@ -29,6 +29,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -77,7 +80,12 @@ class HistoryViewModel @Inject constructor(downloads: DownloadRepository) : View
 fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
-    val query by vm.query.collectAsStateWithLifecycle()
+    // Kept here: a detour through a flow is a moment late, and keyboards that build up letters (as for Vietnamese) then lose some.
+    var query by rememberSaveable { mutableStateOf(vm.query.value) }
+    fun search(text: String) {
+        query = text
+        vm.query.value = text
+    }
     val platform by vm.platform.collectAsStateWithLifecycle()
     val dark = MaterialTheme.colorScheme.isDark
 
@@ -95,14 +103,14 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
                 )
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { vm.query.value = it },
+                    onValueChange = ::search,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     singleLine = true,
                     shape = CircleShape,
                     leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     trailingIcon = {
                         AnimatedVisibility(query.isNotEmpty(), enter = Motion.iconIn, exit = Motion.iconOut) {
-                            IconButton({ vm.query.value = "" }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
+                            IconButton({ search("") }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
                         }
                     },
                     placeholder = { Text(stringResource(R.string.search_hint)) },
