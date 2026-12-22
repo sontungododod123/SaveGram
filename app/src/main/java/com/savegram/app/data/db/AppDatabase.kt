@@ -4,18 +4,47 @@ import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.Update
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
+import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import kotlinx.coroutines.flow.Flow
 
-@Database(entities = [DownloadTask::class], version = 3, autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3)])
+@Database(
+    entities = [DownloadTask::class, PinnedPage::class], version = 4,
+    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4)],
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
+    abstract fun pages(): PageDao
+}
+
+@Dao
+interface PageDao {
+    /** The ones with something new come first. */
+    @Query("SELECT * FROM pages ORDER BY fresh > 0 DESC, pinnedAt DESC, rowid DESC")
+    fun all(): Flow<List<PinnedPage>>
+
+    @Query("SELECT COUNT(*) FROM pages")
+    suspend fun count(): Int
+
+    @Query("SELECT * FROM pages WHERE platform = :platform AND username = :username")
+    suspend fun get(platform: Platform, username: String): PinnedPage?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(page: PinnedPage)
+
+    @Update
+    suspend fun update(page: PinnedPage)
+
+    @Query("DELETE FROM pages WHERE platform = :platform AND username = :username")
+    suspend fun delete(platform: Platform, username: String)
 }
 
 @Dao
@@ -51,6 +80,15 @@ interface DownloadDao {
            CASE WHEN status IN ('QUEUED','PAUSED') THEN id ELSE -id END LIMIT 30""",
     )
     fun recent(): Flow<List<DownloadTask>>
+
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY finishedAt DESC, id DESC LIMIT 12")
+    fun saved(): Flow<List<DownloadTask>>
+
+    @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED','RUNNING')")
+    fun left(): Flow<Int>
+
+    @Query("SELECT * FROM downloads WHERE outputUri = :uri AND status = 'DONE' ORDER BY id DESC LIMIT 1")
+    suspend fun byFile(uri: String): DownloadTask?
 
     // shortcut: the list stops at 1000 rows, older ones are reachable through search; use Paging if that is not enough.
     @Query(
@@ -110,8 +148,8 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: Long)
 
-    @Query("DELETE FROM downloads WHERE outputUri = :uri AND status = 'DONE'")
-    suspend fun deleteFile(uri: String)
+    @Query("DELETE FROM downloads WHERE outputUri IN (:uris) AND status = 'DONE'")
+    suspend fun deleteFiles(uris: List<String>)
 
     @Query("DELETE FROM downloads WHERE status IN ('DONE','FAILED','CANCELED')")
     suspend fun deleteFinished()

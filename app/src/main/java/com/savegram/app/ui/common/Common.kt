@@ -11,18 +11,21 @@ import android.net.Uri
 import android.os.Build
 import android.text.format.Formatter
 import android.widget.Toast
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -40,15 +43,21 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -67,17 +76,23 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.savegram.app.R
+import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
@@ -117,43 +132,72 @@ fun platformIcon(platform: Platform): ImageVector = when (platform) {
 @Composable
 fun BrandLogoBadge(size: Dp = 44.dp, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size)
-            .clip(RoundedCornerShape(size * 0.3f))
-            .background(Brand.gradient),
+        modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Brand.field(null, dark = false).base),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Default.Download, null, Modifier.size(size * 0.56f), tint = Color.White)
     }
 }
 
+/** The next step of a screen. There is one of these, everything else is quieter. */
 @Composable
-fun PlatformPill(platform: Platform, modifier: Modifier = Modifier) {
-    val accent = Brand.platformColor(platform, MaterialTheme.colorScheme.isDark)
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = accent.copy(alpha = 0.12f),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(platformIcon(platform), null, Modifier.size(13.dp), tint = accent)
-            Text(platform.label, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.SemiBold)
-        }
-    }
+fun MainButton(
+    text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.primary, onColor: Color = MaterialTheme.colorScheme.onPrimary,
+) = Button(
+    onClick, modifier.fillMaxWidth().heightIn(min = 56.dp), enabled, CircleShape,
+    ButtonDefaults.buttonColors(color, onColor),
+) {
+    Icon(icon, null, Modifier.size(22.dp))
+    Text(text, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
-fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = CircleShape, color = color.copy(alpha = 0.14f)) {
-        Text(
-            text,
-            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            fontWeight = FontWeight.SemiBold,
+fun QuietButton(text: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier) = FilledTonalButton(
+    onClick, modifier.heightIn(min = 44.dp), shape = CircleShape, contentPadding = PaddingValues(horizontal = 16.dp),
+) {
+    if (icon != null) Icon(icon, null, Modifier.padding(end = 8.dp).size(18.dp))
+    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** One of several filters. The chosen one is as dark as the text, so it is found without comparing tints. */
+@Composable
+fun Pick(selected: Boolean, text: String, icon: ImageVector? = null, onClick: () -> Unit) = FilterChip(
+    selected, onClick, { Text(text) },
+    leadingIcon = icon?.let { { Icon(it, null, Modifier.size(16.dp)) } },
+    shape = CircleShape,
+    colors = FilterChipDefaults.filterChipColors(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        labelColor = MaterialTheme.colorScheme.onSurface,
+        iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        selectedContainerColor = MaterialTheme.colorScheme.secondary,
+        selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+        selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondary,
+    ),
+    border = null,
+)
+
+/** Heading of a part of a screen. [note] says more about it, [action] is what can be done with all of it. */
+@Composable
+fun PartTitle(text: String, modifier: Modifier = Modifier, note: String? = null, noteColor: Color = MaterialTheme.colorScheme.onSurfaceVariant, action: @Composable () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = noteColor)
+        }
+        action()
+    }
+}
+
+/** The picture of a page, or its first letter. Such addresses expire; the part before the "?" stays, so a picture seen once is found again. */
+@Composable
+fun Avatar(url: String?, name: String, modifier: Modifier = Modifier, label: String? = null) {
+    val context = LocalContext.current
+    Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        Text(name.firstOrNull()?.uppercase() ?: "@", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        AsyncImage(
+            remember(url) { url?.substringBefore('?')?.let { ImageRequest.Builder(context).data(url).diskCacheKey(it).memoryCacheKey(it).build() } },
+            label, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
         )
     }
 }
@@ -168,34 +212,23 @@ fun ErrorView(
 ) {
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.ErrorOutline, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.error)
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Default.ErrorOutline, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.error)
+                Text(stringResource(kind.text), style = MaterialTheme.typography.bodyMedium)
             }
-            Text(stringResource(kind.text), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-            if (retryAt > 0) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
-                    Countdown(retryAt, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                }
-            }
+            if (retryAt > 0) Countdown(retryAt, Modifier.padding(start = 36.dp))
             if ((onRetry != null && kind != ErrorKind.PRIVATE) || (onLogin != null && kind == ErrorKind.LOGIN_REQUIRED)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (onRetry != null && kind != ErrorKind.PRIVATE) {
-                        OutlinedButton(onRetry, shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.retry)) }
-                    }
+                FlowRow(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (onLogin != null && kind == ErrorKind.LOGIN_REQUIRED) {
-                        Button(onLogin, shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.login)) }
+                        Button(onLogin, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.login)) }
+                    }
+                    if (onRetry != null && kind != ErrorKind.PRIVATE) {
+                        TextButton(onRetry, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text(stringResource(R.string.retry)) }
                     }
                 }
             }
@@ -214,9 +247,7 @@ private fun Countdown(until: Long, modifier: Modifier = Modifier) {
     Text(
         if (left > 0) pluralStringResource(R.plurals.retry_in, left, left) else stringResource(R.string.retry_now),
         modifier = modifier,
-        fontWeight = FontWeight.SemiBold,
-        style = MaterialTheme.typography.labelMedium,
-        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.labelLarge,
     )
 }
 
@@ -229,31 +260,10 @@ fun EmptyView(
     icon: ImageVector = Icons.Outlined.Inbox,
     @StringRes subtitle: Int? = null,
 ) {
-    Column(
-        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 36.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
-        }
-        Text(
-            stringResource(text),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (subtitle != null) {
-            Text(
-                stringResource(subtitle),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-            )
-        }
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
+        Text(stringResource(text), style = MaterialTheme.typography.titleLarge)
+        if (subtitle != null) Text(stringResource(subtitle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -267,6 +277,26 @@ fun FittingText(text: String) {
 @Composable
 fun BackButton(onClick: () -> Unit) = IconButton(onClick) {
     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+}
+
+/**
+ * Dark symbols in Android's bars where [top] and [bottom] say so, light ones otherwise. Without this they follow the theme,
+ * which is wrong on coloured and black blocks.
+ */
+@Composable
+fun BarSymbols(top: Boolean, bottom: Boolean) {
+    val view = LocalView.current
+    val window = LocalActivity.current?.window
+    val dark = MaterialTheme.colorScheme.isDark
+    DisposableEffect(window, dark, top, bottom) {
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        bars?.isAppearanceLightStatusBars = top
+        bars?.isAppearanceLightNavigationBars = bottom
+        onDispose {
+            bars?.isAppearanceLightStatusBars = !dark
+            bars?.isAppearanceLightNavigationBars = !dark
+        }
+    }
 }
 
 /** Placeholder with a light passing over it while content loads. The position is read while drawing, so nothing recomposes. */
@@ -284,22 +314,10 @@ fun Modifier.skeleton(shape: Shape = RoundedCornerShape(10.dp)): Modifier = comp
 
 /** Thumbnail with a badge telling what it is. [model] may be a URL or a gallery URI; videos show their first frame. */
 @Composable
-fun MediaThumb(model: Any?, type: MediaType, modifier: Modifier = Modifier, badge: String? = null, many: Boolean = false) {
+fun MediaThumb(model: Any?, type: MediaType, modifier: Modifier = Modifier, badge: String? = null, many: Boolean = false, badged: Boolean = true) {
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
         if (type == MediaType.AUDIO) {
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.secondaryContainer,
-                        ),
-                    ),
-                ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.MusicNote, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+            Icon(Icons.Default.MusicNote, null, Modifier.size(32.dp), tint = Brand.typeColor(type, MaterialTheme.colorScheme.isDark))
         } else {
             // Addresses of pictures expire and files get deleted. An empty square would look like it was still loading.
             var failed by remember(model) { mutableStateOf(false) }
@@ -312,10 +330,10 @@ fun MediaThumb(model: Any?, type: MediaType, modifier: Modifier = Modifier, badg
             AsyncImage(model, null, Modifier.matchParentSize(), onError = { failed = true }, contentScale = ContentScale.Crop)
         }
         val icon = if (many) Icons.Default.CollectionsBookmark else if (type == MediaType.VIDEO) Icons.Default.PlayArrow else null
-        if (icon != null || badge != null) {
+        if (badged && (icon != null || badge != null)) {
             Row(
-                Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.62f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 5.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -324,6 +342,22 @@ fun MediaThumb(model: Any?, type: MediaType, modifier: Modifier = Modifier, badg
             }
         }
     }
+}
+
+@Composable
+fun ConfirmDelete(count: Int, bytes: Long, onClose: () -> Unit, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(pluralStringResource(R.plurals.delete_title, count, count)) },
+        text = { Text(stringResource(R.string.delete_text, context.size(bytes))) },
+        confirmButton = {
+            TextButton({ onClose(); onDelete() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Text(stringResource(R.string.delete))
+            }
+        },
+        dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 fun duration(seconds: Int): String? =
@@ -342,6 +376,26 @@ fun Context.toast(@StringRes text: Int) = toast(getString(text))
 
 fun Context.toastQueued(count: Int) =
     if (count == 0) toast(R.string.already_queued) else toast(resources.getQuantityString(R.plurals.queued, count, count))
+
+/** What was copied last, as text. Android only gives it to the app in front, and tells the person each time. */
+fun Context.clipText(): String =
+    getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+
+/** Links that were copied somewhere else. Android announces every look at the clipboard, so each copy is looked at once. */
+object ClipReader {
+    private var seenAt = 0L
+
+    /** The links in what was copied since the last look. */
+    fun fresh(context: Context): List<String> {
+        val copiedAt = context.getSystemService(ClipboardManager::class.java).primaryClipDescription?.timestamp
+        return if (copiedAt == null || copiedAt == seenAt) emptyList() else links(context)
+    }
+
+    fun links(context: Context): List<String> {
+        seenAt = context.getSystemService(ClipboardManager::class.java).primaryClipDescription?.timestamp ?: 0
+        return LinkParser.findLinks(context.clipText())
+    }
+}
 
 fun Context.copy(text: String) {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SaveGram", text))
@@ -362,6 +416,23 @@ fun Context.openLink(url: String) {
 fun Context.shareFile(uri: Uri, mime: String) {
     val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     startActivity(Intent.createChooser(send, null))
+}
+
+/** Android refuses requests that are too long, and other apps rarely take more. */
+const val MAX_SHARED = 100
+
+fun Context.shareFiles(files: List<Pair<Uri, String>>) {
+    files.singleOrNull()?.let { (uri, mime) -> return shareFile(uri, mime) }
+    val kinds = files.map { (_, mime) -> mime.substringBefore('/') }.distinct()
+    val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(kinds.singleOrNull()?.let { "$it/*" } ?: "*/*")
+        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, files.mapTo(ArrayList()) { it.first }).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    startActivity(Intent.createChooser(send, null))
+}
+
+/** Lets the person choose which app makes the picture the wallpaper. */
+fun Context.setAsWallpaper(uri: Uri, mime: String) {
+    val attach = Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(uri, mime).putExtra("mimeType", mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    startActivity(Intent.createChooser(attach, null))
 }
 
 /**

@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -36,25 +35,29 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,46 +84,51 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toIntRect
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.savegram.app.R
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.AnimatedCount
+import com.savegram.app.ui.common.Avatar
 import com.savegram.app.ui.common.BackButton
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.ErrorView
 import com.savegram.app.ui.common.FittingText
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
-import com.savegram.app.ui.common.PlatformPill
+import com.savegram.app.ui.common.Pick
+import com.savegram.app.ui.common.ThumbCorner
 import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.duration
+import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.rememberDownloadGate
 import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.skeleton
+import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.common.toastQueued
 import com.savegram.app.ui.result.DoneBadge
 import com.savegram.app.ui.theme.Brand
@@ -161,6 +169,20 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
         if (nearEnd && ui.list.cursor != null && !ui.list.loading && ui.list.error == null && !ui.scanning) vm.loadMore()
     }
 
+    val pinned by vm.pinned.collectAsStateWithLifecycle()
+    val pinsFull by vm.pinsFull.collectAsStateWithLifecycle()
+    LaunchedEffect(pinsFull) {
+        if (pinsFull) context.toast(resources.getString(R.string.pins_full, PinnedPage.MAX))
+        vm.pinsFull.value = false
+    }
+    val field = Brand.field(vm.platform, MaterialTheme.colorScheme.isDark)
+    val bar = TopAppBarDefaults.topAppBarColors(
+        containerColor = field.base, scrolledContainerColor = field.base,
+        titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White,
+    )
+    // The name is large in the header; the bar only takes over once that has scrolled away.
+    val named by remember { derivedStateOf { grid.firstVisibleItemIndex > 0 } }
+
     Scaffold(
         topBar = {
             AnimatedContent(
@@ -182,26 +204,22 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
                             IconButton(vm::selectAll) { Icon(Icons.Default.SelectAll, stringResource(R.string.select_all)) }
                             IconButton(vm::invert) { Icon(Icons.Default.FlipToBack, stringResource(R.string.invert)) }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
+                        colors = bar,
                     )
                 } else {
                     TopAppBar(
                         title = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("@${vm.username}", Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                // With very large text there is only room for one of the two.
-                                if (LocalDensity.current.fontScale < 1.5f) PlatformPill(vm.platform)
+                            AnimatedVisibility(named, enter = Motion.swapIn, exit = Motion.swapOut) {
+                                Text("@${vm.username}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                             }
                         },
                         navigationIcon = { BackButton(go::back) },
                         actions = {
                             if (ui.visible.isNotEmpty() && !ui.scanning) {
-                                TextButton(vm::planAll) { Text(stringResource(R.string.download_all)) }
+                                TextButton(vm::planAll, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(stringResource(R.string.download_all)) }
                             }
                         },
+                        colors = bar,
                     )
                 }
             }
@@ -211,14 +229,16 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
                 ExtendedFloatingActionButton(
                     onClick = { vm.planSelected() },
                     icon = { Icon(Icons.Default.Download, null) },
-                    text = { Text(stringResource(R.string.download_selected, ui.selected.size)) },
-                    shape = RoundedCornerShape(18.dp),
+                    text = { Text(stringResource(R.string.download_selected, ui.selected.size), style = MaterialTheme.typography.titleMedium) },
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
             }
         },
     ) { padding ->
         PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
-            PostGrid(ui, done, grid, vm, go)
+            PostGrid(ui, done, pinned, grid, vm, go)
             AnimatedVisibility(
                 visible = ui.scanning,
                 enter = Motion.barIn,
@@ -252,7 +272,7 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: ProfileViewModel, go: Navigator) {
+private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: LazyGridState, vm: ProfileViewModel, go: Navigator) {
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     // Not [ui] itself: whatever a cell's tap refers to makes the cell compose again when it changes.
     val selecting = ui.selecting
@@ -267,18 +287,14 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         item("header", full) {
-            AnimatedContent(
-                ui.profile, transitionSpec = { Motion.swapIn togetherWith Motion.swapOut }, contentKey = { it != null }, label = "header",
-            ) { profile ->
-                if (profile != null) Header(profile, vm::downloadAvatar) else if (ui.error == null) HeaderSkeleton()
-            }
+            Header(ui.profile, vm.platform, vm.username, loading = ui.error == null, pinned, vm::togglePin, vm::downloadAvatar)
         }
         ui.error?.let { kind ->
             item("error", full) { ErrorView(kind, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), retryAt = ui.retryAt, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
         }
         if (ui.profile != null && !ui.profile.isPrivate) {
             item("tabs", full) {
-                PrimaryTabRow(vm.tabs.indexOf(ui.tab)) {
+                PrimaryTabRow(vm.tabs.indexOf(ui.tab), containerColor = MaterialTheme.colorScheme.surface) {
                     vm.tabs.forEach { tab ->
                         val label = when {
                             tab == ProfileTab.POSTS && vm.platform == Platform.TIKTOK -> R.string.tab_videos
@@ -286,7 +302,10 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                             tab == ProfileTab.REELS && vm.platform == Platform.FACEBOOK -> R.string.tab_videos
                             else -> tab.label
                         }
-                        Tab(tab == ui.tab, { vm.show(tab) }, text = { FittingText(stringResource(label)) })
+                        Tab(
+                            tab == ui.tab, { vm.show(tab) }, text = { FittingText(stringResource(label)) },
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -304,22 +323,25 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                             Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
-                                .border(2.dp, Brand.gradient, CircleShape)
-                                .padding(4.dp),
+                                .border(2.5.dp, Brand.platformColor(vm.platform, MaterialTheme.colorScheme.isDark), CircleShape)
+                                .padding(5.dp),
                         ) {
                             MediaThumb(highlight.coverUrl, MediaType.IMAGE, Modifier.fillMaxSize().clip(CircleShape))
                         }
-                        Text(highlight.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Text(highlight.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                         if (highlight.count > 0) {
                             Text("${highlight.count}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             } else {
+                if (ui.tab == ProfileTab.POSTS && ui.fresh.isNotEmpty() && !selecting) {
+                    item("fresh", full) { FreshBar(ui.fresh.size, vm::selectFresh, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
+                }
                 item("filters", full) { Filters(ui.filter, dated = vm.platform != Platform.FACEBOOK, vm::setFilter) }
                 itemsIndexed(ui.visible, key = { _, it -> it.id }) { index, post ->
                     PostCell(
-                        post, selecting, post.id in ui.selected, post.savedIn(done),
+                        post, selecting, post.id in ui.selected, post.savedIn(done), post.id in ui.fresh,
                         Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index).pressable {
                             when {
                                 press.long -> Unit
@@ -342,7 +364,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                     }
                 }
             }
-            if (list.loading) items(if (list.posts.isEmpty()) 12 else 3, key = { "s$it" }) { Box(Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).aspectRatio(1f).skeleton(RoundedCornerShape(6.dp))) }
+            if (list.loading) items(if (list.posts.isEmpty()) 12 else 3, key = { "s$it" }) { Box(Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).aspectRatio(1f).skeleton(RectangleShape)) }
             val empty = if (ui.tab == ProfileTab.HIGHLIGHTS) ui.highlights.isEmpty() else ui.visible.isEmpty()
             if (list.complete && empty) item("empty", full) { EmptyView(R.string.nothing_here, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), icon = Icons.Outlined.Collections) }
         }
@@ -390,68 +412,83 @@ private fun Modifier.dragToSelect(grid: LazyGridState, ui: ProfileUi, vm: Profil
     }
 }
 
+/** Everything that belongs to the page as a whole, on the colour of its platform. */
 @Composable
-private fun Header(profile: Profile, onAvatar: () -> Unit) {
-    val dark = MaterialTheme.colorScheme.isDark
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(
-                Modifier
-                    .size(88.dp)
-                    .border(2.5.dp, Brand.gradient, CircleShape)
-                    .padding(4.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onAvatar),
-            ) {
-                AsyncImage(
-                    profile.avatarUrl,
-                    stringResource(R.string.download_avatar),
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentScale = ContentScale.Crop,
+private fun Header(
+    profile: Profile?, platform: Platform, username: String, loading: Boolean, pinned: Boolean?, onPin: () -> Unit, onAvatar: () -> Unit,
+) {
+    val field = Brand.field(platform, MaterialTheme.colorScheme.isDark)
+    val faint = Color.White.copy(alpha = 0.88f)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(field.base)
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Avatar(
+                profile?.avatarUrl, username,
+                Modifier.size(88.dp).clip(CircleShape).background(Color.White).padding(3.dp).then(if (profile == null) Modifier else Modifier.clip(CircleShape).clickable(onClick = onAvatar)),
+                stringResource(R.string.download_avatar),
+            )
+            Column(Modifier.weight(1f)) {
+                val name = profile?.fullName?.ifBlank { null }
+                Text(
+                    name ?: "@$username", color = Color.White, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
                 )
-            }
-            Surface(
-                Modifier.weight(1f),
-                shape = RoundedCornerShape(18.dp),
-                color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            ) {
-                FlowRow(
-                    Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly, verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Stat(profile.posts, R.string.stat_posts)
-                    Stat(profile.followers, R.string.stat_followers)
-                    Stat(profile.following, R.string.stat_following)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(platformIcon(platform), null, Modifier.size(14.dp), tint = faint)
+                    Text(if (name == null) platform.label else "@$username", color = faint, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        if (profile.fullName.isNotBlank()) Text(profile.fullName, style = MaterialTheme.typography.titleMedium)
-        if (profile.bio.isNotBlank()) {
-            Text(profile.bio, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 5, overflow = TextOverflow.Ellipsis)
+        // As high as it will be, so that nothing below moves when the page arrives.
+        if (profile != null || loading) FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat(profile?.posts, R.string.stat_posts)
+            Stat(profile?.followers, R.string.stat_followers)
+            Stat(profile?.following, R.string.stat_following)
         }
-        FilledTonalButton(onAvatar, shape = RoundedCornerShape(14.dp)) {
-            Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-            Text(stringResource(R.string.download_avatar), Modifier.padding(start = 6.dp))
+        if (!profile?.bio.isNullOrBlank()) {
+            Text(profile.bio, color = faint, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        }
+        if (profile != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val on = pinned == true
+            Pill(
+                stringResource(if (on) R.string.pinned else R.string.pin), if (on) Icons.Default.Check else Icons.Default.PushPin,
+                if (on) Color.White.copy(alpha = 0.2f) else Color.White, if (on) Color.White else field.base, enabled = pinned != null, onPin,
+            )
+            Pill(stringResource(R.string.download_avatar), Icons.Default.AccountCircle, Color.White.copy(alpha = 0.2f), Color.White, enabled = true, onAvatar)
         }
     }
 }
 
 @Composable
-private fun Stat(value: Long, label: Int) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(if (value < 0) "–" else NumberFormat.getInstance().format(value), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Pill(text: String, icon: ImageVector, color: Color, onColor: Color, enabled: Boolean, onClick: () -> Unit) = Button(
+    onClick, Modifier.heightIn(min = 44.dp), enabled, CircleShape,
+    ButtonDefaults.buttonColors(color, onColor, color, onColor), contentPadding = PaddingValues(horizontal = 18.dp),
+) {
+    Icon(icon, null, Modifier.padding(end = 8.dp).size(18.dp))
+    Text(text)
 }
 
-/** Same places and sizes as [Header], so that nothing moves when the profile arrives. */
 @Composable
-private fun HeaderSkeleton() = Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(88.dp).skeleton(CircleShape))
-        Box(Modifier.weight(1f).height(56.dp).skeleton(RoundedCornerShape(18.dp)))
+private fun Stat(value: Long?, label: Int) = Column {
+    val number = if (value == null || value < 0) "–" else NumberFormat.getInstance().format(value)
+    Text(number, color = Color.White, style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(label), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun FreshBar(count: Int, onPick: () -> Unit, modifier: Modifier) = Surface(
+    modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp), shape = CircleShape,
+    color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+) {
+    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(pluralStringResource(R.plurals.new_posts, count, count), Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
+        TextButton(onPick, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer)) {
+            Text(stringResource(R.string.new_posts_pick), style = MaterialTheme.typography.titleSmall)
+        }
     }
-    Box(Modifier.fillMaxWidth(0.45f).height(22.dp).skeleton(RoundedCornerShape(8.dp)))
-    Box(Modifier.fillMaxWidth(0.5f).height(48.dp).padding(vertical = 4.dp).skeleton(RoundedCornerShape(14.dp)))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -467,27 +504,15 @@ private fun Filters(filter: Filter, dated: Boolean, onChange: (Filter) -> Unit) 
             Triple(MediaType.IMAGE, R.string.filter_photos, Icons.Default.Image),
             Triple(MediaType.VIDEO, R.string.filter_videos, Icons.Default.Videocam),
         ).forEach { (type, label, icon) ->
-            FilterChip(
-                selected = filter.type == type,
-                onClick = { onChange(filter.copy(type = type)) },
-                label = { Text(stringResource(label)) },
-                leadingIcon = icon?.let { { Icon(it, null, Modifier.size(16.dp)) } },
-                shape = CircleShape,
-            )
+            Pick(filter.type == type, stringResource(label), icon) { onChange(filter.copy(type = type)) }
         }
         // Without dates this would hide everything.
-        if (dated) FilterChip(
-            filter.from != null, { if (filter.from != null) onChange(filter.copy(from = null, to = null)) else dates = true },
-            { Text(stringResource(R.string.filter_date)) },
-            leadingIcon = { Icon(Icons.Default.DateRange, null, Modifier.size(16.dp)) },
-            shape = CircleShape,
-        )
-        FilterChip(
-            filter.oldestFirst, { onChange(filter.copy(oldestFirst = !filter.oldestFirst)) },
-            { Text(stringResource(if (filter.oldestFirst) R.string.sort_oldest else R.string.sort_newest)) },
-            leadingIcon = { Icon(Icons.Default.SwapVert, null, Modifier.size(16.dp)) },
-            shape = CircleShape,
-        )
+        if (dated) Pick(filter.from != null, stringResource(R.string.filter_date), Icons.Default.DateRange) {
+            if (filter.from != null) onChange(filter.copy(from = null, to = null)) else dates = true
+        }
+        Pick(filter.oldestFirst, stringResource(if (filter.oldestFirst) R.string.sort_oldest else R.string.sort_newest), Icons.Default.SwapVert) {
+            onChange(filter.copy(oldestFirst = !filter.oldestFirst))
+        }
     }
     if (dates) {
         val state = rememberDateRangePickerState()
@@ -514,10 +539,10 @@ private fun Filters(filter: Filter, dated: Boolean, onChange: (Filter) -> Unit) 
 private const val DAY_MS = 86_400_000L
 
 @Composable
-private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, done: Boolean, modifier: Modifier) {
+private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, done: Boolean, fresh: Boolean, modifier: Modifier) {
     val first = post.items.first()
     val picked = animateFloatAsState(if (selected) 1f else 0f, Motion.touch, label = "picked")
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(ThumbCorner)
     Box(modifier.aspectRatio(1f)) {
         val shrink = Modifier
             .graphicsLayer {
@@ -528,7 +553,6 @@ private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, don
             }
             .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
         MediaThumb(post.thumbnailUrl, first.type, shrink.fillMaxSize(), duration(first.durationSec), many = post.fileCount > 1)
-        if (selected) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)))
         if (selecting) {
             Box(
                 Modifier
@@ -548,6 +572,14 @@ private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, don
             }
         }
         if (done) DoneBadge(Modifier.align(Alignment.TopStart))
+        if (fresh) {
+            Text(
+                stringResource(R.string.new_badge),
+                Modifier.align(Alignment.BottomStart).padding(5.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.tertiaryContainer)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.labelMedium,
+            )
+        }
     }
 }
 
@@ -555,12 +587,12 @@ private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, don
 private fun ScanBar(found: Int, onStop: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         modifier.padding(16.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.inverseSurface,
         shadowElevation = 6.dp,
     ) {
         Row(
-            Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

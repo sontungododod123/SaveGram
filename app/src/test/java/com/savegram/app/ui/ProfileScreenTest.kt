@@ -20,14 +20,17 @@ import com.savegram.app.domain.model.MediaItem
 import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.MediaRepository
+import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.profile.ProfileScreen
 import com.savegram.app.ui.profile.ProfileViewModel
+import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -35,7 +38,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class, qualifiers = "vi-w411dp-h891dp")
@@ -67,8 +69,13 @@ class ProfileScreenTest {
         override val settings = flowOf(AppSettings())
     }
 
+    private val pages = object : PageRepository by unused() {
+        override val pages = flowOf(emptyList<PinnedPage>())
+        override suspend fun visit(username: String, profile: Profile, posts: List<MediaPost>) = emptySet<String>()
+    }
+
     @Test fun olderPostsWaitForTheFirstScroll() {
-        val vm = ProfileViewModel(SavedStateHandle(mapOf("platform" to "INSTAGRAM", "username" to "demo")), media, downloads, settings)
+        val vm = ProfileViewModel(SavedStateHandle(mapOf("platform" to "INSTAGRAM", "username" to "demo")), media, downloads, settings, pages)
         compose.setContent { MaterialTheme { ProfileScreen(Navigator(NavController(compose.activity)), vm) } }
         compose.waitForIdle()
         assertEquals("opening the profile must not use the account", listOf<String?>(null), asked)

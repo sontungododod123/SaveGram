@@ -12,13 +12,12 @@
     <string name="done">Done</string>
     <string name="download">Download</string>
     <string name="more">More</string>
-    <string name="no">No</string>
     <string name="ok">OK</string>
-    <string name="paste">Paste</string>
+    <string name="paste">Paste link</string>
     <string name="pause">Pause</string>
     <string name="pause_all">Pause all</string>
     <string name="resume">Resume</string>
-    <string name="resume_all">Resume all</string>
+    <string name="resume_all">Resume</string>
     <string name="retry">Try again</string>
     <string name="share">Share</string>
     <string name="stop">Stop</string>
@@ -26,16 +25,13 @@
     <string name="no_app">No app can open this link</string>
     <string name="storage_denied">Storage permission is needed to save files to the gallery</string>
 
-    <string name="home_hint">Paste TikTok, Instagram or Facebook links, one per line. Enter a @username to scan a whole profile.</string>
-    <string name="clip_question">Download this link?</string>
     <string name="searches">Recent searches</string>
     <string name="searches_clear">Clear all</string>
     <string name="searches_forget">Remove from search history</string>
-    <string name="recent">Recent activity</string>
     <string name="recent_empty">No downloads yet</string>
     <string name="which_platform">Which platform is this account on?</string>
 
-    <string name="retry_failed">Retry failed files</string>
+    <string name="retry_failed">Try again</string>
     <string name="waiting_wifi">Waiting for Wi-Fi because “Wi-Fi only” is on</string>
     <string name="waiting_network">Waiting for a connection, downloads will go on by themselves</string>
     <string name="viewer_gone">The file cannot be opened. It may have been deleted from the device.</string>
@@ -47,7 +43,6 @@
 
     <string name="open_source">Open original link</string>
     <string name="copy_caption">Copy caption</string>
-    <string name="copy_hashtags">Copy hashtags</string>
     <string name="download_again">Download again</string>
     <string name="remove_entry">Remove from history</string>
     <string name="delete_file">Delete file</string>
@@ -56,7 +51,7 @@
     <string name="select_all">Select all</string>
     <string name="select_none">Select none</string>
     <string name="invert">Invert selection</string>
-    <string name="download_selected">Download selected (%1$d)</string>
+    <string name="download_selected">Download %1$d</string>
     <string name="selected_count">%1$d selected</string>
     <string name="scan_profile">Scan everything by @%1$s</string>
     <string name="already_saved">Already saved</string>
@@ -93,7 +88,7 @@
 
     <string name="search_hint">Search by name or caption</string>
     <string name="history_empty">History is empty</string>
-    <string name="library_empty">No saved files yet</string>
+    <string name="library_empty">Nothing saved yet</string>
 
     <string name="login">Log in</string>
     <string name="login_to">Log in to %1$s</string>
@@ -203,4 +198,108 @@
         <item quantity="one">Download %1$d file, about %2$s? Files saved before are skipped.</item>
         <item quantity="other">Download %1$d files, about %2$s? Files saved before are skipped.</item>
     </plurals>
+
+    <string name="home_title">Paste a link,\nkeep the file.</string>
+    <string name="home_intro">TikTok, Instagram, Facebook. Type a @name to see a whole page.</string>
+    <string name="home_ready">Tap Download to preview and choose files.</string>
+    <string name="home_from_clip">The link you just copied. Tap Download to preview.</string>
+    <string name="input_label">Link or @name</string>
+    <string name="found_page">Page of\n@%1$s</string>
+    <string name="found_post_by">Post by\n@%1$s</string>
+    <string name="found_story">Story of\n@%1$s</string>
+    <string name="found_post">Post on\n%1$s</string>
+    <string name="found_story_on">Story on\n%1$s</string>
+    <string name="found_highlight">Highlight on\n%1$s</string>
+    <plurals name="found_links">
+        <item quantity="one">%1$d link\nready</item>
+        <item quantity="other">%1$d links\nready</item>
+    </plurals>
+    <string name="home_empty_hint">In TikTok, Instagram or Facebook, tap Share and choose SaveGram. Or copy a link and come back here.</string>
+    <string name="part_running">Downloading</string>
+    <string name="part_stopped">Not finished</string>
+    <string name="part_saved">Just saved</string>
+    <string name="see_all">See all</string>
+    <plurals name="files_left">
+        <item quantity="one">%1$d file left</item>
+        <item quantity="other">%1$d files left</item>
+    </plurals>
+    <plurals name="files_left_speed">
+        <item quantity="one">%1$d file left, %2$s/s</item>
+        <item quantity="other">%1$d files left, %2$s/s</item>
+    </plurals>
+    <string name="pages">Pinned pages</string>
+    <string name="pages_check">Find new posts</string>
+    <string name="pages_checking">Looking at page %1$d of %2$d</string>
+    <string name="pages_none_new">No new posts yet</string>
+    <plurals name="pages_new">
+        <item quantity="one">%1$d page has new posts</item>
+        <item quantity="other">%1$d pages have new posts</item>
+    </plurals>
+    <plurals name="page_fresh">
+        <item quantity="one">%1$s, %2$d new post</item>
+        <item quantity="other">%1$s, %2$d new posts</item>
+    </plurals>
+    <string name="pin">Pin page</string>
+    <string name="pinned">Pinned</string>
+    <string name="pins_full">You can pin up to %1$d pages. Unpin one first.</string>
+    <plurals name="new_posts">
+        <item quantity="one">%1$d new post since last time</item>
+        <item quantity="other">%1$d new posts since last time</item>
+    </plurals>
+    <string name="new_posts_pick">Select</string>
+    <string name="new_badge">New</string>
+    <string name="delete">Delete</string>
+    <plurals name="delete_title">
+        <item quantity="one">Delete %1$d file?</item>
+        <item quantity="other">Delete %1$d files?</item>
+    </plurals>
+    <string name="delete_text">Frees %1$s. Deleted files leave the gallery and cannot be restored.</string>
+    <plurals name="delete_failed">
+        <item quantity="one">%1$d file could not be deleted</item>
+        <item quantity="other">%1$d files could not be deleted</item>
+    </plurals>
+    <string name="deleted">Deleted</string>
+    <string name="search_library">Search by page or file name</string>
+    <string name="library_no_match">No matching files</string>
+    <string name="library_empty_hint">Photos and videos you download show up here and in your gallery app.</string>
+    <plurals name="library_used">
+        <item quantity="one">%1$d file on this phone</item>
+        <item quantity="other">%1$d files on this phone</item>
+    </plurals>
+    <string name="order_page">By page</string>
+    <string name="order_month">By month</string>
+    <string name="order_size">Largest</string>
+    <string name="selected_size">%1$d selected, %2$s</string>
+    <string name="share_limit">You can share up to %1$d files at a time</string>
+    <string name="search">Search</string>
+    <string name="info">Details</string>
+    <string name="wallpaper">Wallpaper</string>
+    <string name="save_frame">Save frame</string>
+    <string name="frame_saved">Frame saved as a photo in your library</string>
+    <string name="frame_failed">This frame could not be saved</string>
+    <string name="info_name">File name</string>
+    <string name="info_size">Size</string>
+    <string name="info_shape">Dimensions</string>
+    <string name="info_saved">Saved</string>
+    <string name="info_posted">Posted</string>
+    <string name="info_caption">Caption</string>
+    <string name="paste_none">No TikTok, Instagram or Facebook link was copied</string>
+    <string name="shortcut_paste">Download copied link</string>
+    <string name="tile_label">Get link</string>
+    <string name="tile_add">Add a button to Quick Settings</string>
+    <string name="tile_add_hint">Copy a link, pull down the notification shade and tap the button.</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="download_selected_size">Download %1$d, about %2$s</string>
+    <plurals name="files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="select_all_of">Select everything in %1$s</string>
+    <string name="delete_failed_one">This file could not be deleted</string>
+    <string name="open_page">Open this page</string>
+    <string name="whole_page">Whole page</string>
+    <string name="hashtags">Hashtags</string>
+    <string name="source">Link</string>
+    <string name="shortcut_paste_short">Paste and get</string>
 </resources>

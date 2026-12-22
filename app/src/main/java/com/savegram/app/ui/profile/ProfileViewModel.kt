@@ -16,6 +16,7 @@ import com.savegram.app.domain.model.tabs
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
+import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,6 +77,8 @@ data class ProfileUi(
     val plan: Plan? = null,
     /** The posts of [list] that pass [filter]. */
     val visible: List<MediaPost> = emptyList(),
+    /** Ids of the posts that were not there when this pinned page was opened the last time. */
+    val fresh: Set<String> = emptySet(),
 ) {
     val list: Listing get() = lists[tab] ?: Listing()
 }
@@ -85,6 +89,7 @@ class ProfileViewModel @Inject constructor(
     private val media: MediaRepository,
     private val downloads: DownloadRepository,
     private val settings: SettingsRepository,
+    private val pages: PageRepository,
 ) : ViewModel() {
     val platform = Platform.valueOf(state.get<String>("platform")!!)
     val username: String = state.get<String>("username")!!
@@ -94,8 +99,14 @@ class ProfileViewModel @Inject constructor(
     val ui: StateFlow<ProfileUi> = _ui
     val downloaded = downloads.downloadedKeys.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    /** Null until it is known. */
+    val pinned = pages.pages.map { list -> list.any { it.isOf(platform, username) } }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** Number of files just queued; the screen shows it and sets it back to null. */
     val queued = MutableStateFlow<Int?>(null)
+
+    /** Set when there is no room for another pinned page; the screen says so and sets it back. */
+    val pinsFull = MutableStateFlow(false)
     private var scan: Job? = null
 
     /** Everything loaded since the last refresh; answers from before that would end up in the wrong place. */
@@ -108,7 +119,7 @@ class ProfileViewModel @Inject constructor(
     fun refresh() {
         round.cancel()
         round = SupervisorJob(viewModelScope.coroutineContext[Job])
-        _ui.update { ProfileUi(tab = it.tab, filter = it.filter) }
+        _ui.update { ProfileUi(tab = it.tab, filter = it.filter, fresh = it.fresh) }
         viewModelScope.launch(round) {
             try {
                 val profile = media.profile(platform, username)
@@ -145,6 +156,10 @@ class ProfileViewModel @Inject constructor(
                 change(tab) { it.copy(loading = false) }
             } else {
                 val page = media.page(profile, tab, list.cursor)
+                if (tab == ProfileTab.POSTS && list.cursor == null) {
+                    val fresh = pages.visit(username, profile, page.posts)
+                    _ui.update { it.copy(fresh = it.fresh + fresh) }
+                }
                 change(tab) { old ->
                     old.copy(posts = (old.posts + page.posts).distinctBy { it.id }, cursor = page.nextCursor, loading = false)
                 }
@@ -166,6 +181,21 @@ class ProfileViewModel @Inject constructor(
     private fun relist(edit: (ProfileUi) -> ProfileUi) = _ui.update { old -> edit(old).run { copy(visible = filter.apply(list.posts)) } }
 
     fun setFilter(filter: Filter) = relist { it.copy(filter = filter) }
+
+    fun togglePin() {
+        val profile = _ui.value.profile ?: return
+        viewModelScope.launch {
+            if (pinned.value == true) pages.unpin(platform, username)
+            else pinsFull.value = !pages.pin(username, profile, _ui.value.lists[ProfileTab.POSTS]?.takeIf { it.started && it.posts.isNotEmpty() }?.posts)
+        }
+    }
+
+    /** Ticks the new posts, whatever tab or filter hides them at the moment. */
+    fun selectFresh() {
+        if (_ui.value.tab != ProfileTab.POSTS) show(ProfileTab.POSTS)
+        relist { it.copy(filter = Filter(oldestFirst = it.filter.oldestFirst)) }
+        _ui.update { ui -> ui.copy(selecting = true, selected = ui.visible.map { it.id }.filterTo(mutableSetOf()) { it in ui.fresh }) }
+    }
 
     fun startSelecting(id: String) = _ui.update { it.copy(selecting = true, selected = it.selected + id) }
 

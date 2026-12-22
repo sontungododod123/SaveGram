@@ -146,8 +146,9 @@ app/src/main/java/com/savegram/app/
 │   ├── download/      Hàng đợi, tải tiếp bằng HTTP Range, tách audio, lưu MediaStore
 │   ├── update/        Tìm, tải và xác minh bản mới của app
 │   ├── db/ settings/ log/
+│   ├── PageRepositoryImpl.kt    Trang đã ghim, nhận ra bài mới từ lần xem trước
 │   └── MediaRepositoryImpl.kt   Chọn extractor, tự chuyển sang yt-dlp khi lỗi
-├── ui/                Mỗi màn hình một package, ViewModel nằm cùng chỗ
+├── ui/                Mỗi màn hình một package, ViewModel nằm cùng chỗ. Màu, cỡ chữ ở theme/, chuyển động ở common/Motion.kt
 └── di/                Hilt
 ```
 

@@ -202,7 +202,7 @@ class DownloadEngineTest {
         assertEquals("a second tap", 0, downloads.enqueue(listOf(request("Once1111111")), skipExisting = false))
         dao.setDone(1, "a.jpg", "image/jpeg", "content://media/1", 5, 6)
         assertEquals("saved before, but wanted again", 1, downloads.enqueue(listOf(request("Once1111111")), skipExisting = false))
-        downloads.forgetFile("content://media/1")
+        downloads.forgetFiles(listOf("content://media/1"))
         assertEquals("the deleted file does not count as saved", emptyList<String>(), dao.doneKeys().first())
         assertEquals(DownloadStatus.QUEUED, dao.status(2))
     }

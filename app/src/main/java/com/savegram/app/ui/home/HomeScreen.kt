@@ -1,57 +1,67 @@
 package com.savegram.app.ui.home
 
-import android.content.ClipboardManager
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,75 +69,62 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import com.savegram.app.R
 import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.link.LinkTarget
+import com.savegram.app.domain.model.Account
 import com.savegram.app.domain.model.DownloadStatus
+import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.HOPELESS
+import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Waiting
-import com.savegram.app.domain.repository.AccountRepository
-import com.savegram.app.domain.repository.DownloadRepository
-import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.Navigator
-import com.savegram.app.ui.common.BrandLogoBadge
+import com.savegram.app.ui.common.Avatar
+import com.savegram.app.ui.common.ClipReader
 import com.savegram.app.ui.common.EmptyView
+import com.savegram.app.ui.common.MainButton
+import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
-import com.savegram.app.ui.common.TaskActions
+import com.savegram.app.ui.common.PartTitle
 import com.savegram.app.ui.common.TaskRow
+import com.savegram.app.ui.common.ThumbCorner
 import com.savegram.app.ui.common.arriving
+import com.savegram.app.ui.common.clipText
+import com.savegram.app.ui.common.colorField
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.previews
 import com.savegram.app.ui.common.rememberEntrance
+import com.savegram.app.ui.common.sharedMedia
 import com.savegram.app.ui.common.size
+import com.savegram.app.ui.common.text
+import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
-import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-
-@HiltViewModel
-class HomeViewModel @Inject constructor(
-    private val downloads: DownloadRepository,
-    private val settings: SettingsRepository,
-    accounts: AccountRepository,
-) : ViewModel() {
-    val searches = settings.settings.map { it.searches }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val accounts = accounts.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val recent = downloads.recent().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val queue = downloads.queue
-    val waiting = downloads.waiting.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    val actions = TaskActions(viewModelScope, downloads)
-
-    /** When the last clip that was looked at had been copied. Android announces every read, so each clip is read once. */
-    var seenClipAt = 0L
-
-    fun pauseAll() = viewModelScope.launch { downloads.pauseAll() }
-    fun resumeAll() = viewModelScope.launch { downloads.resumeAll() }
-    fun retryFailed() = viewModelScope.launch { downloads.retryFailed() }
-    fun remember(links: List<String>) = viewModelScope.launch { settings.update { it.withSearches(links) } }
-    fun forget(link: String) = viewModelScope.launch { settings.update { it.copy(searches = it.searches - link) } }
-    fun forgetAll() = viewModelScope.launch { settings.update { it.copy(searches = emptyList()) } }
-}
 
 private fun link(platform: Platform, name: String) = when (platform) {
     Platform.TIKTOK -> "https://www.tiktok.com/@$name"
@@ -136,46 +133,362 @@ private fun link(platform: Platform, name: String) = when (platform) {
 }
 
 private fun label(link: String): String = when (val target = LinkParser.parse(link)) {
-    is LinkTarget.Profile -> "@${target.username} · ${target.platform.label}"
-    is LinkTarget.Story -> if (target.platform == Platform.FACEBOOK) "Story · Facebook" else "Story @${target.username}"
+    is LinkTarget.Profile -> "@${target.username}"
+    is LinkTarget.Story -> if (target.platform == Platform.FACEBOOK) "Story" else "Story @${target.username}"
     is LinkTarget.Highlight -> "Highlight ${target.id}"
-    is LinkTarget.Post -> "${target.platform.label} · ${target.username?.let { "@$it" } ?: target.id}"
+    is LinkTarget.Post -> target.username?.let { "@$it" } ?: target.id
     else -> link.substringAfter("://")
+}
+
+/** Below this height a phone lies on its side, and things have to stand next to each other. */
+private const val LOW = 480
+
+@Composable
+fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val dark = MaterialTheme.colorScheme.isDark
+    val recent by vm.recent.collectAsStateWithLifecycle()
+    val saved by vm.saved.collectAsStateWithLifecycle()
+    val pages by vm.pages.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val searches by vm.searches.collectAsStateWithLifecycle()
+    val text = vm.text
+    var invalid by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(vm) { onDispose { vm.left() } }
+    var askPlatform by remember { mutableStateOf<List<String>?>(null) }
+
+    fun open(links: List<String>) {
+        vm.remember(links)
+        // A profile needs no analysing, so the screen in between is skipped.
+        val only = links.singleOrNull()?.let(LinkParser::parse)
+        if (only is LinkTarget.Profile) go.profile(only.platform, only.username) else go.result(links.joinToString("\n"))
+    }
+
+    fun submit() {
+        val links = LinkParser.findAll(vm.text)
+        invalid = links.isEmpty()
+        if (links.isEmpty()) return
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (links.any { LinkParser.parse(it) is LinkTarget.Handle }) askPlatform = links
+        else open(links)
+    }
+
+    // Android only lets the app in front read the clipboard, and it is in front once its window has focus.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) {
+        val links = if (focused) ClipReader.fresh(context) else emptyList()
+        // What the person has typed stays; what came from the clipboard before makes room.
+        if (links.isEmpty() || (vm.text.isNotBlank() && !vm.fromClip)) return@LaunchedEffect
+        vm.text = links.joinToString("\n")
+        vm.fromClip = true
+        invalid = false
+    }
+
+    // A finished file leaves the list and joins the pictures. That is felt as well, but not when the screen opens.
+    val finishedAt = saved?.firstOrNull()?.finishedAt ?: 0
+    var felt by remember { mutableLongStateOf(Long.MAX_VALUE) }
+    LaunchedEffect(finishedAt, saved == null) {
+        if (finishedAt > felt) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (saved != null) felt = finishedAt
+    }
+
+    CheckOutcome(vm)
+    val found = remember(text) { find(text) }
+    val field = Brand.field(found?.platform, dark)
+    val list = rememberLazyListState()
+    val entrance = rememberEntrance()
+    // The finished ones have their own place, as pictures.
+    val open = remember(recent) { recent.orEmpty().filter { it.status != DownloadStatus.DONE } }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
+            item("hero") {
+                Hero(
+                    text, { vm.text = it; vm.fromClip = false; invalid = false }, found, invalid, vm.fromClip, accounts, go,
+                    Modifier.clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).colorField(field, caught = found != null),
+                    field.base,
+                    onPaste = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val copied = context.clipText().trim()
+                        vm.text = copied
+                        vm.fromClip = false
+                        invalid = copied.isNotEmpty() && find(copied) == null
+                        if (copied.isEmpty()) context.toast(R.string.paste_none)
+                    },
+                    onSubmit = ::submit,
+                )
+            }
+
+            if (open.isNotEmpty()) {
+                item("open") { OpenTitle(open, vm, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
+                itemsIndexed(open, key = { _, task -> task.id }) { index, task ->
+                    TaskRow(
+                        task, queue.progress[task.id], vm.actions, {},
+                        Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index),
+                    )
+                }
+            }
+            if (pages.isNotEmpty()) {
+                item("pages") { Pages(pages, vm, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
+            }
+            if (!saved.isNullOrEmpty()) {
+                item("saved") { Saved(saved.orEmpty(), go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
+            }
+            if (searches.isNotEmpty()) {
+                item("searches") {
+                    Searches(searches, { open(listOf(it)) }, vm::forget, vm::forgetAll, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut))
+                }
+            }
+            if (recent?.isEmpty() == true && saved?.isEmpty() == true) {
+                item("empty") { EmptyView(R.string.recent_empty, icon = Icons.Outlined.CloudDownload, subtitle = R.string.home_empty_hint) }
+            }
+        }
+        // The clock stays readable on the same colour when the block has scrolled away.
+        val scrolled by remember { derivedStateOf { list.canScrollBackward } }
+        if (scrolled) Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(field.base))
+    }
+
+    askPlatform?.let { links ->
+        AskPlatform(links, { askPlatform = null }) { platform ->
+            askPlatform = null
+            open(links.map { raw -> (LinkParser.parse(raw) as? LinkTarget.Handle)?.let { link(platform, it.username) } ?: raw })
+        }
+    }
+}
+
+@Composable
+private fun Hero(
+    text: String, onText: (String) -> Unit, found: Found?, invalid: Boolean, fromClip: Boolean, accounts: List<Account>, go: Navigator,
+    modifier: Modifier, ink: Color, onPaste: () -> Unit, onSubmit: () -> Unit,
+) {
+    val low = LocalConfiguration.current.screenHeightDp < LOW
+    // Not see-through: the lines of the mark would run through what is written there.
+    val pane by animateColorAsState(lerp(ink, Color.White, 0.2f), Motion.light, label = "pane")
+    Column(
+        modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.app_name), Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Platform.entries.forEach { AccountButton(it, accounts.find { account -> account.platform == it && account.active }, pane, go) }
+        }
+        val words: @Composable (Modifier) -> Unit = {
+            Column(it, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AnimatedContent(
+                    found?.words() ?: stringResource(R.string.home_title),
+                    transitionSpec = { Motion.swapIn togetherWith Motion.swapOut }, label = "words",
+                ) { title ->
+                    // In proportion to the letters, which shrink when a name is long.
+                    val style = MaterialTheme.typography.displaySmall.copy(lineHeight = 1.24.em)
+                    Text(
+                        title, Modifier.fillMaxWidth().height(if (low) 76.dp else 88.dp).semantics { heading() }, Color.White,
+                        TextAutoSize.StepBased(16.sp, if (low) 28.sp else style.fontSize, 1.sp), style = style, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    stringResource(if (found == null) R.string.home_intro else if (fromClip) R.string.home_from_clip else R.string.home_ready),
+                    color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall, minLines = if (low) 1 else 2,
+                )
+            }
+        }
+        val entry: @Composable (Modifier) -> Unit = {
+            Column(it, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LinkField(text, onText, invalid, pane, onSubmit)
+                if (text.isBlank()) MainButton(stringResource(R.string.paste), Icons.Default.ContentPaste, onPaste, color = Color.White, onColor = ink)
+                else MainButton(stringResource(R.string.download), Icons.Default.Download, onSubmit, color = Color.White, onColor = ink)
+            }
+        }
+        if (low) {
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                words(Modifier.weight(1f))
+                entry(Modifier.weight(1.2f))
+            }
+        } else {
+            words(Modifier.fillMaxWidth(0.72f).padding(top = 20.dp))
+            entry(Modifier.padding(top = 16.dp))
+        }
+    }
+}
+
+@Composable
+private fun LinkField(text: String, onText: (String) -> Unit, invalid: Boolean, pane: Color, onSubmit: () -> Unit) {
+    val faint = Color.White.copy(alpha = 0.85f)
+    TextField(
+        value = text,
+        onValueChange = onText,
+        modifier = Modifier.fillMaxWidth(),
+        maxLines = 4,
+        placeholder = { Text(stringResource(R.string.input_label)) },
+        // Not marked as an error for the field: its red could not be read on the coloured block.
+        supportingText = if (invalid) ({
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.ErrorOutline, null, Modifier.size(16.dp))
+                Text(stringResource(R.string.error_bad_link))
+            }
+        }) else null,
+        trailingIcon = {
+            AnimatedVisibility(text.isNotEmpty(), enter = Motion.iconIn, exit = Motion.iconOut) {
+                IconButton({ onText("") }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
+            }
+        },
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+        shape = MaterialTheme.shapes.medium,
+        colors = TextFieldDefaults.colors(
+            focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
+            focusedContainerColor = pane, unfocusedContainerColor = pane,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            focusedPlaceholderColor = faint, unfocusedPlaceholderColor = faint,
+            focusedTrailingIconColor = Color.White, unfocusedTrailingIconColor = Color.White,
+            focusedSupportingTextColor = Color.White, unfocusedSupportingTextColor = Color.White,
+        ),
+    )
+}
+
+/** Leads to the login, or to the settings once somebody is logged in. A dot tells the two apart. */
+@Composable
+private fun AccountButton(platform: Platform, account: Account?, pane: Color, go: Navigator) {
+    val label = if (account == null) stringResource(R.string.login_to, platform.label) else stringResource(R.string.logged_in_as, platform.label, account.username)
+    IconButton({ if (account == null) go.login(platform) else go.settings() }) {
+        Box(Modifier.size(38.dp).background(pane, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(platformIcon(platform), label, Modifier.size(19.dp), tint = Color.White)
+            if (account != null) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp).background(pane, CircleShape).padding(1.5.dp).background(Brand.online, CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun OpenTitle(open: List<DownloadTask>, vm: HomeViewModel, modifier: Modifier) {
+    val context = LocalContext.current
+    val left by vm.filesLeft.collectAsStateWithLifecycle()
+    val waiting by vm.waiting.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    val going = open.any { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
+    val speed = queue.bytesPerSecond
+    val reason = waiting.takeIf { going && speed == 0L }
+    val count = left.coerceAtLeast(1)
+    PartTitle(
+        stringResource(if (going) R.string.part_running else R.string.part_stopped), modifier,
+        note = when {
+            reason == Waiting.WIFI -> stringResource(R.string.waiting_wifi)
+            reason == Waiting.NETWORK -> stringResource(R.string.waiting_network)
+            !going -> null
+            speed > 0 -> pluralStringResource(R.plurals.files_left_speed, count, count, context.size(speed))
+            else -> pluralStringResource(R.plurals.files_left, count, count)
+        },
+        noteColor = if (reason == null) MaterialTheme.colorScheme.onSurfaceVariant else Brand.warningColor(MaterialTheme.colorScheme.isDark),
+    ) {
+        when {
+            going -> TextButton({ vm.pauseAll() }) { Text(stringResource(R.string.pause_all)) }
+            open.any { it.status == DownloadStatus.PAUSED } -> TextButton({ vm.resumeAll() }) { Text(stringResource(R.string.resume_all)) }
+            open.any { it.status == DownloadStatus.FAILED && it.error !in HOPELESS } -> TextButton({ vm.retryFailed() }) { Text(stringResource(R.string.retry_failed)) }
+        }
+    }
+}
+
+@Composable
+private fun Saved(saved: List<DownloadTask>, go: Navigator, modifier: Modifier) = Column(modifier) {
+    val previews = remember(saved) { saved.previews() }
+    PartTitle(stringResource(R.string.part_saved)) { TextButton(go::library) { Text(stringResource(R.string.see_all)) } }
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(saved, key = { it.id }) { task ->
+            val uri = task.outputUri ?: return@items
+            MediaThumb(
+                uri, task.type,
+                Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)
+                    .sharedMedia(uri).size(132.dp, 184.dp).clip(RoundedCornerShape(ThumbCorner))
+                    .pressable { go.viewer(previews, uri) }.semantics { contentDescription = "@${task.username}" },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Pages(pages: List<PinnedPage>, vm: HomeViewModel, go: Navigator, modifier: Modifier) = Column(modifier) {
+    val checking by vm.checking.collectAsStateWithLifecycle()
+    PartTitle(
+        stringResource(R.string.pages),
+        note = checking?.let { (page, of) -> stringResource(R.string.pages_checking, page, of) },
+    ) {
+        TextButton(vm::toggleCheck) { Text(stringResource(if (checking == null) R.string.pages_check else R.string.stop)) }
+    }
+    LazyRow(contentPadding = PaddingValues(horizontal = 14.dp)) {
+        items(pages, key = { "${it.platform}${it.username}" }) { page ->
+            PageButton(page, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) { go.profile(page.platform, page.username) }
+        }
+    }
+}
+
+@Composable
+private fun PageButton(page: PinnedPage, modifier: Modifier, onOpen: () -> Unit) {
+    // Some pages on Facebook only have a number.
+    val name = if (page.username.all(Char::isDigit) && page.name.isNotBlank()) page.name else "@${page.username}"
+    val label = if (page.fresh > 0) pluralStringResource(R.plurals.page_fresh, page.fresh, name, page.fresh) else "$name, ${page.platform.label}"
+    Column(
+        modifier.pressable(onClick = onOpen).padding(horizontal = 6.dp, vertical = 4.dp).width(76.dp).clearAndSetSemantics { contentDescription = label },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box {
+            Avatar(
+                page.avatarUrl, page.username,
+                Modifier.size(72.dp).border(2.5.dp, Brand.platformColor(page.platform, MaterialTheme.colorScheme.isDark), CircleShape).padding(5.dp),
+            )
+            if (page.fresh > 0) {
+                // The check only reads the first page of a list, so large numbers would not be true.
+                Text(
+                    if (page.fresh > 9) "9+" else "${page.fresh}",
+                    Modifier.align(Alignment.TopEnd).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.tertiaryContainer).widthIn(min = 22.dp).padding(horizontal = 5.dp, vertical = 3.dp),
+                    MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Says how looking for new posts ended. */
+@Composable
+private fun CheckOutcome(vm: HomeViewModel) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val checked by vm.checked.collectAsStateWithLifecycle()
+    LaunchedEffect(checked) {
+        val result = checked ?: return@LaunchedEffect
+        when {
+            result.problem != null -> context.toast(result.problem.text)
+            result.pages == 0 -> context.toast(R.string.pages_none_new)
+            else -> context.toast(resources.getQuantityString(R.plurals.pages_new, result.pages, result.pages))
+        }
+        vm.checked.value = null
+    }
 }
 
 @Composable
 private fun Searches(links: List<String>, onOpen: (String) -> Unit, onForget: (String) -> Unit, onClear: () -> Unit, modifier: Modifier) {
     val dark = MaterialTheme.colorScheme.isDark
     Column(modifier) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.searches), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClear) { Text(stringResource(R.string.searches_clear)) }
-        }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PartTitle(stringResource(R.string.searches)) { TextButton(onClear) { Text(stringResource(R.string.searches_clear)) } }
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(links, key = { it }) { link ->
-                val target = LinkParser.parse(link)
-                val profile = target is LinkTarget.Profile
-                val tint = when (target) {
-                    is LinkTarget.Profile -> Brand.platformColor(target.platform, dark)
-                    is LinkTarget.Post -> Brand.platformColor(target.platform, dark)
-                    is LinkTarget.Story -> Brand.platformColor(target.platform, dark)
-                    else -> MaterialTheme.colorScheme.primary
-                }
+                val target = remember(link) { LinkParser.parse(link) }
+                val platform = target?.site
                 InputChip(
                     selected = false,
                     onClick = { onOpen(link) },
                     shape = CircleShape,
-                    colors = InputChipDefaults.inputChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    border = InputChipDefaults.inputChipBorder(
-                        enabled = true,
-                        selected = false,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    ),
+                    colors = InputChipDefaults.inputChipColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, labelColor = MaterialTheme.colorScheme.onSurface),
+                    border = null,
                     label = { Text(label(link), Modifier.widthIn(max = 220.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut),
-                    leadingIcon = { Icon(if (profile) Icons.Default.AccountCircle else Icons.Default.Link, null, Modifier.size(18.dp), tint = tint) },
+                    leadingIcon = {
+                        Icon(
+                            if (platform != null) platformIcon(platform) else if (target is LinkTarget.Handle) Icons.Default.AccountCircle else Icons.Default.Link,
+                            platform?.label, Modifier.size(18.dp), tint = platform?.let { Brand.platformColor(it, dark) } ?: MaterialTheme.colorScheme.primary,
+                        )
+                    },
                     trailingIcon = {
                         IconButton({ onForget(link) }, Modifier.size(28.dp)) {
                             Icon(Icons.Default.Clear, stringResource(R.string.searches_forget), Modifier.size(16.dp))
@@ -188,320 +501,31 @@ private fun Searches(links: List<String>, onOpen: (String) -> Unit, onForget: (S
 }
 
 @Composable
-fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
+private fun AskPlatform(links: List<String>, onClose: () -> Unit, onChoose: (Platform) -> Unit) {
     val dark = MaterialTheme.colorScheme.isDark
-    val recent by vm.recent.collectAsStateWithLifecycle()
-    val queue by vm.queue.collectAsStateWithLifecycle()
-    val waiting by vm.waiting.collectAsStateWithLifecycle()
-    val accounts by vm.accounts.collectAsStateWithLifecycle()
-    val searches by vm.searches.collectAsStateWithLifecycle()
-    var text by rememberSaveable { mutableStateOf("") }
-    var invalid by rememberSaveable { mutableStateOf(false) }
-    var focusedInput by remember { mutableStateOf(false) }
-    var clip by remember { mutableStateOf<String?>(null) }
-    var askPlatform by remember { mutableStateOf<List<String>?>(null) }
-
-    val clipboard = context.getSystemService(ClipboardManager::class.java)
-    fun clipText(): String = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-
-    fun open(links: List<String>) {
-        vm.remember(links)
-        // A profile needs no analysing, so the screen in between is skipped.
-        val only = links.singleOrNull()?.let(LinkParser::parse)
-        if (only is LinkTarget.Profile) go.profile(only.platform, only.username) else go.result(links.joinToString("\n"))
-    }
-
-    fun submit(input: String) {
-        val links = LinkParser.findAll(input)
-        invalid = links.isEmpty()
-        if (links.isEmpty()) return
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (links.any { LinkParser.parse(it) is LinkTarget.Handle }) askPlatform = links
-        else open(links)
-    }
-
-    // Android only lets the app in front read the clipboard, and it is in front once its window has focus.
-    val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(focused) {
-        val copiedAt = clipboard.primaryClipDescription?.timestamp
-        if (!focused || copiedAt == null || copiedAt == vm.seenClipAt) return@LaunchedEffect
-        vm.seenClipAt = copiedAt
-        clip = LinkParser.findLinks(clipText()).joinToString("\n").ifEmpty { null }
-    }
-
-    val cardBorder by animateColorAsState(
-        when {
-            invalid -> MaterialTheme.colorScheme.error
-            focusedInput -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.which_platform)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    links.filter { LinkParser.parse(it) is LinkTarget.Handle }.joinToString(", ") { "@" + it.removePrefix("@") },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Platform.entries.forEach { platform ->
+                    Surface(shape = CircleShape, color = Brand.field(platform, dark).base, contentColor = Color.White) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onChoose(platform) }.padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(platformIcon(platform), null, Modifier.size(20.dp))
+                            Text(platform.label, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+            }
         },
-        label = "inputBorder",
+        confirmButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
     )
-    val runningTasks = recent.any { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
-
-    // The button lights up once there is something it can download.
-    val ready = remember(text) { LinkParser.findAll(text).isNotEmpty() }
-    val scheme = MaterialTheme.colorScheme
-    val glow = animateFloatAsState(if (ready) 1f else 0f, Motion.touch, label = "ready")
-    val buttonColor by animateColorAsState(if (ready) scheme.primary else scheme.primaryContainer, Motion.light, label = "button")
-    val buttonText by animateColorAsState(if (ready) scheme.onPrimary else scheme.onPrimaryContainer, Motion.light, label = "buttonText")
-    val entrance = rememberEntrance()
-
-    LazyColumn(
-        Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 20.dp),
-    ) {
-        item {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BrandLogoBadge(42.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            stringResource(R.string.home_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Platform.entries.forEach { platform ->
-                        val account = accounts.find { it.platform == platform && it.active }
-                        val accent = Brand.platformColor(platform, dark)
-                        Surface(
-                            modifier = Modifier.pressable { if (account == null) go.login(platform) else go.settings() },
-                            shape = CircleShape,
-                            color = if (account != null) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(
-                                1.dp,
-                                if (account != null) accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            ),
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    if (account == null) platformIcon(platform) else Icons.Default.CheckCircle,
-                                    null,
-                                    Modifier.size(15.dp),
-                                    tint = if (account == null) accent else Brand.successColor(dark),
-                                )
-                                Text(
-                                    if (account == null) stringResource(R.string.login_to, platform.label)
-                                    else stringResource(R.string.logged_in_as, platform.label, account.username),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (account == null) MaterialTheme.colorScheme.onSurface else accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(if (focusedInput || invalid) 1.5.dp else 1.dp, cardBorder),
-                    shadowElevation = if (dark) 0.dp else 2.dp,
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = text,
-                            onValueChange = { text = it; invalid = false },
-                            modifier = Modifier.fillMaxWidth().onFocusChanged { focusedInput = it.isFocused },
-                            minLines = 2,
-                            maxLines = 5,
-                            placeholder = { Text(stringResource(R.string.input_placeholder)) },
-                            isError = invalid,
-                            supportingText = if (invalid) ({ Text(stringResource(R.string.error_bad_link)) }) else null,
-                            trailingIcon = {
-                                AnimatedVisibility(text.isNotEmpty(), enter = Motion.iconIn, exit = Motion.iconOut) {
-                                    IconButton({ text = ""; invalid = false }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
-                                }
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f),
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f),
-                                focusedBorderColor = Color.Transparent,
-                                unfocusedBorderColor = Color.Transparent,
-                                errorBorderColor = Color.Transparent,
-                            ),
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FilledTonalButton(
-                                {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    text = clipText()
-                                    invalid = false
-                                },
-                                Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Icon(Icons.Default.ContentPaste, null, Modifier.size(18.dp))
-                                Text(stringResource(R.string.paste), Modifier.padding(start = 8.dp))
-                            }
-                            Button(
-                                { submit(text) },
-                                Modifier.weight(1f).height(48.dp).graphicsLayer {
-                                    // Swells while it lights up and is back to its size at the end.
-                                    scaleX = 1f + 0.2f * glow.value * (1f - glow.value)
-                                    scaleY = scaleX
-                                    shadowElevation = 6.dp.toPx() * glow.value.coerceAtLeast(0f)
-                                    shape = RoundedCornerShape(14.dp)
-                                    spotShadowColor = scheme.primary
-                                },
-                                enabled = text.isNotBlank(),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = buttonColor, contentColor = buttonText),
-                            ) {
-                                Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                                Text(stringResource(R.string.download), Modifier.padding(start = 8.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item("clip") {
-            AnimatedVisibility(visible = clip != null, enter = Motion.revealIn, exit = Motion.revealOut) {
-                clip?.let { found ->
-                    Surface(
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    ) {
-                        Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(
-                                Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Default.Link, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.clip_question), style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    found,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Row(Modifier.align(Alignment.End)) {
-                                    TextButton({ clip = null }) { Text(stringResource(R.string.no)) }
-                                    TextButton({ clip = null; submit(found) }) { Text(stringResource(R.string.download)) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (searches.isNotEmpty()) {
-            item("searches") {
-                Searches(searches, { open(listOf(it)) }, vm::forget, vm::forgetAll, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut))
-            }
-        }
-
-        item("speed") {
-            val speed = queue.bytesPerSecond
-            AnimatedVisibility(visible = runningTasks && (speed > 0 || waiting != null), enter = Motion.revealIn, exit = Motion.revealOut) {
-                Surface(
-                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val reason = waiting.takeIf { speed == 0L }
-                        Icon(if (reason == null) Icons.Default.Download else Icons.Default.WifiOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            when (reason) {
-                                null -> "${context.size(speed)}/s"
-                                Waiting.WIFI -> stringResource(R.string.waiting_wifi)
-                                Waiting.NETWORK -> stringResource(R.string.waiting_network)
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-        }
-
-        item("recent") {
-            Row(
-                Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.recent), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (runningTasks) {
-                    TextButton({ vm.pauseAll() }) { Text(stringResource(R.string.pause_all)) }
-                } else if (recent.any { it.status == DownloadStatus.PAUSED }) {
-                    TextButton({ vm.resumeAll() }) { Text(stringResource(R.string.resume_all)) }
-                } else if (recent.any { it.status == DownloadStatus.FAILED && it.error !in HOPELESS }) {
-                    TextButton({ vm.retryFailed() }) { Text(stringResource(R.string.retry_failed)) }
-                }
-            }
-        }
-
-        if (recent.isEmpty()) item { EmptyView(R.string.recent_empty, icon = Icons.Outlined.CloudDownload) }
-        itemsIndexed(recent, key = { _, task -> task.id }) { index, task ->
-            TaskRow(task, queue.progress[task.id], vm.actions, { go.viewer(recent.previews(), it) }, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index))
-        }
-    }
-
-    askPlatform?.let { links ->
-        fun choose(platform: Platform) {
-            askPlatform = null
-            open(links.map { raw -> (LinkParser.parse(raw) as? LinkTarget.Handle)?.let { link(platform, it.username) } ?: raw })
-        }
-        AlertDialog(
-            onDismissRequest = { askPlatform = null },
-            title = { Text(stringResource(R.string.which_platform)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        links.filter { LinkParser.parse(it) is LinkTarget.Handle }.joinToString(", ") { "@" + it.removePrefix("@") },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Platform.entries.forEach { platform ->
-                        val accent = Brand.platformColor(platform, dark)
-                        Surface(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { choose(platform) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = accent.copy(alpha = 0.12f),
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon(platformIcon(platform), null, Modifier.size(20.dp), tint = accent)
-                                Text(platform.label, style = MaterialTheme.typography.titleSmall, color = accent)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton({ askPlatform = null }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
 }

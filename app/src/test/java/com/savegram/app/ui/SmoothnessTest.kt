@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.NavController
+import com.savegram.app.data.download.MediaSaver
 import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppSettings
@@ -27,6 +28,7 @@ import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.MediaVariant
+import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
@@ -34,6 +36,7 @@ import com.savegram.app.domain.model.QueueSnapshot
 import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.MediaRepository
+import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.fakeImages
 import com.savegram.app.ui.history.HistoryScreen
@@ -89,6 +92,11 @@ class SmoothnessTest {
         override val settings = flowOf(AppSettings())
     }
 
+    private val pages = object : PageRepository by unused() {
+        override val pages = flowOf(emptyList<PinnedPage>())
+        override suspend fun visit(username: String, profile: Profile, posts: List<MediaPost>) = emptySet<String>()
+    }
+
     @Before fun watch() {
         fakeImages()
         Composer.setTracer(object : CompositionTracer {
@@ -115,7 +123,7 @@ class SmoothnessTest {
     }
 
     @Test fun tickingOnePostLeavesTheOthersAlone() {
-        val vm = ProfileViewModel(SavedStateHandle(mapOf("platform" to "INSTAGRAM", "username" to "demo")), media, downloads, settings)
+        val vm = ProfileViewModel(SavedStateHandle(mapOf("platform" to "INSTAGRAM", "username" to "demo")), media, downloads, settings, pages)
         val go = Navigator(NavController(compose.activity))
         compose.setContent { SaveGramTheme(ThemeMode.LIGHT) { ProfileScreen(go, vm) } }
         compose.waitForIdle()
@@ -131,7 +139,7 @@ class SmoothnessTest {
     }
 
     @Test fun enlargingAPictureComposesNothing() {
-        val vm = ViewerViewModel(OkHttpClient(), downloads, settings)
+        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, MediaSaver(compose.activity, settings))
         val go = Navigator(NavController(compose.activity))
         compose.setContent { SaveGramTheme(ThemeMode.LIGHT) { ViewerScreen(List(2) { Preview("content://$it", MediaType.IMAGE) }, 0, go, vm) } }
         val picture = compose.onAllNodes(isRoot()).onFirst()

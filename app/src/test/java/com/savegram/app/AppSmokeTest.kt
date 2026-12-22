@@ -36,12 +36,15 @@ class AppSmokeTest {
     private fun text(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
     private fun tab(id: Int) = compose.onAllNodesWithText(text(id)).onLast().performClick()
 
+    /** Nobody is told that a list is empty before it has been read, which happens on another thread. */
+    private fun appears(id: Int) = compose.waitUntil(30_000) { compose.onAllNodesWithText(text(id)).fetchSemanticsNodes().isNotEmpty() }
+
     @Test fun everyTabOpens() {
-        compose.onNodeWithText(text(R.string.recent_empty)).assertIsDisplayed()
+        appears(R.string.recent_empty)
         tab(R.string.tab_history)
-        compose.waitUntil(30_000) { compose.onAllNodesWithText(text(R.string.history_empty)).fetchSemanticsNodes().isNotEmpty() }
+        appears(R.string.history_empty)
         tab(R.string.tab_library)
-        compose.waitUntil(30_000) { compose.onAllNodesWithText(text(R.string.library_empty)).fetchSemanticsNodes().isNotEmpty() }
+        appears(R.string.library_empty)
         tab(R.string.tab_settings)
         // Not a dialog with a text field: at phone size the test framework itself re-measures those forever.
         compose.onNodeWithText(text(R.string.theme)).performScrollTo().performClick()
@@ -54,12 +57,12 @@ class AppSmokeTest {
     @Test fun bothLoginsStartFromTheHomeScreen() {
         listOf("Instagram", "TikTok").forEach { name ->
             val login = text(R.string.login_to, name)
-            compose.onNodeWithText(login).assertIsDisplayed().performClick()
+            compose.onNodeWithContentDescription(login).assertIsDisplayed().performClick()
             compose.onNodeWithText(text(R.string.login_note)).assertIsDisplayed()
             val page = compose.activity.window.decorView.descendants().filterIsInstance<WebView>().single()
             assertEquals("Instagram's phone page stays black otherwise", MATCH_PARENT, page.layoutParams.height)
             compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            compose.onNodeWithText(text(R.string.recent_empty)).assertIsDisplayed()
+            appears(R.string.recent_empty)
         }
     }
 
@@ -70,7 +73,7 @@ class AppSmokeTest {
     }
 
     @Test fun searchesAreKeptUntilRemoved() {
-        fun shown() = compose.onAllNodesWithText("@demo · Instagram").fetchSemanticsNodes().isNotEmpty()
+        fun shown() = compose.onAllNodesWithText("@demo").fetchSemanticsNodes().isNotEmpty()
         runBlocking { compose.activity.settings.update { it.withSearches(listOf("https://www.instagram.com/demo/")) } }
         compose.waitUntil(30_000) { shown() }
         compose.onNodeWithContentDescription(text(R.string.searches_forget), useUnmergedTree = true).performClick()

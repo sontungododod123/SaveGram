@@ -69,6 +69,9 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override fun recent() = dao.recent()
+    override fun saved() = dao.saved()
+    override fun left() = dao.left().distinctUntilChanged()
+    override suspend fun find(uri: String) = dao.byFile(uri)
     override fun history(query: String, platform: Platform?) = dao.history(query, platform)
 
     override suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int {
@@ -121,7 +124,8 @@ class DownloadRepositoryImpl @Inject constructor(
         dao.delete(task.id)
     }
 
-    override suspend fun forgetFile(uri: String) = dao.deleteFile(uri)
+    // Older versions of Android only take 999 values at a time.
+    override suspend fun forgetFiles(uris: List<String>) = uris.chunked(500).forEach { dao.deleteFiles(it) }
 
     override suspend fun clearHistory() {
         dao.deleteFinished()

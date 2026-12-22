@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +32,8 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -44,14 +45,13 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -75,7 +75,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -94,15 +93,17 @@ import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.BackButton
 import com.savegram.app.ui.common.Entrance
 import com.savegram.app.ui.common.ErrorView
+import com.savegram.app.ui.common.MainButton
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
-import com.savegram.app.ui.common.PlatformPill
+import com.savegram.app.ui.common.QuietButton
 import com.savegram.app.ui.common.ThumbCorner
 import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.copy
 import com.savegram.app.ui.common.date
 import com.savegram.app.ui.common.duration
 import com.savegram.app.ui.common.openLink
+import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.rememberDownloadGate
 import com.savegram.app.ui.common.rememberEntrance
@@ -144,7 +145,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.result_title)) },
+                title = { Text(stringResource(R.string.result_title), style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = { BackButton(go::back) },
                 actions = {
                     if (ui.posts.isNotEmpty()) {
@@ -158,22 +159,14 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
         },
         bottomBar = {
             AnimatedVisibility(visible = ui.posts.isNotEmpty(), enter = Motion.barIn, exit = Motion.barOut) {
-                Surface(
-                    shadowElevation = 8.dp,
-                    color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
-                ) {
-                    Column {
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Button(
-                            { gate(vm::download) },
-                            enabled = ui.selected.isNotEmpty(),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
-                        ) {
-                            Icon(Icons.Default.Download, null, Modifier.size(20.dp))
-                            Text(stringResource(R.string.download_selected, ui.selected.size), Modifier.padding(start = 8.dp))
-                        }
-                    }
+                val bytes by vm.bytes.collectAsStateWithLifecycle()
+                val count = ui.selected.size
+                Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    MainButton(
+                        if (count > 0 && bytes > 0) stringResource(R.string.download_selected_size, count, context.size(bytes)) else stringResource(R.string.download_selected, count),
+                        Icons.Default.Download, { gate(vm::download) }, Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), enabled = count > 0,
+                    )
                 }
             }
         },
@@ -183,8 +176,8 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 GridCells.Adaptive(102.dp), // three on a phone
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (ui.noLink) full("noLink") { ErrorView(com.savegram.app.domain.model.ErrorKind.BAD_LINK) }
                 var before = 0
@@ -195,14 +188,14 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 items(ui.profiles, key = { "p${it.platform}${it.username}" }, span = { GridItemSpan(maxLineSpan) }) { profile ->
                     Surface(
                         Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).fillMaxWidth().padding(vertical = 4.dp).clickable { go.profile(profile.platform, profile.username) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.large,
+                        color = Brand.field(profile.platform, dark).base, contentColor = Color.White,
                     ) {
-                        ListItem(
-                            headlineContent = { Text("@${profile.username}", fontWeight = FontWeight.SemiBold) },
-                            supportingContent = { Text(profile.platform.label) },
-                            leadingContent = { Icon(Icons.Default.PersonSearch, null, tint = MaterialTheme.colorScheme.primary) },
-                        )
+                        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Icon(platformIcon(profile.platform), profile.platform.label)
+                            Text("@${profile.username}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
+                        }
                     }
                 }
                 items(ui.failures.size, key = { "f$it" }, span = { GridItemSpan(maxLineSpan) }) { index ->
@@ -223,7 +216,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                         // A single story or post may fail while the rest of the page is fine.
                         owner(failure.input)?.let { (platform, name) ->
                             Box(Modifier.padding(horizontal = 16.dp)) {
-                                ScanButton(name) { go.profile(platform, name) }
+                                QuietButton(stringResource(R.string.scan_profile, name), Icons.Default.PersonSearch, { go.profile(platform, name) })
                             }
                         }
                     }
@@ -231,12 +224,8 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 if (ui.remaining > 0) {
                     full("analysing") {
                         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                pluralStringResource(R.plurals.analysing, ui.remaining, ui.remaining),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Box(Modifier.fillMaxWidth().height(212.dp).skeleton(RoundedCornerShape(20.dp)))
+                            Text(pluralStringResource(R.plurals.analysing, ui.remaining, ui.remaining), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleMedium)
+                            Box(Modifier.fillMaxWidth().height(84.dp).skeleton(MaterialTheme.shapes.large))
                         }
                     }
                     items(6, key = { "s$it" }) {
@@ -292,10 +281,9 @@ private fun LazyGridScope.post(
     if (hasVariants || hasSounds) {
         full("o${post.id}") {
             Surface(
-                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     post.items.filter { it.variants.size > 1 && it.type == MediaType.VIDEO }.forEach { item ->
@@ -322,6 +310,10 @@ private fun LazyGridScope.post(
     }
 }
 
+/** Of a file that has the width to itself. Not higher, so that what can be chosen below it is seen as well. */
+private val MediaItem.shape: Float
+    get() = variants.firstOrNull { it.width > 0 && it.height > 0 }?.let { (it.width.toFloat() / it.height).coerceIn(0.8f, 1.8f) } ?: 1f
+
 private val MediaItem.thumbnail get() = thumbnailUrl ?: variants.firstOrNull()?.url
 
 /** A look is enough before downloading; the original is fetched only by the download. */
@@ -335,82 +327,36 @@ private fun Choice.preview(variant: MediaVariant?, single: Boolean): Preview? = 
 private fun PostHeader(post: MediaPost, go: Navigator, dark: Boolean) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
-    val accent = Brand.platformColor(post.platform, dark)
 
-    Surface(
-        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        post.username.firstOrNull()?.uppercase() ?: "@",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = accent,
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("@${post.username}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(post.displayName.ifBlank { null }, date(post.takenAt)).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                PlatformPill(post.platform)
+    Column(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(Brand.field(post.platform, dark).base).padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(platformIcon(post.platform), post.platform.label, Modifier.size(26.dp), tint = Color.White)
+            Column(Modifier.weight(1f)) {
+                Text("@${post.username}", color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val about = listOfNotNull(post.displayName.ifBlank { null }, date(post.takenAt)).joinToString(", ")
+                if (about.isNotEmpty()) Text(about, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (post.caption.isNotBlank()) {
-                Text(
-                    post.caption,
-                    Modifier.animateContentSize(Motion.sizeGentle).clickable { expanded = !expanded },
-                    maxLines = if (expanded) Int.MAX_VALUE else 3,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            Button({ go.profile(post.platform, post.username) }, colors = ButtonDefaults.buttonColors(Color.White.copy(alpha = 0.2f), Color.White), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                Text(stringResource(R.string.whole_page))
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (post.caption.isNotBlank()) {
-                    AssistChip(
-                        { context.copy(post.caption) },
-                        { Text(stringResource(R.string.copy_caption)) },
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)) },
-                        shape = CircleShape,
-                    )
-                }
-                if (post.hashtags.isNotEmpty()) {
-                    AssistChip(
-                        { context.copy(post.hashtags.joinToString(" ")) },
-                        { Text(stringResource(R.string.copy_hashtags)) },
-                        leadingIcon = { Icon(Icons.Default.Tag, null, Modifier.size(16.dp)) },
-                        shape = CircleShape,
-                    )
-                }
-                AssistChip(
-                    { context.openLink(post.sourceUrl) },
-                    { Text(stringResource(R.string.open_source)) },
-                    leadingIcon = { Icon(Icons.Default.OpenInNew, null, Modifier.size(16.dp)) },
-                    shape = CircleShape,
-                )
-            }
-            ScanButton(post.username) { go.profile(post.platform, post.username) }
         }
-    }
-}
-
-@Composable
-private fun ScanButton(username: String, onClick: () -> Unit) {
-    FilledTonalButton(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-        Icon(Icons.Default.PersonSearch, null, Modifier.size(18.dp))
-        Text(stringResource(R.string.scan_profile, username), Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (post.caption.isNotBlank()) {
+            Text(
+                post.caption,
+                Modifier.padding(horizontal = 8.dp).animateContentSize(Motion.sizeGentle).clickable { expanded = !expanded },
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (post.caption.isNotBlank()) QuietButton(stringResource(R.string.info_caption), Icons.Default.ContentCopy, { context.copy(post.caption) })
+            if (post.hashtags.isNotEmpty()) QuietButton(stringResource(R.string.hashtags), Icons.Default.Tag, { context.copy(post.hashtags.joinToString(" ")) })
+            QuietButton(stringResource(R.string.source), Icons.AutoMirrored.Filled.OpenInNew, { context.openLink(post.sourceUrl) })
+        }
     }
 }
 
@@ -428,14 +374,14 @@ private fun MediaCell(
 ) {
     val haptics = LocalHapticFeedback.current
     val scale by animateFloatAsState(if (selected) 0.94f else 1f, Motion.touch, label = "pickScale")
-    val corner = if (single) 20.dp else ThumbCorner
+    val corner = ThumbCorner
     val shape = RoundedCornerShape(corner)
 
     Box(
         modifier
             // On a wide screen a single picture would be larger than the screen is high.
             .wrapContentWidth().widthIn(max = 480.dp)
-            .aspectRatio(1f)
+            .aspectRatio(if (single) item.shape else 1f)
             .sharedMedia(preview, corner)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)

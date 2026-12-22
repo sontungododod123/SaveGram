@@ -6,17 +6,20 @@ import com.savegram.app.domain.model.MediaItem
 import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.MediaRepository
+import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.profile.Filter
 import com.savegram.app.ui.profile.ProfileViewModel
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,10 +47,21 @@ class ProfileViewModelTest {
         override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage =
             CompletableDeferred<MediaPage>().also { asked += cursor to it }.await()
     }
+    private val pinned = MutableStateFlow(emptyList<PinnedPage>())
+    private val pages = object : PageRepository by unused() {
+        override val pages = pinned
+        override suspend fun visit(username: String, profile: Profile, posts: List<MediaPost>) =
+            pinned.value.singleOrNull()?.newIn(posts).orEmpty().mapTo(mutableSetOf()) { it.id }
+        override suspend fun pin(username: String, profile: Profile, posts: List<MediaPost>?): Boolean {
+            pinned.value = listOf(PinnedPage(profile.platform, username, "", null, 0).run { if (posts == null) this else visited(posts) })
+            return true
+        }
+        override suspend fun unpin(platform: Platform, username: String) { pinned.value = emptyList() }
+    }
     private val vm = ProfileViewModel(
         SavedStateHandle(mapOf("platform" to "FACEBOOK", "username" to "demo")), media,
         object : DownloadRepository by unused() { override val downloadedKeys = flowOf(emptySet<String>()) },
-        object : SettingsRepository by unused() { override val settings = flowOf(AppSettings()) },
+        object : SettingsRepository by unused() { override val settings = flowOf(AppSettings()) }, pages,
     )
 
     private fun idle() = shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -107,6 +121,26 @@ class ProfileViewModelTest {
         assertSame(list, vm.ui.value.visible)
         vm.setFilter(Filter(type = MediaType.VIDEO))
         assertEquals(emptyList<MediaPost>(), vm.ui.value.visible)
+    }
+
+    @Test fun newPostsOfAPinnedPageCanBeTickedAtOnce() {
+        idle()
+        answer(0, null, "b", "a")
+        assertEquals("not pinned", false, vm.pinned.value)
+        vm.togglePin()
+        idle()
+        assertEquals(true, vm.pinned.value)
+        vm.refresh()
+        idle()
+        answer(1, null, "d", "c", "b", "a")
+        assertEquals(setOf("d", "c"), vm.ui.value.fresh)
+        vm.setFilter(Filter(type = MediaType.VIDEO))
+        vm.selectFresh()
+        assertEquals("also with a filter that hid them", setOf("d", "c"), vm.ui.value.selected)
+        assertEquals(true, vm.ui.value.selecting)
+        vm.togglePin()
+        idle()
+        assertEquals(false, vm.pinned.value)
     }
 
     /** Facebook does not tell when things in a list were published. */

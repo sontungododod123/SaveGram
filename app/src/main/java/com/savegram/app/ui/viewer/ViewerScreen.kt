@@ -1,74 +1,95 @@
 package com.savegram.app.ui.viewer
 
 import android.view.View
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
-import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -89,21 +110,34 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.savegram.app.R
+import com.savegram.app.data.download.LibraryFile
+import com.savegram.app.data.download.MediaSaver
+import com.savegram.app.data.log.AppLog
+import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.Navigator
+import com.savegram.app.ui.common.ConfirmDelete
 import com.savegram.app.ui.common.LocalSharedMedia
+import com.savegram.app.ui.common.MainButton
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
+import com.savegram.app.ui.common.QuietButton
+import com.savegram.app.ui.common.copy
+import com.savegram.app.ui.common.date
+import com.savegram.app.ui.common.openLink
 import com.savegram.app.ui.common.rememberDownloadGate
+import com.savegram.app.ui.common.setAsWallpaper
 import com.savegram.app.ui.common.shareFile
 import com.savegram.app.ui.common.sharedMedia
+import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.common.toastQueued
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -129,6 +163,7 @@ class ViewerViewModel @Inject constructor(
     val client: OkHttpClient,
     private val downloads: DownloadRepository,
     private val settings: SettingsRepository,
+    private val saver: MediaSaver,
 ) : ViewModel() {
     val downloaded = downloads.downloadedKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
@@ -142,7 +177,48 @@ class ViewerViewModel @Inject constructor(
             queued.value = downloads.enqueue(listOf(request.copy(variant = variant)), skipExisting = false)
         }
     }
+
+    /** A sentence to show once. */
+    val message = MutableStateFlow<Int?>(null)
+
+    /** The file that was just deleted; the screen takes it out and sets this back to null. */
+    val deleted = MutableStateFlow<String?>(null)
+    private var saving: Job? = null
+
+    fun delete(uri: String) {
+        viewModelScope.launch {
+            if (saver.delete(uri.toUri())) {
+                downloads.forgetFiles(listOf(uri))
+                deleted.value = uri
+            } else {
+                message.value = R.string.delete_failed_one
+            }
+        }
+    }
+
+    fun saveFrame(uri: String, positionMs: Long) {
+        if (saving?.isActive == true) return // a second tap would save the same picture again
+        saving = viewModelScope.launch {
+            message.value = try {
+                saver.saveFrame(uri.toUri(), positionMs)
+                R.string.frame_saved
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.d("viewer", "frame not saved", e)
+                R.string.frame_failed
+            }
+        }
+    }
+
+    suspend fun details(uri: String) = Details(saver.find(uri.toUri()), downloads.find(uri))
 }
+
+/** What is known about a saved file, from the gallery and from its download. Either may be gone. */
+data class Details(val file: LibraryFile?, val task: DownloadTask?)
+
+/** Something that can be done with the file on screen. */
+private class Act(val icon: ImageVector, val label: Int, val run: () -> Unit)
 
 /** Full screen view of saved files or, before downloading, of their remote addresses. */
 @Composable
@@ -151,8 +227,9 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
     val queued by vm.queued.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val gate = rememberDownloadGate()
-    val pager = rememberPagerState(start) { previews.size }
-    val current = previews[pager.settledPage]
+    val files = remember { previews.toMutableStateList() }
+    val pager = rememberPagerState(start) { files.size }
+    val current = files[pager.settledPage.coerceAtMost(files.lastIndex)]
     var showChrome by remember { mutableStateOf(true) }
     var backdropAlpha by remember { mutableFloatStateOf(1f) }
     var closing by remember { mutableStateOf(false) }
@@ -168,6 +245,21 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
         queued?.let { context.toastQueued(it) }
         vm.queued.value = null
     }
+    val message by vm.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        message?.let { context.toast(it) }
+        vm.message.value = null
+    }
+    val deleted by vm.deleted.collectAsStateWithLifecycle()
+    LaunchedEffect(deleted) {
+        val uri = deleted ?: return@LaunchedEffect
+        vm.deleted.value = null
+        context.toast(R.string.deleted)
+        if (files.size == 1) close() else files.removeAll { it.uri == uri }
+    }
+    var player by remember { mutableStateOf<Player?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf<String?>(null) }
     PredictiveBackHandler(!closing) { gesture ->
         try {
             gesture.collect { pull.snapTo(it.progress) }
@@ -176,16 +268,22 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
             scope.launch { pull.animateTo(0f, Motion.snappy) }
         }
     }
-    // The clock and the battery would be dark on black in the light theme.
-    val view = LocalView.current
-    val window = LocalActivity.current?.window
-    DisposableEffect(window, closing) {
-        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
-        val before = bars?.isAppearanceLightStatusBars == true
-        fun icons(dark: Boolean) = bars?.run { isAppearanceLightStatusBars = dark; isAppearanceLightNavigationBars = dark }
-        if (!closing) icons(dark = false)
-        onDispose { icons(before) }
+    val request = current.request
+    val acts = when {
+        request == null -> listOfNotNull(
+            Act(Icons.Default.Share, R.string.share) { context.shareFile(current.uri.toUri(), current.mime ?: "*/*") },
+            Act(Icons.Default.Wallpaper, R.string.wallpaper) { context.setAsWallpaper(current.uri.toUri(), current.mime ?: "image/*") }.takeIf { current.type == MediaType.IMAGE },
+            Act(Icons.Default.Screenshot, R.string.save_frame) {
+                player?.let { p -> gate { vm.saveFrame(current.uri, p.currentPosition) } } ?: context.toast(R.string.frame_failed)
+            }.takeIf { current.type == MediaType.VIDEO },
+            Act(Icons.Default.Info, R.string.info) { info = current.uri },
+            Act(Icons.Default.Delete, R.string.delete) { asking = current.uri },
+        )
+        request.item.key in downloaded -> listOf(Act(Icons.Default.CheckCircle, R.string.already_saved) { context.toast(R.string.already_saved) })
+        else -> listOf(Act(Icons.Default.Download, R.string.download) { gate { vm.download(request) } })
     }
+    // On a phone held sideways a bar below would take the room the picture needs.
+    val low = LocalConfiguration.current.screenHeightDp < 480
     LaunchedEffect(pager.settledPage) { showChrome = true }
     val shared = LocalSharedMedia.current
     val moving = shared != null && (shared.transition.isTransitionActive || shared.screen.transition.run { currentState != targetState })
@@ -203,11 +301,11 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
             }.drawBehind { if (pull.value > 0f) drawRect(Color.Black, alpha = backdropAlpha) },
             // The neighbours are ready before the finger gets there.
             beyondViewportPageCount = if (moving) 0 else 1,
-            key = { previews[it].uri },
+            key = { files[it].uri },
         ) { index ->
             Page(
-                previews[index], active = index == pager.settledPage, moving, vm.client,
-                onChrome = { showChrome = it ?: !showChrome }, onBackdropAlpha = { backdropAlpha = it }, onDismiss = ::close,
+                files[index], active = index == pager.settledPage, moving, vm.client, room = if (low) 0.dp else BAR,
+                onChrome = { showChrome = it ?: !showChrome }, onBackdropAlpha = { backdropAlpha = it }, onDismiss = ::close, onPlayer = { player = it },
             )
         }
         AnimatedVisibility(
@@ -216,25 +314,80 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
             exit = Motion.swapOut,
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoundButton(Icons.Default.Close, R.string.close, ::close)
-                if (previews.size > 1) {
+                Spacer(Modifier.weight(1f))
+                if (low) acts.forEach { RoundButton(it.icon, it.label, it.run) }
+                if (files.size > 1) {
                     Text(
-                        "${pager.settledPage + 1} / ${previews.size}",
+                        "${pager.settledPage.coerceAtMost(files.lastIndex) + 1} / ${files.size}",
                         Modifier.clip(CircleShape).background(Scrim).padding(horizontal = 14.dp, vertical = 6.dp),
                         color = Color.White, style = MaterialTheme.typography.labelLarge,
                     )
                 }
-                val request = current.request
-                when {
-                    request == null -> RoundButton(Icons.Default.Share, R.string.share) {
-                        context.shareFile(current.uri.toUri(), current.mime ?: "*/*")
-                    }
-                    request.item.key in downloaded -> RoundButton(Icons.Default.CheckCircle, R.string.already_saved) { context.toast(R.string.already_saved) }
-                    else -> RoundButton(Icons.Default.Download, R.string.download) { gate { vm.download(request) } }
-                }
             }
         }
+        if (!low) AnimatedVisibility(
+            visible = showChrome, enter = Motion.swapIn, exit = Motion.swapOut,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))),
+        ) {
+            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).height(BAR).padding(horizontal = 16.dp), Alignment.Center) {
+                val only = acts.singleOrNull()
+                if (only != null) MainButton(stringResource(only.label), only.icon, only.run, color = Color.White, onColor = Color.Black)
+                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { acts.forEach { ActButton(it) } }
+            }
+        }
+    }
+
+    asking?.let { uri ->
+        val size by produceState(0L, uri) { value = vm.details(uri).file?.size ?: 0 }
+        ConfirmDelete(1, size, { asking = null }) { vm.delete(uri) }
+    }
+    info?.let { uri -> InfoSheet(uri, vm, go) { info = null } }
+}
+
+/** Height of the row of buttons below the picture. */
+private val BAR = 76.dp
+
+@Composable
+private fun ActButton(act: Act) = Column(
+    Modifier.clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = act.run).widthIn(min = 72.dp).heightIn(min = 56.dp).padding(horizontal = 6.dp, vertical = 8.dp),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    Icon(act.icon, null, tint = Color.White)
+    Text(stringResource(act.label), color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class) // the other OptIn here is the one of Media3
+@Composable
+private fun InfoSheet(uri: String, vm: ViewerViewModel, go: Navigator, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val details by produceState<Details?>(null, uri) { value = vm.details(uri) }
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            val (file, task) = details ?: return@Column
+            Text(task?.let { "@${it.username}" } ?: file?.username?.let { "@$it" } ?: stringResource(R.string.info), style = MaterialTheme.typography.headlineSmall)
+            Fact(R.string.info_name, file?.name ?: task?.fileName)
+            Fact(R.string.info_size, (file?.size ?: task?.totalBytes)?.takeIf { it > 0 }?.let(context::size))
+            Fact(R.string.info_shape, file?.takeIf { it.width > 0 && it.height > 0 }?.run { "$width × $height" })
+            Fact(R.string.info_saved, date(file?.addedAt ?: ((task?.finishedAt ?: 0) / 1000)))
+            Fact(R.string.info_posted, date(task?.takenAt ?: 0))
+            Fact(R.string.info_caption, task?.caption?.ifBlank { null })
+            if (task != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuietButton(stringResource(R.string.open_source), Icons.AutoMirrored.Filled.OpenInNew, { context.openLink(task.sourceUrl) })
+                if (task.caption.isNotBlank()) QuietButton(stringResource(R.string.copy_caption), Icons.Default.ContentCopy, { context.copy(task.caption) })
+                QuietButton(stringResource(R.string.open_page), Icons.Default.AccountCircle, { onClose(); go.profile(task.platform, task.username) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Fact(label: Int, value: String?) {
+    if (value == null) return
+    Column {
+        Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -245,13 +398,13 @@ private fun RoundButton(icon: ImageVector, label: Int, onClick: () -> Unit) =
     IconButton(onClick, Modifier.size(48.dp).clip(CircleShape).background(Scrim)) { Icon(icon, stringResource(label), tint = Color.White) }
 
 /**
- * [onChrome] shows or hides the buttons above the file; null switches. While [moving], a video is replaced by its picture: a
+ * [onChrome] shows or hides the buttons around the file; null switches. [room] is what those below need. While [moving], a video is replaced by its picture: a
  * video surface cannot take part in a transition, it would flash black.
  */
 @Composable
 private fun Page(
-    preview: Preview, active: Boolean, moving: Boolean, client: OkHttpClient,
-    onChrome: (Boolean?) -> Unit, onBackdropAlpha: (Float) -> Unit, onDismiss: () -> Unit,
+    preview: Preview, active: Boolean, moving: Boolean, client: OkHttpClient, room: Dp,
+    onChrome: (Boolean?) -> Unit, onBackdropAlpha: (Float) -> Unit, onDismiss: () -> Unit, onPlayer: (Player?) -> Unit,
 ) {
     var failed by remember { mutableStateOf(false) }
     when {
@@ -269,8 +422,8 @@ private fun Page(
         preview.type == MediaType.IMAGE ->
             ZoomableImage(preview, active, { onChrome(null) }, onBackdropAlpha, onDismiss, onFail = { failed = true })
         // The controls of the player are at the very bottom, where the phone has its own.
-        else -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
-            if (active && !moving) VideoPlayer(preview.uri, client, onChrome, onFail = { failed = true }) { Poster(preview) }
+        else -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(bottom = room)) {
+            if (active && !moving) VideoPlayer(preview.uri, client, onChrome, onPlayer, onFail = { failed = true }) { Poster(preview) }
             else Poster(preview)
         }
     }
@@ -375,7 +528,9 @@ private const val MAX_PIXELS = 4096
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(uri: String, client: OkHttpClient, onChrome: (Boolean) -> Unit, onFail: () -> Unit, poster: @Composable () -> Unit) {
+private fun VideoPlayer(
+    uri: String, client: OkHttpClient, onChrome: (Boolean) -> Unit, onPlayer: (Player?) -> Unit, onFail: () -> Unit, poster: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     val player = remember {
         // The shared client brings the headers and cookies the video servers insist on.
@@ -406,7 +561,13 @@ private fun VideoPlayer(uri: String, client: OkHttpClient, onChrome: (Boolean) -
         onDispose { player.removeListener(listener) }
     }
     LifecycleResumeEffect(player) { onPauseOrDispose { player.pause() } }
-    DisposableEffect(player) { onDispose { player.release() } }
+    DisposableEffect(player) {
+        onPlayer(player)
+        onDispose {
+            onPlayer(null)
+            player.release()
+        }
+    }
     AndroidView(
         {
             PlayerView(it).apply {

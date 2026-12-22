@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
+import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaItem
 import com.savegram.app.domain.model.MediaPost
@@ -24,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -72,6 +74,11 @@ class ResultViewModel @Inject constructor(
     private val _ui = MutableStateFlow(ResultUi())
     val ui: StateFlow<ResultUi> = _ui
     val downloaded = downloads.downloadedKeys.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** About how much the ticked files will take. */
+    val bytes = combine(_ui, settings.settings) { ui, config ->
+        requests(ui, config).sumOf { if (it.extractAudio) it.item.copy(type = MediaType.AUDIO).estimatedBytes(null) else it.item.estimatedBytes(it.variant) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     /** Consumed by the screen, which sets it back to null. */
     val event = MutableStateFlow<ResultEvent?>(null)
@@ -133,15 +140,14 @@ class ResultViewModel @Inject constructor(
 
     fun choose(item: MediaItem, variant: MediaVariant) = _ui.update { it.copy(variants = it.variants + (item.key to variant)) }
 
+    private fun requests(ui: ResultUi, config: AppSettings) = ui.posts.flatMap { it.media + it.sounds }.filter { it.key in ui.selected }.map {
+        DownloadRequest(it.item, ui.variants[it.item.key] ?: it.item.pick(config.quality, config.watermark), it.extractAudio)
+    }
+
     fun download() {
         viewModelScope.launch {
-            val config = settings.settings.first()
-            val ui = _ui.value
-            val requests = ui.posts.flatMap { it.media + it.sounds }.filter { it.key in ui.selected }.map {
-                DownloadRequest(it.item, ui.variants[it.item.key] ?: it.item.pick(config.quality, config.watermark), it.extractAudio)
-            }
             // The user ticked these on purpose, so a file that was saved before is saved again.
-            event.value = ResultEvent.Queued(downloads.enqueue(requests, skipExisting = false))
+            event.value = ResultEvent.Queued(downloads.enqueue(requests(_ui.value, settings.settings.first()), skipExisting = false))
         }
     }
 

@@ -1,12 +1,10 @@
 package com.savegram.app.ui.settings
 
 import android.content.Context
+import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -18,11 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -41,7 +38,6 @@ import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -49,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,7 +57,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -92,8 +86,10 @@ import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.repository.AccountRepository
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.offerTile
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.BrandLogoBadge
+import com.savegram.app.ui.common.PartTitle
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.shareFile
 import com.savegram.app.ui.common.toast
@@ -101,6 +97,8 @@ import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,8 +106,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
-import kotlin.math.roundToInt
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -205,7 +201,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()) {
         Text(
             stringResource(R.string.tab_settings),
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
             style = MaterialTheme.typography.headlineMedium,
         )
 
@@ -219,19 +215,16 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                         leadingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 RadioButton(account.active, { vm.activate(account) })
-                                IconBadge(platformIcon(platform), accent)
+                                RowIcon(platformIcon(platform), accent)
                             }
                         },
                         trailingContent = { TextButton({ vm.logout(account) }) { Text(stringResource(R.string.logout)) } },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
-                    InsetDivider()
                 }
                 Item(stringResource(R.string.login_to, platform.label), null, Icons.Default.PersonAdd, accent) { go.login(platform) }
-                InsetDivider()
             }
             Toggle(R.string.guest_only, R.string.guest_only_hint, s.guestOnly, Icons.Default.Shield) { v -> vm.update { it.copy(guestOnly = v) } }
-            InsetDivider()
             SliderSetting(R.string.cool_down, s.coolDownMinutes, 1..30, R.string.cool_down_hint, Icons.Default.Timer) { v ->
                 vm.update { it.copy(coolDownMinutes = v) }
             }
@@ -241,29 +234,27 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
             TextSetting(R.string.folder, s.folder, stringResource(R.string.folder_hint, s.folder), Icons.Default.Folder) { v ->
                 vm.update { it.copy(folder = v) }
             }
-            InsetDivider()
             TextSetting(
                 R.string.name_template,
                 s.nameTemplate,
                 FileNamer.name(s.nameTemplate, Platform.TIKTOK, "username", 1_760_000_000, "7301234567890123456", 0) + ".mp4",
                 Icons.Default.TextFields,
             ) { v -> vm.update { it.copy(nameTemplate = v) } }
-            InsetDivider()
             SliderSetting(R.string.parallel, s.parallel, 1..5, icon = Icons.Default.Speed) { v -> vm.update { it.copy(parallel = v) } }
-            InsetDivider()
             ChoiceSetting(
                 R.string.quality,
                 s.quality,
                 listOf(Quality.BEST to R.string.quality_best, Quality.HD720 to R.string.quality_720, Quality.SMALLEST to R.string.quality_small),
                 Icons.Default.HighQuality,
             ) { v -> vm.update { it.copy(quality = v) } }
-            InsetDivider()
             Toggle(R.string.watermark, R.string.watermark_hint, s.watermark, Icons.Default.WaterDrop) { v -> vm.update { it.copy(watermark = v) } }
-            InsetDivider()
             Toggle(R.string.wifi_only, null, s.wifiOnly, Icons.Default.Wifi) { v -> vm.update { it.copy(wifiOnly = v) } }
-            InsetDivider()
             Toggle(R.string.auto_share, R.string.auto_share_hint, s.autoDownloadOnShare, Icons.Default.Share) { v ->
                 vm.update { it.copy(autoDownloadOnShare = v) }
+            }
+            // Older versions only let the person add it by hand, in the quick settings themselves.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Item(stringResource(R.string.tile_add), stringResource(R.string.tile_add_hint), Icons.Default.AddBox) { context.offerTile() }
             }
         }
 
@@ -274,7 +265,6 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                 listOf(ThemeMode.SYSTEM to R.string.theme_system, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark),
                 Icons.Default.Palette,
             ) { v -> vm.update { it.copy(theme = v) } }
-            InsetDivider()
             val language = if (AppCompatDelegate.getApplicationLocales().toLanguageTags().startsWith("en")) "en" else "vi"
             ChoiceSetting(R.string.language, language, listOf("vi" to R.string.lang_vi, "en" to R.string.lang_en), Icons.Default.Language) {
                 AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(it))
@@ -283,17 +273,13 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
 
         Section(R.string.section_data) {
             Item(stringResource(R.string.clear_cache), null, Icons.Default.CleaningServices) { vm.clearCache() }
-            InsetDivider()
             Confirmed(R.string.clear_history, R.string.clear_history_hint, Icons.Default.DeleteSweep) { vm.clearHistory() }
-            InsetDivider()
             Item(
                 stringResource(R.string.update_ytdlp),
                 stringResource(if (updating) R.string.updating else R.string.update_ytdlp_hint),
                 Icons.Default.Update,
             ) { vm.updateFallback() }
-            InsetDivider()
             Toggle(R.string.debug_log, R.string.debug_log_hint, s.debugLog, Icons.Default.BugReport) { v -> vm.update { it.copy(debugLog = v) } }
-            InsetDivider()
             Item(stringResource(R.string.share_log), null, Icons.AutoMirrored.Filled.Send) {
                 val log = AppLog.file()
                 if (log == null) context.toast(R.string.no_log)
@@ -307,8 +293,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                 if (checking) stringResource(R.string.update_checking) else stringResource(R.string.update_version, BuildConfig.VERSION_NAME),
                 Icons.Default.SystemUpdate,
             ) { vm.checkUpdate() }
-            InsetDivider()
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
                 BrandLogoBadge(36.dp)
                 Text(
                     stringResource(R.string.about_text),
@@ -323,43 +308,12 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun IconBadge(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary) {
-    Box(
-        Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = tint)
-    }
-}
+private fun RowIcon(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Icon(icon, null, Modifier.size(24.dp), tint)
 
 @Composable
-private fun InsetDivider() {
-    HorizontalDivider(
-        Modifier.padding(start = 68.dp, end = 16.dp),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-    )
-}
-
-@Composable
-private fun Section(title: Int, content: @Composable ColumnScope.() -> Unit) {
-    val dark = MaterialTheme.colorScheme.isDark
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            stringResource(title),
-            Modifier.padding(start = 4.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Surface(
-            Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        ) {
-            Column(content = content)
-        }
-    }
+private fun Section(title: Int, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(bottom = 8.dp)) {
+    PartTitle(stringResource(title))
+    Column(content = content)
 }
 
 @Composable
@@ -367,12 +321,12 @@ private fun Item(
     title: String,
     hint: String?,
     icon: ImageVector,
-    tint: Color = MaterialTheme.colorScheme.primary,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: () -> Unit,
 ) = ListItem(
     headlineContent = { Text(title) },
     supportingContent = hint?.let { { Text(it) } },
-    leadingContent = { IconBadge(icon, tint) },
+    leadingContent = { RowIcon(icon, tint) },
     modifier = Modifier.clickable(onClick = onClick),
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 )
@@ -381,7 +335,7 @@ private fun Item(
 private fun Toggle(title: Int, hint: Int?, value: Boolean, icon: ImageVector, onChange: (Boolean) -> Unit) = ListItem(
     headlineContent = { Text(stringResource(title)) },
     supportingContent = hint?.let { { Text(stringResource(it)) } },
-    leadingContent = { IconBadge(icon) },
+    leadingContent = { RowIcon(icon) },
     trailingContent = { Switch(value, onChange) },
     modifier = Modifier.clickable { onChange(!value) },
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -399,7 +353,7 @@ private fun SliderSetting(
     var live by remember(value) { mutableFloatStateOf(value.toFloat()) }
     ListItem(
         headlineContent = { Text(stringResource(title, live.roundToInt())) },
-        leadingContent = { IconBadge(icon) },
+        leadingContent = { RowIcon(icon) },
         supportingContent = {
             Column {
                 if (hint != null) Text(stringResource(hint))

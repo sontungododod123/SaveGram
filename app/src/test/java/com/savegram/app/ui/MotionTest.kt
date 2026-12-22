@@ -39,6 +39,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.savegram.app.R
+import com.savegram.app.data.download.MediaSaver
 import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
@@ -132,7 +133,7 @@ class MotionTest {
     @Test fun theBackGestureClosesTheViewerOnlyWhenItIsFinished() {
         lateinit var nav: NavController
         fakeImages()
-        val viewer = ViewerViewModel(OkHttpClient(), nothingSaved, defaults)
+        val viewer = ViewerViewModel(OkHttpClient(), nothingSaved, defaults, MediaSaver(compose.activity, defaults))
         compose.setContent {
             val controller = rememberNavController().also { nav = it }
             NavHost(controller, "home") {

@@ -14,28 +14,23 @@
     <string name="done">Đã xong</string>
     <string name="download">Tải</string>
     <string name="more">Thêm</string>
-    <string name="no">Không</string>
     <string name="ok">OK</string>
-    <string name="paste">Dán</string>
+    <string name="paste">Dán link</string>
     <string name="pause">Tạm dừng</string>
-    <string name="pause_all">Tạm dừng tất cả</string>
+    <string name="pause_all">Dừng hết</string>
     <string name="resume">Tiếp tục</string>
-    <string name="resume_all">Tiếp tục tất cả</string>
+    <string name="resume_all">Tải tiếp</string>
     <string name="retry">Thử lại</string>
-    <string name="retry_failed">Thử lại file lỗi</string>
+    <string name="retry_failed">Thử lại</string>
     <string name="share">Chia sẻ</string>
     <string name="stop">Dừng</string>
     <string name="copied">Đã sao chép</string>
     <string name="no_app">Không có ứng dụng nào mở được liên kết này</string>
     <string name="storage_denied">Cần quyền bộ nhớ để lưu file vào thư viện</string>
 
-    <string name="home_hint">Dán link TikTok, Instagram hoặc Facebook, mỗi dòng một link. Nhập @username để quét cả trang.</string>
-    <string name="input_placeholder" translatable="false">https://…</string>
-    <string name="clip_question">Tải link này?</string>
     <string name="searches">Tìm gần đây</string>
     <string name="searches_clear">Xoá hết</string>
     <string name="searches_forget">Bỏ khỏi lịch sử tìm kiếm</string>
-    <string name="recent">Hoạt động gần đây</string>
     <string name="recent_empty">Chưa có lượt tải nào</string>
     <string name="which_platform">Tài khoản này ở nền tảng nào?</string>
 
@@ -50,7 +45,6 @@
 
     <string name="open_source">Mở link gốc</string>
     <string name="copy_caption">Sao chép caption</string>
-    <string name="copy_hashtags">Sao chép hashtag</string>
     <string name="download_again">Tải lại</string>
     <string name="remove_entry">Xoá khỏi lịch sử</string>
     <string name="delete_file">Xoá file</string>
@@ -59,7 +53,7 @@
     <string name="select_all">Chọn tất cả</string>
     <string name="select_none">Bỏ chọn</string>
     <string name="invert">Đảo chọn</string>
-    <string name="download_selected">Tải đã chọn (%1$d)</string>
+    <string name="download_selected">Tải %1$d file</string>
     <string name="selected_count">Đã chọn %1$d mục</string>
     <string name="scan_profile">Quét toàn bộ trang của @%1$s</string>
     <string name="already_saved">Đã tải</string>
@@ -201,4 +195,98 @@
     <plurals name="confirm_text">
         <item quantity="other">Tải %1$d file, khoảng %2$s? File đã tải trước đó được bỏ qua.</item>
     </plurals>
+
+    <string name="home_title">Dán link,\ntải về máy.</string>
+    <string name="home_intro">TikTok, Instagram, Facebook. Nhập @tên để xem cả trang.</string>
+    <string name="home_ready">Bấm Tải để xem trước và chọn file.</string>
+    <string name="home_from_clip">Link bạn vừa sao chép. Bấm Tải để xem trước.</string>
+    <string name="input_label">Link hoặc @tên</string>
+    <string name="found_page">Trang của\n@%1$s</string>
+    <string name="found_post_by">Bài của\n@%1$s</string>
+    <string name="found_story">Story của\n@%1$s</string>
+    <string name="found_post">Bài trên\n%1$s</string>
+    <string name="found_story_on">Story trên\n%1$s</string>
+    <string name="found_highlight">Highlight trên\n%1$s</string>
+    <plurals name="found_links">
+        <item quantity="other">%1$d link\nsẵn sàng</item>
+    </plurals>
+    <string name="home_empty_hint">Trong TikTok, Instagram hoặc Facebook, bấm Chia sẻ rồi chọn SaveGram. Hoặc sao chép link rồi mở lại app này.</string>
+    <string name="part_running">Đang tải</string>
+    <string name="part_stopped">Chưa tải xong</string>
+    <string name="part_saved">Vừa tải xong</string>
+    <string name="see_all">Xem hết</string>
+    <plurals name="files_left">
+        <item quantity="other">Còn %1$d file</item>
+    </plurals>
+    <plurals name="files_left_speed">
+        <item quantity="other">Còn %1$d file, %2$s/s</item>
+    </plurals>
+    <string name="pages">Trang đã ghim</string>
+    <string name="pages_check">Tìm bài mới</string>
+    <string name="pages_checking">Đang xem trang %1$d/%2$d</string>
+    <string name="pages_none_new">Chưa có bài mới</string>
+    <plurals name="pages_new">
+        <item quantity="other">%1$d trang có bài mới</item>
+    </plurals>
+    <plurals name="page_fresh">
+        <item quantity="other">%1$s, %2$d bài mới</item>
+    </plurals>
+    <string name="pin">Ghim trang</string>
+    <string name="pinned">Đã ghim</string>
+    <string name="pins_full">Chỉ ghim được tối đa %1$d trang. Hãy bỏ ghim một trang trước.</string>
+    <plurals name="new_posts">
+        <item quantity="other">%1$d bài mới từ lần trước</item>
+    </plurals>
+    <string name="new_posts_pick">Chọn</string>
+    <string name="new_badge">Mới</string>
+    <string name="delete">Xoá</string>
+    <plurals name="delete_title">
+        <item quantity="other">Xoá %1$d file?</item>
+    </plurals>
+    <string name="delete_text">Giải phóng %1$s. File sẽ mất khỏi thư viện ảnh và không khôi phục được.</string>
+    <plurals name="delete_failed">
+        <item quantity="other">Không xoá được %1$d file</item>
+    </plurals>
+    <string name="deleted">Đã xoá</string>
+    <string name="search_library">Tìm theo tên trang hoặc tên file</string>
+    <string name="library_no_match">Không có file nào khớp</string>
+    <string name="library_empty_hint">Ảnh và video bạn tải sẽ nằm ở đây, và trong ứng dụng ảnh của máy.</string>
+    <plurals name="library_used">
+        <item quantity="other">%1$d file trên máy này</item>
+    </plurals>
+    <string name="order_page">Theo trang</string>
+    <string name="order_month">Theo tháng</string>
+    <string name="order_size">Nặng nhất</string>
+    <string name="selected_size">%1$d mục, %2$s</string>
+    <string name="share_limit">Mỗi lần chỉ chia sẻ được tối đa %1$d file</string>
+    <string name="search">Tìm</string>
+    <string name="info">Thông tin</string>
+    <string name="wallpaper">Hình nền</string>
+    <string name="save_frame">Lưu khung hình</string>
+    <string name="frame_saved">Đã lưu khung hình thành ảnh trong thư viện</string>
+    <string name="frame_failed">Không lưu được khung hình này</string>
+    <string name="info_name">Tên file</string>
+    <string name="info_size">Dung lượng</string>
+    <string name="info_shape">Kích thước</string>
+    <string name="info_saved">Ngày tải</string>
+    <string name="info_posted">Ngày đăng</string>
+    <string name="info_caption">Caption</string>
+    <string name="paste_none">Không thấy link TikTok, Instagram hoặc Facebook nào vừa sao chép</string>
+    <string name="shortcut_paste">Tải link đã sao chép</string>
+    <string name="tile_label">Tải link</string>
+    <string name="tile_add">Thêm nút tải vào Cài đặt nhanh</string>
+    <string name="tile_add_hint">Sao chép link, kéo thanh thông báo xuống rồi bấm nút, không cần tìm app.</string>
+    <string name="today">Hôm nay</string>
+    <string name="yesterday">Hôm qua</string>
+    <string name="download_selected_size">Tải %1$d file, khoảng %2$s</string>
+    <plurals name="files">
+        <item quantity="other">%1$d file</item>
+    </plurals>
+    <string name="select_all_of">Chọn tất cả của %1$s</string>
+    <string name="delete_failed_one">Không xoá được file này</string>
+    <string name="open_page">Xem trang này</string>
+    <string name="whole_page">Cả trang</string>
+    <string name="hashtags">Hashtag</string>
+    <string name="source">Link gốc</string>
+    <string name="shortcut_paste_short">Dán và tải</string>
 </resources>

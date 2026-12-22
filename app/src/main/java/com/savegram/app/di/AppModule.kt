@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.room.Room
 import com.savegram.app.BuildConfig
 import com.savegram.app.data.MediaRepositoryImpl
+import com.savegram.app.data.PageRepositoryImpl
 import com.savegram.app.data.account.AccountRepositoryImpl
 import com.savegram.app.data.db.AppDatabase
 import com.savegram.app.data.db.DownloadDao
+import com.savegram.app.data.db.PageDao
 import com.savegram.app.data.download.DownloadRepositoryImpl
 import com.savegram.app.data.extractor.InstagramApi
 import com.savegram.app.data.extractor.TikTokApi
@@ -19,6 +21,7 @@ import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.AccountRepository
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.MediaRepository
+import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.Binds
 import dagger.Module
@@ -26,9 +29,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
-import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -39,6 +42,9 @@ internal object ProvideModule {
 
     @Provides
     fun downloads(db: AppDatabase): DownloadDao = db.downloads()
+
+    @Provides
+    fun pages(db: AppDatabase): PageDao = db.pages()
 
     @Provides @Singleton
     fun client(jar: SessionCookieJar): OkHttpClient = Http.client(jar)
@@ -63,5 +69,6 @@ internal interface BindModule {
     @Binds fun media(impl: MediaRepositoryImpl): MediaRepository
     @Binds fun downloads(impl: DownloadRepositoryImpl): DownloadRepository
     @Binds fun settings(impl: SettingsStore): SettingsRepository
+    @Binds fun pages(impl: PageRepositoryImpl): PageRepository
     @Binds fun accounts(impl: AccountRepositoryImpl): AccountRepository
 }

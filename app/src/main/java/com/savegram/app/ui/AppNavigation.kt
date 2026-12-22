@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,10 +57,13 @@ import androidx.navigation.navArgument
 import com.savegram.app.R
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.ui.common.BarSymbols
+import com.savegram.app.ui.common.ClipReader
 import com.savegram.app.ui.common.FittingText
 import com.savegram.app.ui.common.LocalSharedMedia
 import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.SharedMedia
+import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.history.HistoryScreen
 import com.savegram.app.ui.home.HomeScreen
 import com.savegram.app.ui.library.LibraryScreen
@@ -99,6 +105,7 @@ class Navigator(private val nav: NavController) {
     fun login(platform: Platform) = nav.navigate("login/$platform")
 
     fun settings() = nav.open(Tab.SETTINGS)
+    fun library() = nav.open(Tab.LIBRARY)
 
     private var previews = emptyList<Preview>()
 
@@ -119,6 +126,7 @@ private fun NavController.open(tab: Tab) = navigate(tab.route) {
     restoreState = true
 }
 
+private const val PROFILE = "profile/{platform}/{username}"
 private const val RESULT = "result?input={input}&shared={shared}"
 private const val VIEWER = "viewer?uri={uri}&type={type}&thumbnail={thumbnail}"
 
@@ -144,8 +152,12 @@ private fun NavGraphBuilder.mediaScreen(
     CompositionLocalProvider(LocalSharedMedia provides media) { content(entry) }
 }
 
+/** These have a coloured or black block under the clock. */
+private val DARK_TOP = setOf(Tab.HOME.route, PROFILE, VIEWER)
+
+/** [paste] is set to download what was copied, by a button outside the app. [covered]: something else lies on top. */
 @Composable
-fun AppNavigation(shared: MutableStateFlow<String?>) {
+fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boolean>, covered: Boolean = false) {
     val nav = rememberNavController()
     val go = remember(nav) { Navigator(nav) }
     val entry by nav.currentBackStackEntryAsState()
@@ -162,18 +174,28 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
         }
     }
 
+    val pasting by paste.collectAsStateWithLifecycle()
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val context = LocalContext.current
+    // Only the app in front may read the clipboard, and it is in front once its window has focus.
+    LaunchedEffect(pasting, focused, entry == null) {
+        if (!pasting || !focused || entry == null) return@LaunchedEffect
+        paste.value = false
+        val links = ClipReader.links(context)
+        if (links.isEmpty()) context.toast(R.string.paste_none) else go.result(links.joinToString("\n"), shared = true)
+    }
+
+    BarSymbols(top = !dark && (covered || route !in DARK_TOP), bottom = !dark && (covered || route != VIEWER))
+
     Scaffold(
         bottomBar = {
             AnimatedVisibility(route == null || tabIndex(route) >= 0, enter = Motion.barIn, exit = Motion.barOut) {
                 Column {
-                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    NavigationBar(
-                        containerColor = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest,
-                        tonalElevation = 0.dp,
-                    ) {
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                         Tab.entries.forEach { tab ->
                             val selected = route == tab.route
-                            val scale = animateFloatAsState(if (selected) 1.12f else 1f, Motion.touch, label = "tab")
+                            val scale = animateFloatAsState(if (selected) 1.08f else 1f, Motion.touch, label = "tab")
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
@@ -188,6 +210,11 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
                                     )
                                 },
                                 label = { FittingText(stringResource(tab.label)) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onSecondary,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = MaterialTheme.colorScheme.secondary,
+                                ),
                             )
                         }
                     }
@@ -219,7 +246,7 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
                         navArgument("shared") { type = NavType.BoolType; defaultValue = false },
                     ),
                 ) { ResultScreen(go) }
-                composable("profile/{platform}/{username}") { ProfileScreen(go) }
+                composable(PROFILE) { ProfileScreen(go) }
                 composable("login/{platform}") {
                     LoginScreen(Platform.valueOf(it.arguments?.getString("platform")!!), go)
                 }

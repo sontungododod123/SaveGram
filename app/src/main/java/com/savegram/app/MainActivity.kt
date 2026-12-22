@@ -77,7 +77,7 @@ class MainActivity : AppCompatActivity() {
                     // Moved aside instead of removed, so the screen behind keeps its state.
                     if (update == null) {
                         Surface(Modifier.fillMaxSize().offset { IntOffset(if (needsUser) 100_000 else 0, 0) }) {
-                            AppNavigation(shared)
+                            AppNavigation(shared, paste, covered = needsUser)
                         }
                     }
                     if (needsUser) VerifyBar(Modifier.align(Alignment.TopCenter))
@@ -118,18 +118,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun readShare(intent: Intent) {
         // Opened from the list of recent apps, Android repeats what was shared the last time.
-        if (intent.action == Intent.ACTION_SEND && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-            shared.value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_SHARED_CHARS)
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> shared.value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_SHARED_CHARS)
+            ACTION_PASTE -> paste.value = true
         }
     }
 
-    private companion object {
-        const val MAX_SHARED_CHARS = 16_384
+    companion object {
+        /** Sent by the shortcut of the app's icon (res/xml/shortcuts.xml) and by [QuickTile]: downloads what was copied. */
+        const val ACTION_PASTE = "com.savegram.app.PASTE"
+        private const val MAX_SHARED_CHARS = 16_384
 
         /**
          * Text another app shared; the navigation takes it and sets it back to null. Outlives the activity because the
          * very first launch restarts it once to apply the language.
          */
-        val shared = MutableStateFlow<String?>(null)
+        private val shared = MutableStateFlow<String?>(null)
+        private val paste = MutableStateFlow(false)
     }
 }

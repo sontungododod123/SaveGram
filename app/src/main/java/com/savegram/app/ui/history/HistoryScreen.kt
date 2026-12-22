@@ -19,17 +19,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -41,20 +40,26 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.savegram.app.R
+import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.Motion
+import com.savegram.app.ui.common.PartTitle
+import com.savegram.app.ui.common.Pick
 import com.savegram.app.ui.common.TaskActions
 import com.savegram.app.ui.common.TaskRow
 import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.previews
 import com.savegram.app.ui.common.rememberEntrance
-import com.savegram.app.ui.theme.Brand
-import com.savegram.app.ui.theme.isDark
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,8 +92,8 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
         vm.query.value = text
     }
     val platform by vm.platform.collectAsStateWithLifecycle()
-    val dark = MaterialTheme.colorScheme.isDark
 
+    val days = remember(tasks) { tasks.orEmpty().groupBy { day(if (it.status == DownloadStatus.DONE) it.finishedAt else it.createdAt) }.toSortedMap(reverseOrder()) }
     val entrance = rememberEntrance()
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -98,13 +103,13 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
             Column(Modifier.padding(top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     stringResource(R.string.tab_history),
-                    Modifier.padding(horizontal = 16.dp),
+                    Modifier.padding(horizontal = 20.dp),
                     style = MaterialTheme.typography.headlineMedium,
                 )
-                OutlinedTextField(
+                TextField(
                     value = query,
                     onValueChange = ::search,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                     singleLine = true,
                     shape = CircleShape,
                     leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -114,46 +119,44 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
                         }
                     },
                     placeholder = { Text(stringResource(R.string.search_hint)) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                        unfocusedBorderColor = Color.Transparent,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.secondaryContainer, unfocusedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                     ),
                 )
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
-                        selected = platform == null,
-                        onClick = { vm.platform.value = null },
-                        label = { Text(stringResource(R.string.filter_all)) },
-                        shape = CircleShape,
-                    )
-                    Platform.entries.forEach { p ->
-                        val accent = Brand.platformColor(p, dark)
-                        FilterChip(
-                            selected = platform == p,
-                            onClick = { vm.platform.value = p },
-                            label = { Text(p.label) },
-                            leadingIcon = { Icon(platformIcon(p), null, Modifier.size(16.dp), tint = if (platform == p) accent else MaterialTheme.colorScheme.onSurfaceVariant) },
-                            shape = CircleShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = accent.copy(alpha = 0.16f),
-                                selectedLabelColor = accent,
-                            ),
-                        )
-                    }
+                    Pick(platform == null, stringResource(R.string.filter_all)) { vm.platform.value = null }
+                    Platform.entries.forEach { p -> Pick(platform == p, p.label, platformIcon(p)) { vm.platform.value = p } }
                 }
             }
         }
         if (tasks?.isEmpty() == true) item { EmptyView(R.string.history_empty, icon = Icons.Outlined.History) }
-        itemsIndexed(tasks.orEmpty(), key = { _, task -> task.id }) { index, task ->
-            TaskRow(
-                task, queue.progress[task.id], vm.actions, { go.viewer(tasks.orEmpty().previews(), it) },
-                Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index),
-            )
+        var before = 0
+        days.forEach { (day, list) ->
+            val first = before
+            before += list.size
+            item(day.toString()) { PartTitle(name(day), Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
+            itemsIndexed(list, key = { _, task -> task.id }) { index, task ->
+                TaskRow(
+                    task, queue.progress[task.id], vm.actions, { go.viewer(tasks.orEmpty().previews(), it) },
+                    Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, first + index),
+                )
+            }
         }
+    }
+}
+
+private fun day(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+
+@Composable
+private fun name(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when (day) {
+        today -> stringResource(R.string.today)
+        today.minusDays(1) -> stringResource(R.string.yesterday)
+        else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(day)
     }
 }

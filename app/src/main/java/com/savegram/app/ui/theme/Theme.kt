@@ -11,8 +11,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
@@ -21,107 +20,138 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.ThemeMode
 
+/** White and black behind the pictures, so that nothing tints them. Colour is kept for what was found and for the one next step. */
 private val Light = lightColorScheme(
-    primary = Color(0xFF6C2BD9),
+    primary = Color(0xFF5B2BE0),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFEDE4FF),
-    onPrimaryContainer = Color(0xFF23005C),
-    secondary = Color(0xFFD62872),
+    primaryContainer = Color(0xFFE9E2FF),
+    onPrimaryContainer = Color(0xFF1E0061),
+    inversePrimary = Color(0xFFBCA5FF),
+    secondary = Color(0xFF14121B),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFE0EC),
-    onSecondaryContainer = Color(0xFF3E001F),
-    tertiary = Color(0xFF059669),
+    secondaryContainer = Color(0xFFEFEDF3),
+    onSecondaryContainer = Color(0xFF14121B),
+    tertiary = Color(0xFFB93F0A),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD1FAE5),
-    onTertiaryContainer = Color(0xFF022C22),
-    error = Color(0xFFDC2626),
+    tertiaryContainer = Color(0xFFFF7A45),
+    onTertiaryContainer = Color(0xFF2B0D00),
+    error = Color(0xFFC4201C),
     onError = Color.White,
-    errorContainer = Color(0xFFFEE2E2),
+    errorContainer = Color(0xFFFFE5E2),
     onErrorContainer = Color(0xFF450A0A),
-    background = Color(0xFFF7F6FB),
-    onBackground = Color(0xFF171520),
-    surface = Color(0xFFF7F6FB),
-    onSurface = Color(0xFF171520),
-    surfaceVariant = Color(0xFFE7E2F3),
-    onSurfaceVariant = Color(0xFF565169),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF2EFFA),
-    surfaceContainer = Color(0xFFEBE7F5),
-    surfaceContainerHigh = Color(0xFFE3DEF0),
-    surfaceContainerHighest = Color(0xFFDAD4EA),
-    outline = Color(0xFF837D99),
-    outlineVariant = Color(0xFFD5CFE6),
+    background = Color.White,
+    onBackground = Color(0xFF14121B),
+    surface = Color.White,
+    onSurface = Color(0xFF14121B),
+    surfaceVariant = Color(0xFFEFEDF3),
+    onSurfaceVariant = Color(0xFF5F5A6C),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7F6F9),
+    surfaceContainer = Color(0xFFF2F0F5),
+    surfaceContainerHigh = Color(0xFFEBE8F0),
+    surfaceContainerHighest = Color(0xFFE1DDE8),
+    inverseSurface = Color(0xFF14121B),
+    inverseOnSurface = Color.White,
+    outline = Color(0xFF7C768B),
+    outlineVariant = Color(0xFFE1DDE8),
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFC8A8FF),
-    onPrimary = Color(0xFF37008F),
-    primaryContainer = Color(0xFF4E1AB8),
-    onPrimaryContainer = Color(0xFFEDE4FF),
-    secondary = Color(0xFFFF8AB5),
-    onSecondary = Color(0xFF5D002E),
-    secondaryContainer = Color(0xFF880E4F),
-    onSecondaryContainer = Color(0xFFFFE0EC),
-    tertiary = Color(0xFF34D399),
-    onTertiary = Color(0xFF003826),
-    tertiaryContainer = Color(0xFF065F46),
-    onTertiaryContainer = Color(0xFFD1FAE5),
-    error = Color(0xFFF87171),
+    primary = Color(0xFFBCA5FF),
+    onPrimary = Color(0xFF22006B),
+    primaryContainer = Color(0xFF3B1A9E),
+    onPrimaryContainer = Color(0xFFEAE3FF),
+    inversePrimary = Color(0xFF5B2BE0),
+    secondary = Color(0xFFF4F1FA),
+    onSecondary = Color(0xFF14121B),
+    secondaryContainer = Color(0xFF25232C),
+    onSecondaryContainer = Color(0xFFF4F1FA),
+    tertiary = Color(0xFFFF9A70),
+    onTertiary = Color(0xFF2B0D00),
+    tertiaryContainer = Color(0xFFFF7A45),
+    onTertiaryContainer = Color(0xFF2B0D00),
+    error = Color(0xFFFF8A80),
     onError = Color(0xFF450A0A),
-    errorContainer = Color(0xFF7F1D1D),
-    onErrorContainer = Color(0xFFFEE2E2),
-    background = Color(0xFF0E0D14),
-    onBackground = Color(0xFFF1EEF8),
-    surface = Color(0xFF0E0D14),
-    onSurface = Color(0xFFF1EEF8),
-    surfaceVariant = Color(0xFF2B273C),
-    onSurfaceVariant = Color(0xFFB4AEC8),
-    surfaceContainerLowest = Color(0xFF09080E),
-    surfaceContainerLow = Color(0xFF161421),
-    surfaceContainer = Color(0xFF1D1A2B),
-    surfaceContainerHigh = Color(0xFF252236),
-    surfaceContainerHighest = Color(0xFF2E2A42),
-    outline = Color(0xFF7A7391),
-    outlineVariant = Color(0xFF332E47),
+    errorContainer = Color(0xFF4A1512),
+    onErrorContainer = Color(0xFFFFE5E2),
+    background = Color.Black,
+    onBackground = Color(0xFFF4F1FA),
+    surface = Color.Black,
+    onSurface = Color(0xFFF4F1FA),
+    surfaceVariant = Color(0xFF25232C),
+    onSurfaceVariant = Color(0xFFB0AABF),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF131217),
+    surfaceContainer = Color(0xFF1A191F),
+    surfaceContainerHigh = Color(0xFF25232C),
+    surfaceContainerHighest = Color(0xFF312F3A),
+    inverseSurface = Color(0xFFF4F1FA),
+    inverseOnSurface = Color(0xFF14121B),
+    outline = Color(0xFF7F798E),
+    outlineVariant = Color(0xFF312F3A),
 )
 
+/** Lines are high enough for stacked Vietnamese accents. */
 val SaveGramTypography = Typography(
-    headlineMedium = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    titleLarge = TextStyle(fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp),
+    headlineMedium = TextStyle(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp),
+    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold),
     titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal),
-    labelLarge = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
     labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
 )
 
+/** Pictures are cut almost square like prints, whatever can be pressed is round, sheets lie in between. */
 val SaveGramShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
+    extraSmall = RoundedCornerShape(12.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-object Brand {
-    val gradientColors = listOf(Color(0xFF7C3AED), Color(0xFFDB2777))
-    val gradient = Brush.linearGradient(gradientColors)
+/** A coloured block with white text. The two other colours show at the edges of the mark on it. */
+data class Field(val base: Color, val first: Color, val second: Color)
 
-    fun platformColor(platform: Platform, dark: Boolean): Color = when (platform) {
-        Platform.TIKTOK -> if (dark) Color(0xFFFF4D6D) else Color(0xFF161823)
-        Platform.INSTAGRAM -> if (dark) Color(0xFFFF6B9D) else Color(0xFFAD1457)
-        Platform.FACEBOOK -> if (dark) Color(0xFF60A5FA) else Color(0xFF0B57B8)
+object Brand {
+    /** The colours of [platform], or the app's own while it is not known or there are several. */
+    fun field(platform: Platform?, dark: Boolean): Field = when (platform) {
+        null -> Field(Color(0xFF5B2BE0), Color(0xFFFF4D8D), Color(0xFFFF7A45))
+        // On a black screen a black block would not be seen.
+        Platform.TIKTOK -> Field(if (dark) Color(0xFF1C1B22) else Color.Black, Color(0xFF25F4EE), Color(0xFFFE2C55))
+        Platform.INSTAGRAM -> Field(Color(0xFFD0216B), Color(0xFFFFB03A), Color(0xFF7B2FF2))
+        Platform.FACEBOOK -> Field(Color(0xFF0B5FE0), Color(0xFF8CCBFF), Color(0xFF06277D))
     }
 
-    fun successColor(dark: Boolean): Color = if (dark) Color(0xFF34D399) else Color(0xFF059669)
-    fun warningColor(dark: Boolean): Color = if (dark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    /** Somebody is logged in; shown on a coloured block. */
+    val online = Color(0xFF4ADE80)
+    val failure = Field(Color(0xFFA31A17), Color(0xFFFF7A45), Color(0xFF5E0907))
+
+    fun platformColor(platform: Platform, dark: Boolean): Color = when (platform) {
+        Platform.TIKTOK -> if (dark) Color(0xFFF4F1FA) else Color.Black
+        Platform.INSTAGRAM -> if (dark) Color(0xFFFF6B9D) else Color(0xFFD0216B)
+        Platform.FACEBOOK -> if (dark) Color(0xFF6AA8FF) else Color(0xFF0B5FE0)
+    }
+
+    /** Parts of the used storage. Checked to be told apart by colour-blind people, on white and on black. */
+    fun typeColor(type: MediaType, dark: Boolean): Color = when (type) {
+        MediaType.IMAGE -> if (dark) Color(0xFF8F6BFF) else Color(0xFF5B2BE0)
+        MediaType.VIDEO -> if (dark) Color(0xFFE0661F) else Color(0xFFE8590C)
+        MediaType.AUDIO -> if (dark) Color(0xFF17A290) else Color(0xFF0E9F8E)
+    }
+
+    fun successColor(dark: Boolean): Color = if (dark) Color(0xFF34D399) else Color(0xFF047857)
+    fun warningColor(dark: Boolean): Color = if (dark) Color(0xFFFBBF24) else Color(0xFFB45309)
 }
 
 val ColorScheme.isDark: Boolean
@@ -137,14 +167,16 @@ fun SaveGramTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val colors = if (dark) Dark else Light
     val activity = LocalActivity.current
     val view = LocalView.current
-    SideEffect {
-        // The app theme may differ from the system's, so the bar icons have to follow the app.
+    // The app theme may differ from the system's, so the bar icons have to follow the app. Screens that are coloured at the
+    // top change them again (see AppNavigation), which has to come after this.
+    DisposableEffect(dark) {
         activity?.window?.let {
             WindowCompat.getInsetsController(it, view).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
             }
         }
+        onDispose { }
     }
     MaterialTheme(
         colorScheme = colors,

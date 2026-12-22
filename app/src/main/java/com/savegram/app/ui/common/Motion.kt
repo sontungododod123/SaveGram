@@ -111,6 +111,10 @@ object Motion {
 
     val shimmer: InfiniteRepeatableSpec<Float> = infiniteRepeatable(tween(1_100, easing = LinearEasing))
 
+    /** A block taking on the colour of what was recognised, and the arrow of the mark landing in its tray. */
+    val flood: FiniteAnimationSpec<Float> = tween(520, easing = CubicBezierEasing(0.3f, 0f, 0.15f, 1f))
+    val drop: FiniteAnimationSpec<Float> = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow)
+
     /** Sideways, in dp: something went wrong here. */
     val shake: FiniteAnimationSpec<Float> = keyframes {
         durationMillis = 300
@@ -180,7 +184,7 @@ val LocalSharedMedia = staticCompositionLocalOf<SharedMedia?> { null }
 
 fun sharedMediaKey(origin: String, uri: String) = "media:$origin:$uri"
 
-val ThumbCorner = 14.dp
+val ThumbCorner = 6.dp
 
 /** Connects a thumbnail with the viewer ([fullScreen]) that opens the same [uri]. The corners straighten on the way. */
 @Composable
