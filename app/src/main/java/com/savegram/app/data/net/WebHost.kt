@@ -22,6 +22,11 @@ import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Platform
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Collections
+import java.util.WeakHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -36,9 +41,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
-import javax.inject.Inject
-import javax.inject.Singleton
-import kotlin.coroutines.resume
 
 /**
  * Opens TikTok pages in a real browser engine and reads what they loaded. TikTok refuses plain HTTP clients, so its own
@@ -64,6 +66,9 @@ class WebHost @Inject constructor(
     private var container: ViewGroup? = null
     @Volatile private var feed: Feed? = null
     private var abandoned = false
+
+    /** Pages whose browser process has died, mostly for lack of memory while the app was in the background. They never answer again. */
+    private val dead: MutableSet<WebView> = Collections.newSetFromMap(WeakHashMap())
 
     /** [view] lies under the app's own UI: a WebView that is not attached to a window never renders or scrolls. */
     fun attach(view: ViewGroup) {
@@ -105,10 +110,16 @@ class WebHost @Inject constructor(
     suspend fun nextList(url: String, scroll: Boolean): String = onMain {
         val current = feed?.takeIf { it.url == url } ?: throw AppException(ErrorKind.UNKNOWN, "feed closed")
         var polls = 0
-        awaitUser {
-            if (scroll && polls++ % 4 == 0) current.web.evaluateJavascript(SCROLL, null)
-            current.bodies.tryReceive().getOrNull()
-        }.also { adoptCookies() }
+        try {
+            awaitUser {
+                checkAlive(current.web)
+                if (scroll && polls++ % 4 == 0) current.web.evaluateJavascript(SCROLL, null)
+                current.bodies.tryReceive().getOrNull()
+            }.also { adoptCookies() }
+        } catch (e: AppException) {
+            if (!scroll) closeFeed() // a page asks for its first list once, so another try needs a new page
+            throw e
+        }
     }
 
     /**
@@ -188,6 +199,7 @@ class WebHost @Inject constructor(
                         break
                     }
                 }
+                checkAlive(current.web)
                 if (scroll && polls++ % 4 == 0) current.web.evaluateJavascript(SCROLL, null)
                 delay(500)
                 val next = current.bodies.tryReceive()
@@ -293,11 +305,24 @@ class WebHost @Inject constructor(
         evaluate(web, "(function(){var e=document.getElementById('${TikTokParser.DATA_ELEMENT}');return e?e.textContent:null})()")
 
     /** Result of a script that returns text or null. */
-    private suspend fun evaluate(web: WebView, script: String): String? = suspendCancellableCoroutine { done ->
-        web.evaluateJavascript(script) {
-            val text = runCatching { Json.parseToJsonElement(it).jsonPrimitive }.getOrNull()
-            if (done.isActive) done.resume(text?.takeIf { t -> t.isString }?.content)
+    private suspend fun evaluate(web: WebView, script: String): String? {
+        checkAlive(web)
+        return suspendCancellableCoroutine { done ->
+            web.evaluateJavascript(script) {
+                val text = runCatching { Json.parseToJsonElement(it).jsonPrimitive }.getOrNull()
+                if (done.isActive) done.resume(text?.takeIf { t -> t.isString }?.content)
+            }
         }
+    }
+
+    private fun checkAlive(web: WebView) {
+        if (web in dead) throw AppException(ErrorKind.UNKNOWN, "browser process gone")
+    }
+
+    private fun onDeath(web: WebView) {
+        AppLog.d("web", "browser process gone")
+        dead += web
+        if (feed?.web === web) closeFeed()
     }
 
     private fun adoptCookies(platform: Platform = Platform.TIKTOK) =
@@ -332,7 +357,7 @@ class WebHost @Inject constructor(
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
         val allowed = platformAllowedDomains(platform)
-        web.webViewClient = if (tiktok) SiteClient(allowed) else object : SiteClient(allowed) {
+        web.webViewClient = if (tiktok) SiteClient(allowed, ::onDeath) else object : SiteClient(allowed, ::onDeath) {
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                 if (errorResponse.statusCode == 429 && "/graphql" in request.url.path.orEmpty()) bodies.close(AppException(ErrorKind.RATE_LIMITED, "HTTP 429 in page"))
             }
@@ -345,7 +370,8 @@ class WebHost @Inject constructor(
                 AppLog.d("web", "answer: ${body?.length ?: 0} characters, wanted: ${body != null && wanted("", body)}")
             }
             if (isMainFrame && tiktok) AppLog.d("web", "list ${json.str("u")?.substringBefore('?')}: ${body?.length ?: 0} characters")
-            if (isMainFrame && body != null && wanted(json.str("u").orEmpty(), body)) bodies.trySend(body)
+            // TikTok answers a visitor it takes for a robot with nothing at all. That is no list, so the wait goes on.
+            if (isMainFrame && !body.isNullOrBlank() && wanted(json.str("u").orEmpty(), body)) bodies.trySend(body)
         }
         WebViewCompat.addDocumentStartJavaScript(web, WATCH_LISTS, origins)
         container?.addView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -371,7 +397,10 @@ class WebHost @Inject constructor(
     }
 
     /** Keeps the page on HTTPS and within [allowedDomains]: TikTok tries to jump into its app through custom schemes. */
-    open class SiteClient(private val allowedDomains: Set<String> = emptySet()) : WebViewClient() {
+    open class SiteClient(
+        private val allowedDomains: Set<String> = emptySet(),
+        private val onDeath: (WebView) -> Unit = {},
+    ) : WebViewClient() {
         fun isAllowedUrl(url: Uri?): Boolean {
             if (url?.scheme?.lowercase() != "https") return false
             if (allowedDomains.isEmpty()) return true
@@ -388,6 +417,7 @@ class WebHost @Inject constructor(
         // Without this, a crashed renderer takes the whole app down.
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             (view.parent as? ViewGroup)?.removeView(view)
+            onDeath(view)
             return true
         }
 

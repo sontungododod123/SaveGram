@@ -22,7 +22,10 @@ enum class FileKind(val extension: String, val mime: String) {
             return of(head.copyOf(read.coerceAtLeast(0)), type)
         }
 
-        fun of(head: ByteArray, type: MediaType): FileKind? {
+        /** Also null when it is media, but not of this [type]: the gallery keeps the three apart. */
+        fun of(head: ByteArray, type: MediaType): FileKind? = detect(head, type)?.takeIf { it.mime.startsWith(type.name.lowercase() + "/") }
+
+        private fun detect(head: ByteArray, type: MediaType): FileKind? {
             fun ascii(from: Int, to: Int) = if (head.size >= to) String(head, from, to - from, Charsets.ISO_8859_1) else ""
             fun byte(i: Int) = head.getOrElse(i) { 0 }.toInt() and 0xFF
             return when {

@@ -67,6 +67,12 @@ class DownloadEngine @Inject constructor(
     private val _state = MutableStateFlow(QueueSnapshot())
     val state: StateFlow<QueueSnapshot> = _state
 
+    private val finished = AtomicInteger()
+    private val failed = AtomicInteger()
+
+    /** How many files were saved and how many failed since the last call. */
+    fun takeResults(): Pair<Int, Int> = finished.getAndSet(0) to failed.getAndSet(0)
+
     val isRunning: Boolean get() = turn.isLocked
 
     /**
@@ -78,6 +84,7 @@ class DownloadEngine @Inject constructor(
     private suspend fun drainQueue(): Boolean {
         partials.mkdirs()
         dao.requeueRunning()
+        removeLeftovers()
         val offline = AtomicBoolean()
         val busy = AtomicInteger()
         try {
@@ -95,11 +102,16 @@ class DownloadEngine @Inject constructor(
                                 continue
                             }
                             // Registered before it starts, so a pause always finds either the job or the changed status.
-                            val job = launch(start = CoroutineStart.LAZY) { run(task, offline) }
+                            val earlier = jobs[task.id]
+                            val job = launch(start = CoroutineStart.LAZY) {
+                                // Paused and resumed while the file was going to the gallery: that has to end first, or it is saved twice.
+                                withContext(NonCancellable) { earlier?.join() }
+                                run(task, offline)
+                            }
                             jobs[task.id] = job
                             job.start()
                             job.join()
-                            jobs.remove(task.id)
+                            jobs.remove(task.id, job)
                             _state.update { it.copy(progress = it.progress - task.id) }
                             busy.decrementAndGet()
                         }
@@ -111,6 +123,8 @@ class DownloadEngine @Inject constructor(
         } finally {
             jobs.clear()
             _state.value = QueueSnapshot()
+            // Stopped from outside, e.g. because the Wi-Fi is gone: what was running waits now, and should say so.
+            withContext(NonCancellable) { dao.requeueRunning() }
         }
         return !offline.get()
     }
@@ -123,8 +137,15 @@ class DownloadEngine @Inject constructor(
     suspend fun stopAll() = jobs.values.toList().forEach { it.cancelAndJoin() }
 
     fun discardPartial(id: Long) {
-        part(id).delete()
-        sound(id).delete()
+        partials.listFiles { _, name -> name.startsWith("$id.") }?.forEach { it.delete() }
+    }
+
+    /** Deletes the partial files of rows that are finished or gone. They can be as large as the files themselves. */
+    suspend fun removeLeftovers() {
+        // Listed before the rows are read, so that a download starting right now is not mistaken for a leftover.
+        val files = partials.listFiles().orEmpty()
+        val open = dao.openIds().toSet()
+        files.filter { it.name.substringBefore('.').toLongOrNull() !in open }.forEach { it.delete() }
     }
 
     private fun part(id: Long) = File(partials, "$id.part")
@@ -149,6 +170,7 @@ class DownloadEngine @Inject constructor(
             val sound = transfer(task, part)
             // Once the file goes to the gallery the row must follow, or a late "pause" would save it twice.
             withContext(Dispatchers.IO + NonCancellable) { finish(task, part, sound) }
+            finished.incrementAndGet()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -160,8 +182,12 @@ class DownloadEngine @Inject constructor(
             }
             AppLog.d("download", "#${task.id} ${task.platform} failed: $kind", e)
             dao.leaveRunning(task.id, DownloadStatus.FAILED, kind)
+            failed.incrementAndGet()
             // The next file would hit the same wall; keep the queue for when there is space again.
-            if (kind == ErrorKind.NO_SPACE) dao.pauseAll()
+            if (kind == ErrorKind.NO_SPACE) {
+                dao.pauseAll()
+                jobs.forEach { (id, job) -> if (id != task.id) job.cancel() }
+            }
         }
     }
 
@@ -243,9 +269,11 @@ class DownloadEngine @Inject constructor(
             if (task.type == MediaType.AUDIO && !task.extractAudio) post.audio else post.items.find { it.index == task.itemIndex }
         }
         val config = settings.settings.first()
-        val variant = item?.pick(config.quality, config.watermark) ?: throw AppException(ErrorKind.PARSE, "no URL in post")
+        // The size chosen when the file was queued, as long as it still exists.
+        val variant = item?.run { variants.find { it.name != null && it.name == task.variant } ?: pick(config.quality, config.watermark) }
+            ?: throw AppException(ErrorKind.PARSE, "no URL in post")
         val found = DownloadRequest(item, variant, task.extractAudio).toTask(task.createdAt)
-        dao.setUrl(task.id, found.url, found.audioUrl)
+        dao.setUrl(task.id, found.url, found.audioUrl, found.variant)
         return task.copy(url = found.url, audioUrl = found.audioUrl)
     }
 
@@ -262,7 +290,11 @@ class DownloadEngine @Inject constructor(
                 else -> part
             }
             val kind = FileKind.of(file, task.type) ?: throw AppException(ErrorKind.PARSE)
-            val saved = saver.publish(file, kind, task)
+            val saved = try {
+                saver.publish(file, kind, task)
+            } catch (e: Exception) {
+                throw if (isNoSpace(e)) e else AppException(ErrorKind.STORAGE, e.message, e)
+            }
             dao.setDone(task.id, saved.name, saved.mime, saved.uri.toString(), file.length(), System.currentTimeMillis())
             discardPartial(task.id)
         } finally {

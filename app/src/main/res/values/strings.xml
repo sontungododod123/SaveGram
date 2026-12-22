@@ -22,6 +22,7 @@
     <string name="resume">Tiếp tục</string>
     <string name="resume_all">Tiếp tục tất cả</string>
     <string name="retry">Thử lại</string>
+    <string name="retry_failed">Thử lại file lỗi</string>
     <string name="share">Chia sẻ</string>
     <string name="stop">Dừng</string>
     <string name="copied">Đã sao chép</string>
@@ -38,6 +39,10 @@
     <string name="recent_empty">Chưa có lượt tải nào</string>
     <string name="which_platform">Tài khoản này ở nền tảng nào?</string>
 
+    <string name="waiting_wifi">Đang chờ Wi-Fi vì bạn bật “Chỉ tải qua Wi-Fi”</string>
+    <string name="waiting_network">Đang chờ có mạng, app sẽ tự tải tiếp</string>
+    <string name="viewer_gone">Không mở được file. Có thể file đã bị xoá khỏi máy.</string>
+    <string name="viewer_failed">Không xem trước được. Hãy thử lại, hoặc tải về rồi xem.</string>
     <string name="status_queued">Đang chờ</string>
     <string name="status_running">Đang tải…</string>
     <string name="status_paused">Đã tạm dừng</string>
@@ -137,7 +142,7 @@
     <string name="debug_log_hint">Không ghi cookie hay mật khẩu</string>
     <string name="share_log">Gửi file log</string>
     <string name="no_log">Chưa có log. Hãy bật ghi log rồi thử lại thao tác bị lỗi.</string>
-    <string name="about_text">SaveGram chỉ dành cho mục đích cá nhân. Hãy tôn trọng bản quyền của chủ nội dung: chỉ tải nội dung của bạn hoặc khi được cho phép, và không đăng lại nếu chưa được đồng ý. Ứng dụng không liên kết với TikTok hay Instagram.</string>
+    <string name="about_text">SaveGram chỉ dành cho mục đích cá nhân. Hãy tôn trọng bản quyền của chủ nội dung: chỉ tải nội dung của bạn hoặc khi được cho phép, và không đăng lại nếu chưa được đồng ý. Ứng dụng không liên kết với TikTok, Instagram hay Facebook.</string>
 
     <string name="error_bad_link">Link không hợp lệ hoặc chưa được hỗ trợ</string>
     <string name="error_deleted">Không tìm thấy nội dung. Có thể bài đã bị xoá, story đã hết hạn hoặc tài khoản không tồn tại.</string>
@@ -149,6 +154,7 @@
     <string name="error_verify">Nền tảng chưa cho tải trang này. Hãy thử lại, hoàn tất bước xác minh nếu được hỏi, hoặc đăng nhập.</string>
     <string name="error_network">Lỗi kết nối. Hãy kiểm tra mạng và thử lại.</string>
     <string name="error_no_space">Máy đã hết dung lượng. Hãy giải phóng bộ nhớ rồi thử lại.</string>
+    <string name="error_storage">Không lưu được file vào thư viện. Hãy kiểm tra quyền bộ nhớ của app rồi thử lại.</string>
     <string name="error_no_audio">Video này không có âm thanh</string>
     <string name="error_parse">Không đọc được dữ liệu. Nền tảng có thể vừa thay đổi, hãy thử cập nhật yt-dlp trong Cài đặt.</string>
     <string name="error_unknown">Đã có lỗi xảy ra. Hãy thử lại.</string>
@@ -169,6 +175,14 @@
     <string name="update_later">Để sau</string>
 
     <string name="channel_downloads">Tiến độ tải</string>
+    <string name="channel_done">Tải xong</string>
+    <plurals name="notif_done">
+        <item quantity="other">Đã tải xong %1$d file</item>
+    </plurals>
+    <plurals name="notif_failed">
+        <item quantity="other">%1$d file bị lỗi</item>
+    </plurals>
+    <string name="notif_failed_hint">Mở app để xem lý do và thử lại</string>
     <plurals name="notif_left">
         <item quantity="other">Còn %1$d file</item>
     </plurals>
@@ -177,6 +191,7 @@
     <plurals name="retry_in">
         <item quantity="other">Thử lại được sau khoảng %1$d phút</item>
     </plurals>
+    <string name="already_queued">File này đang ở trong hàng đợi rồi</string>
     <plurals name="queued">
         <item quantity="other">Đã thêm %1$d file vào hàng đợi</item>
     </plurals>

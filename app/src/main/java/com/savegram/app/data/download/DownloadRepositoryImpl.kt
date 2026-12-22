@@ -1,6 +1,9 @@
 package com.savegram.app.data.download
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.core.net.toUri
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -11,27 +14,32 @@ import androidx.work.WorkManager
 import com.savegram.app.data.db.DownloadDao
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
+import com.savegram.app.domain.model.HOPELESS
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.QueueSnapshot
+import com.savegram.app.domain.model.Waiting
 import com.savegram.app.domain.model.mediaKey
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
-import javax.inject.Inject
-import javax.inject.Singleton
 
 @Singleton
 class DownloadRepositoryImpl @Inject constructor(
@@ -42,6 +50,13 @@ class DownloadRepositoryImpl @Inject constructor(
     private val settings: SettingsRepository,
 ) : DownloadRepository {
     override val queue: StateFlow<QueueSnapshot> = engine.state
+    override val waiting: Flow<Waiting?> = combine(network(), settings.settings.map { it.wifiOnly }) { network, wifiOnly ->
+        when {
+            network?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true -> Waiting.NETWORK
+            wifiOnly && !network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> Waiting.WIFI
+            else -> null
+        }
+    }.distinctUntilChanged()
     override val downloadedKeys: Flow<Set<String>> = dao.doneKeys().map { it.toSet() }
 
     init {
@@ -57,7 +72,7 @@ class DownloadRepositoryImpl @Inject constructor(
     override fun history(query: String, platform: Platform?) = dao.history(query, platform)
 
     override suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int {
-        val known = if (skipExisting) dao.knownKeys().toSet() else emptySet()
+        val known = (if (skipExisting) dao.knownKeys() else dao.activeKeys()).toSet()
         val now = System.currentTimeMillis()
         var count = 0
         requests.asSequence().map { it.toTask(now) }.filter { it.mediaKey !in known }.distinctBy { it.mediaKey }.chunked(200).forEach {
@@ -94,6 +109,11 @@ class DownloadRepositoryImpl @Inject constructor(
         start()
     }
 
+    override suspend fun retryFailed() {
+        dao.retryFailed(HOPELESS)
+        start()
+    }
+
     override suspend fun remove(task: DownloadTask, deleteFile: Boolean) {
         engine.stop(task.id)
         engine.discardPartial(task.id)
@@ -101,7 +121,28 @@ class DownloadRepositoryImpl @Inject constructor(
         dao.delete(task.id)
     }
 
-    override suspend fun clearHistory() = dao.deleteFinished()
+    override suspend fun forgetFile(uri: String) = dao.deleteFile(uri)
+
+    override suspend fun clearHistory() {
+        dao.deleteFinished()
+        engine.removeLeftovers()
+    }
+
+    private fun network(): Flow<NetworkCapabilities?> = callbackFlow {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(capabilities)
+            }
+
+            override fun onLost(network: Network) {
+                trySend(null)
+            }
+        }
+        send(manager.getNetworkCapabilities(manager.activeNetwork))
+        manager.registerDefaultNetworkCallback(callback)
+        awaitClose { manager.unregisterNetworkCallback(callback) }
+    }
 
     private suspend fun start(restart: Boolean = false) {
         // Append while downloads run: with KEEP, a worker that is just finishing could miss the new rows. Otherwise
@@ -128,6 +169,6 @@ internal fun DownloadRequest.toTask(now: Long): DownloadTask {
         platform = item.platform, username = item.username, postId = item.postId, itemIndex = item.index,
         type = type, extractAudio = extractAudio,
         url = sound?.takeIf { extractAudio } ?: variant?.url.orEmpty(), audioUrl = sound?.takeIf { !extractAudio }, sourceUrl = item.sourceUrl, thumbnailUrl = item.thumbnailUrl,
-        caption = item.caption, takenAt = item.takenAt, createdAt = now,
+        caption = item.caption, takenAt = item.takenAt, createdAt = now, variant = variant?.name,
     )
 }

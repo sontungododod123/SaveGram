@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,7 +78,9 @@ import com.savegram.app.R
 import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.DownloadStatus
+import com.savegram.app.domain.model.HOPELESS
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.model.Waiting
 import com.savegram.app.domain.repository.AccountRepository
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.SettingsRepository
@@ -90,6 +93,7 @@ import com.savegram.app.ui.common.TaskRow
 import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
+import com.savegram.app.ui.common.previews
 import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.theme.Brand
@@ -111,6 +115,7 @@ class HomeViewModel @Inject constructor(
     val accounts = accounts.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val recent = downloads.recent().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val queue = downloads.queue
+    val waiting = downloads.waiting.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val actions = TaskActions(viewModelScope, downloads)
 
     /** When the last clip that was looked at had been copied. Android announces every read, so each clip is read once. */
@@ -118,6 +123,7 @@ class HomeViewModel @Inject constructor(
 
     fun pauseAll() = viewModelScope.launch { downloads.pauseAll() }
     fun resumeAll() = viewModelScope.launch { downloads.resumeAll() }
+    fun retryFailed() = viewModelScope.launch { downloads.retryFailed() }
     fun remember(links: List<String>) = viewModelScope.launch { settings.update { it.withSearches(links) } }
     fun forget(link: String) = viewModelScope.launch { settings.update { it.copy(searches = it.searches - link) } }
     fun forgetAll() = viewModelScope.launch { settings.update { it.copy(searches = emptyList()) } }
@@ -188,6 +194,7 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
     val dark = MaterialTheme.colorScheme.isDark
     val recent by vm.recent.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
+    val waiting by vm.waiting.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val searches by vm.searches.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
@@ -408,7 +415,8 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
         }
 
         item("speed") {
-            AnimatedVisibility(visible = runningTasks && queue.bytesPerSecond > 0, enter = Motion.revealIn, exit = Motion.revealOut) {
+            val speed = queue.bytesPerSecond
+            AnimatedVisibility(visible = runningTasks && (speed > 0 || waiting != null), enter = Motion.revealIn, exit = Motion.revealOut) {
                 Surface(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -419,9 +427,14 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Default.Download, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        val reason = waiting.takeIf { speed == 0L }
+                        Icon(if (reason == null) Icons.Default.Download else Icons.Default.WifiOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            "${context.size(queue.bytesPerSecond)}/s",
+                            when (reason) {
+                                null -> "${context.size(speed)}/s"
+                                Waiting.WIFI -> stringResource(R.string.waiting_wifi)
+                                Waiting.NETWORK -> stringResource(R.string.waiting_network)
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -440,13 +453,15 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
                     TextButton({ vm.pauseAll() }) { Text(stringResource(R.string.pause_all)) }
                 } else if (recent.any { it.status == DownloadStatus.PAUSED }) {
                     TextButton({ vm.resumeAll() }) { Text(stringResource(R.string.resume_all)) }
+                } else if (recent.any { it.status == DownloadStatus.FAILED && it.error !in HOPELESS }) {
+                    TextButton({ vm.retryFailed() }) { Text(stringResource(R.string.retry_failed)) }
                 }
             }
         }
 
         if (recent.isEmpty()) item { EmptyView(R.string.recent_empty, icon = Icons.Outlined.CloudDownload) }
         itemsIndexed(recent, key = { _, task -> task.id }) { index, task ->
-            TaskRow(task, queue.progress[task.id], vm.actions, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index))
+            TaskRow(task, queue.progress[task.id], vm.actions, { go.viewer(recent.previews(), it) }, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index))
         }
     }
 

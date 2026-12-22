@@ -35,6 +35,11 @@
     <string name="recent_empty">No downloads yet</string>
     <string name="which_platform">Which platform is this account on?</string>
 
+    <string name="retry_failed">Retry failed files</string>
+    <string name="waiting_wifi">Waiting for Wi-Fi because “Wi-Fi only” is on</string>
+    <string name="waiting_network">Waiting for a connection, downloads will go on by themselves</string>
+    <string name="viewer_gone">The file cannot be opened. It may have been deleted from the device.</string>
+    <string name="viewer_failed">No preview available. Try again, or download it first.</string>
     <string name="status_queued">Waiting</string>
     <string name="status_running">Downloading…</string>
     <string name="status_paused">Paused</string>
@@ -132,7 +137,7 @@
     <string name="debug_log_hint">Never contains cookies or passwords</string>
     <string name="share_log">Send log file</string>
     <string name="no_log">No log yet. Switch logging on, then repeat what went wrong.</string>
-    <string name="about_text">SaveGram is for personal use only. Respect the owner’s copyright: download only your own content or with permission, and do not repost without consent. This app is not affiliated with TikTok or Instagram.</string>
+    <string name="about_text">SaveGram is for personal use only. Respect the owner’s copyright: download only your own content or with permission, and do not repost without consent. This app is not affiliated with TikTok, Instagram or Facebook.</string>
 
     <string name="error_bad_link">This link is not valid or not supported</string>
     <string name="error_deleted">Nothing found. The post may be deleted, the story expired, or the account does not exist.</string>
@@ -144,6 +149,7 @@
     <string name="error_verify">The platform did not let this page load. Try again, complete the verification if asked, or log in.</string>
     <string name="error_network">Connection problem. Check your network and try again.</string>
     <string name="error_no_space">The device is out of space. Free some and try again.</string>
+    <string name="error_storage">The file could not be saved to the gallery. Check the app’s storage permission and try again.</string>
     <string name="error_no_audio">This video has no sound</string>
     <string name="error_parse">Could not read the data. The platform may have changed, try updating yt-dlp in Settings.</string>
     <string name="error_unknown">Something went wrong. Please try again.</string>
@@ -164,6 +170,16 @@
     <string name="update_later">Later</string>
 
     <string name="channel_downloads">Download progress</string>
+    <string name="channel_done">Finished downloads</string>
+    <plurals name="notif_done">
+        <item quantity="one">%1$d file downloaded</item>
+        <item quantity="other">%1$d files downloaded</item>
+    </plurals>
+    <plurals name="notif_failed">
+        <item quantity="one">%1$d file failed</item>
+        <item quantity="other">%1$d files failed</item>
+    </plurals>
+    <string name="notif_failed_hint">Open the app to see why and try again</string>
     <plurals name="notif_left">
         <item quantity="one">%1$d file left</item>
         <item quantity="other">%1$d files left</item>
@@ -174,6 +190,7 @@
         <item quantity="one">You can try again in about %1$d minute</item>
         <item quantity="other">You can try again in about %1$d minutes</item>
     </plurals>
+    <string name="already_queued">This file is already in the queue</string>
     <plurals name="queued">
         <item quantity="one">%1$d file added to the queue</item>
         <item quantity="other">%1$d files added to the queue</item>

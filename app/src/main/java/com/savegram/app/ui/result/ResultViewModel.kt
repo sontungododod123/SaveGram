@@ -18,7 +18,9 @@ import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +28,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** One checkbox on the result screen: a photo, a video, a soundtrack, or "only the sound of this video". */
 data class Choice(val item: MediaItem, val extractAudio: Boolean = false) {
@@ -74,16 +75,18 @@ class ResultViewModel @Inject constructor(
 
     /** Consumed by the screen, which sets it back to null. */
     val event = MutableStateFlow<ResultEvent?>(null)
-    private var job: Job? = null
+    /** Everything that belongs to the current look-up; another one must not be mixed with its late answers. */
+    private var round: Job = SupervisorJob()
 
     init {
         load()
     }
 
     fun load() {
-        job?.cancel()
+        round.cancel()
+        round = SupervisorJob(viewModelScope.coroutineContext[Job])
         _ui.value = ResultUi(remaining = inputs.size, noLink = inputs.isEmpty())
-        job = viewModelScope.launch {
+        viewModelScope.launch(round) {
             val config = settings.settings.first()
             if (shared) settings.update { it.withSearches(inputs) }
             inputs.forEach { analyse(it) }
@@ -95,8 +98,9 @@ class ResultViewModel @Inject constructor(
     }
 
     fun retry(failure: Failure) {
+        if (failure !in _ui.value.failures) return
         _ui.update { it.copy(failures = it.failures - failure, remaining = it.remaining + 1) }
-        viewModelScope.launch { analyse(failure.input) }
+        viewModelScope.launch(round) { analyse(failure.input) }
     }
 
     private suspend fun analyse(input: String) {

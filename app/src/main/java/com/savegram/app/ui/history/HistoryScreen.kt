@@ -47,6 +47,7 @@ import com.savegram.app.ui.common.TaskActions
 import com.savegram.app.ui.common.TaskRow
 import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.platformIcon
+import com.savegram.app.ui.common.previews
 import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
@@ -142,7 +143,7 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
         if (tasks?.isEmpty() == true) item { EmptyView(R.string.history_empty, icon = Icons.Outlined.History) }
         itemsIndexed(tasks.orEmpty(), key = { _, task -> task.id }) { index, task ->
             TaskRow(
-                task, queue.progress[task.id], vm.actions, go,
+                task, queue.progress[task.id], vm.actions, { go.viewer(tasks.orEmpty().previews(), it) },
                 Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index),
             )
         }

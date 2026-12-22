@@ -33,11 +33,16 @@ data class DownloadTask(
     val finishedAt: Long = 0,
     /** Set when [url] is a video without sound: both files are joined after the download. */
     val audioUrl: String? = null,
+    /** [MediaVariant.name] of the size that was chosen. */
+    val variant: String? = null,
 )
 
 data class Progress(val bytes: Long, val total: Long) {
     val fraction: Float? get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null
 }
+
+/** What the queue needs before it can go on. */
+enum class Waiting { NETWORK, WIFI }
 
 /** Everything the notification and the home screen need to know about the queue right now. */
 data class QueueSnapshot(

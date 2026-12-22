@@ -36,7 +36,8 @@ class RequestGate @Inject constructor(private val settings: SettingsRepository) 
         mutex.withLock {
             val pause = if (guest) null else setOf(Area.ACCOUNT, area).mapNotNull { pauses[it] }.maxByOrNull { it.since }
             if (pause != null && System.currentTimeMillis() < end(pause)) throw paused(pause)
-            delay((lastCall + gapMs.random() - System.currentTimeMillis()).coerceAtLeast(0))
+            // Not longer than the gap itself: the phone's clock may have been set back since.
+            delay((lastCall + gapMs.random() - System.currentTimeMillis()).coerceIn(0, gapMs.last))
             lastCall = System.currentTimeMillis()
         }
     }

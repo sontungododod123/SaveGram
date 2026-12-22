@@ -66,6 +66,7 @@ import com.savegram.app.ui.profile.ProfileScreen
 import com.savegram.app.ui.result.ResultScreen
 import com.savegram.app.ui.settings.SettingsScreen
 import com.savegram.app.ui.theme.isDark
+import com.savegram.app.ui.viewer.Preview
 import com.savegram.app.ui.viewer.ViewerScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -99,9 +100,17 @@ class Navigator(private val nav: NavController) {
 
     fun settings() = nav.open(Tab.SETTINGS)
 
-    /** [thumbnail] is the picture shown where the viewer opens from. It stands in until the file itself is there. */
-    fun viewer(uri: String, type: MediaType, thumbnail: String = uri) =
-        nav.navigate("viewer?uri=${Uri.encode(uri)}&type=$type&thumbnail=${Uri.encode(thumbnail)}")
+    private var previews = emptyList<Preview>()
+
+    /** Opens the viewer at [uri]; the other [list] entries are a swipe away. */
+    fun viewer(list: List<Preview>, uri: String) {
+        previews = list.distinctBy { it.uri }
+        val first = previews.find { it.uri == uri } ?: return
+        nav.navigate("viewer?uri=${Uri.encode(uri)}&type=${first.type}&thumbnail=${Uri.encode(first.thumbnail)}")
+    }
+
+    /** What was handed to [viewer]. Only [first] is left once Android has ended the app in between. */
+    fun previewsAround(first: Preview): List<Preview> = previews.takeIf { list -> list.any { it.uri == first.uri } } ?: listOf(first)
 }
 
 private fun NavController.open(tab: Tab) = navigate(tab.route) {
@@ -138,15 +147,16 @@ private fun NavGraphBuilder.mediaScreen(
 @Composable
 fun AppNavigation(shared: MutableStateFlow<String?>) {
     val nav = rememberNavController()
-    val go = Navigator(nav)
+    val go = remember(nav) { Navigator(nav) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val haptics = LocalHapticFeedback.current
     val dark = MaterialTheme.colorScheme.isDark
 
     val incoming by shared.collectAsStateWithLifecycle()
-    LaunchedEffect(incoming) {
-        incoming?.let {
+    // Right after the start there is nothing to navigate in yet.
+    LaunchedEffect(incoming, entry == null) {
+        if (entry != null) incoming?.let {
             shared.value = null
             go.result(it, shared = true)
         }
@@ -214,12 +224,13 @@ fun AppNavigation(shared: MutableStateFlow<String?>) {
                     LoginScreen(Platform.valueOf(it.arguments?.getString("platform")!!), go)
                 }
                 mediaScreen(VIEWER, this@SharedTransitionLayout, origin = { nav.previousBackStackEntry?.route.orEmpty() }) {
-                    ViewerScreen(
+                    val first = Preview(
                         it.arguments?.getString("uri").orEmpty(),
                         MediaType.valueOf(it.arguments?.getString("type")!!),
                         it.arguments?.getString("thumbnail").orEmpty(),
-                        go,
                     )
+                    val previews = remember { go.previewsAround(first) }
+                    ViewerScreen(previews, previews.indexOfFirst { p -> p.uri == first.uri }, go)
                 }
             }
         }

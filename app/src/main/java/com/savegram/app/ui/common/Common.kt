@@ -100,6 +100,7 @@ val ErrorKind.text: Int
         ErrorKind.ACCOUNT_OFF -> R.string.error_account_off
         ErrorKind.NETWORK -> R.string.error_network
         ErrorKind.NO_SPACE -> R.string.error_no_space
+        ErrorKind.STORAGE -> R.string.error_storage
         ErrorKind.NO_AUDIO -> R.string.error_no_audio
         ErrorKind.PARSE -> R.string.error_parse
         ErrorKind.UNKNOWN -> R.string.error_unknown
@@ -328,7 +329,8 @@ fun Context.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT)
 
 fun Context.toast(@StringRes text: Int) = toast(getString(text))
 
-fun Context.toastQueued(count: Int) = toast(resources.getQuantityString(R.plurals.queued, count, count))
+fun Context.toastQueued(count: Int) =
+    if (count == 0) toast(R.string.already_queued) else toast(resources.getQuantityString(R.plurals.queued, count, count))
 
 fun Context.copy(text: String) {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SaveGram", text))

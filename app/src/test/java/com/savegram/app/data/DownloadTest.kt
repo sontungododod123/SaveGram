@@ -109,6 +109,12 @@ class DownloadTest {
         withTimeout(5_000) { job.cancelAndJoin() }
     }
 
+    @Test fun aPictureIsNotAVideo() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        assertEquals(FileKind.JPEG, FileKind.of(jpeg, MediaType.IMAGE))
+        assertEquals("the gallery refuses it among the videos", null, FileKind.of(jpeg, MediaType.VIDEO))
+    }
+
     @Test fun recognisesFilesByContent() {
         fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
         val mp4 = bytes(0, 0, 0, 32) + "ftypisom".toByteArray() + ByteArray(4)

@@ -8,16 +8,17 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.savegram.app.domain.FileNamer
+import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.Quality
 import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import javax.inject.Inject
-import javax.inject.Singleton
 
 private val Context.store by preferencesDataStore("settings")
 
@@ -57,7 +58,8 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             debugLog = p[DEBUG_LOG] ?: d.debugLog,
             guestOnly = p[GUEST_ONLY] ?: d.guestOnly,
             coolDownMinutes = p[COOL_DOWN] ?: d.coolDownMinutes,
-            searches = p[SEARCHES].orEmpty().lines().filter { it.isNotEmpty() },
+            // Versions up to 1.0.12 cut Facebook links short; those lead nowhere.
+            searches = p[SEARCHES].orEmpty().lines().filter { LinkParser.parse(it) != null },
         )
     }
 

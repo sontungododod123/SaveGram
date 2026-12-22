@@ -66,7 +66,7 @@ internal object TikTokParser {
 
     /** Body of an item_list response. [NEXT] only means "there is more": the page itself keeps the real cursor. */
     fun listPage(json: JsonElement?): MediaPage = MediaPage(
-        posts = json.list("itemList").mapNotNull(::post),
+        posts = (json ?: throw AppException(ErrorKind.PARSE, "no list")).list("itemList").mapNotNull(::post),
         nextCursor = NEXT.takeIf { json.bool("hasMore") || json.bool("hasMorePrevious") || json.bool("HasMoreAfter") },
     )
 

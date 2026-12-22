@@ -13,7 +13,7 @@ import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Platform
 import kotlinx.coroutines.flow.Flow
 
-@Database(entities = [DownloadTask::class], version = 2, autoMigrations = [AutoMigration(1, 2)])
+@Database(entities = [DownloadTask::class], version = 3, autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3)])
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
 }
@@ -25,6 +25,13 @@ interface DownloadDao {
 
     @Query("SELECT mediaKey FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED','DONE')")
     suspend fun knownKeys(): List<String>
+
+    @Query("SELECT mediaKey FROM downloads WHERE status IN ('QUEUED','RUNNING')")
+    suspend fun activeKeys(): List<String>
+
+    /** Rows that may still go on with a partial file. */
+    @Query("SELECT id FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED','FAILED')")
+    suspend fun openIds(): List<Long>
 
     /** Puts the files of a post in the place of the row that stood for all of them, unless that was paused or cancelled. */
     @Transaction
@@ -84,8 +91,8 @@ interface DownloadDao {
     @Query("UPDATE downloads SET totalBytes = :total WHERE id = :id")
     suspend fun setTotal(id: Long, total: Long)
 
-    @Query("UPDATE downloads SET url = :url, audioUrl = :audioUrl WHERE id = :id")
-    suspend fun setUrl(id: Long, url: String, audioUrl: String?)
+    @Query("UPDATE downloads SET url = :url, audioUrl = :audioUrl, variant = :variant WHERE id = :id")
+    suspend fun setUrl(id: Long, url: String, audioUrl: String?, variant: String?)
 
     /** Rows left behind by a worker that was stopped or killed. */
     @Query("UPDATE downloads SET status = 'QUEUED' WHERE status = 'RUNNING'")
@@ -97,8 +104,14 @@ interface DownloadDao {
     @Query("UPDATE downloads SET status = 'QUEUED' WHERE status = 'PAUSED'")
     suspend fun resumeAll()
 
+    @Query("UPDATE downloads SET status = 'QUEUED', error = NULL WHERE status = 'FAILED' AND error NOT IN (:hopeless)")
+    suspend fun retryFailed(hopeless: Set<ErrorKind>)
+
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM downloads WHERE outputUri = :uri AND status = 'DONE'")
+    suspend fun deleteFile(uri: String)
 
     @Query("DELETE FROM downloads WHERE status IN ('DONE','FAILED','CANCELED')")
     suspend fun deleteFinished()

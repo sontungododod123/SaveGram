@@ -22,9 +22,9 @@ data class AppSettings(
     /** Links the user looked up, latest first. */
     val searches: List<String> = emptyList(),
 ) {
-    /** The part after "?" only tracks who shared a link. */
+    /** The part after "?" mostly tracks who shared a link, but some Facebook links have the number of the post there. */
     fun withSearches(links: List<String>) = copy(
-        searches = (links.map { it.substringBefore('?') } + searches).distinctBy { LinkParser.parse(it) ?: it }.take(MAX_SEARCHES),
+        searches = (links.map { link -> link.substringBefore('?').takeIf { LinkParser.parse(it) == LinkParser.parse(link) } ?: link } + searches).distinctBy { LinkParser.parse(it) ?: it }.take(MAX_SEARCHES),
     )
 
     private companion object {

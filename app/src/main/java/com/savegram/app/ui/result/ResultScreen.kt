@@ -87,6 +87,7 @@ import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.MediaVariant
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Quality
+import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.BackButton
 import com.savegram.app.ui.common.Entrance
@@ -109,6 +110,7 @@ import com.savegram.app.ui.common.skeleton
 import com.savegram.app.ui.common.toastQueued
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
+import com.savegram.app.ui.viewer.Preview
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,6 +135,9 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
     }
 
     val entrance = rememberEntrance()
+    val previews = remember(ui.posts, ui.variants) {
+        ui.posts.flatMap { it.media }.mapNotNull { choice -> choice.preview(ui.variants[choice.item.key])?.let { choice.key to it } }.toMap()
+    }
 
     Scaffold(
         topBar = {
@@ -182,7 +187,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 if (ui.noLink) full("noLink") { ErrorView(com.savegram.app.domain.model.ErrorKind.BAD_LINK) }
                 var before = 0
                 ui.posts.forEach { post ->
-                    post(post, ui, done, vm, go, dark, entrance, before)
+                    post(post, ui, done, vm, go, dark, previews, entrance, before)
                     before += post.items.size
                 }
                 items(ui.profiles, key = { "p${it.platform}${it.username}" }, span = { GridItemSpan(maxLineSpan) }) { profile ->
@@ -264,20 +269,19 @@ private fun LazyGridScope.post(
     vm: ResultViewModel,
     go: Navigator,
     dark: Boolean,
+    previews: Map<String, Preview>,
     entrance: Entrance,
     before: Int,
 ) {
     full("h${post.id}") { PostHeader(post, go, dark) }
     val single = post.items.size == 1
     itemsIndexed(post.media, key = { _, it -> it.key }, span = { _, _ -> GridItemSpan(if (single) maxLineSpan else 1) }) { index, choice ->
-        // A look is enough before downloading; the original is fetched only by the download.
-        val preview = choice.item.pick(Quality.HD720, watermark = false)?.url
-        val thumbnail = choice.item.thumbnailUrl ?: choice.item.variants.firstOrNull()?.url
+        val preview = previews[choice.key]
         MediaCell(
-            choice, single, choice.key in ui.selected, choice.key in done, preview, thumbnail, { vm.toggle(choice.key) },
+            choice, single, choice.key in ui.selected, choice.key in done, preview?.uri, { vm.toggle(choice.key) },
             Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, before + index),
         ) {
-            preview?.let { go.viewer(it, choice.item.type, thumbnail ?: it) }
+            preview?.let { go.viewer(previews.values.toList(), it.uri) }
         }
     }
     val hasVariants = post.items.any { it.variants.size > 1 && it.type == MediaType.VIDEO }
@@ -313,6 +317,13 @@ private fun LazyGridScope.post(
             }
         }
     }
+}
+
+private val MediaItem.thumbnail get() = thumbnailUrl ?: variants.firstOrNull()?.url
+
+/** A look is enough before downloading; the original is fetched only by the download. */
+private fun Choice.preview(variant: MediaVariant?): Preview? = item.pick(Quality.HD720, watermark = false)?.url?.let {
+    Preview(it, item.type, item.thumbnail ?: it, request = DownloadRequest(item, variant))
 }
 
 @Composable
@@ -405,7 +416,6 @@ private fun MediaCell(
     selected: Boolean,
     done: Boolean,
     preview: String?,
-    thumbnail: String?,
     onToggle: () -> Unit,
     modifier: Modifier,
     onOpen: () -> Unit,
@@ -425,7 +435,7 @@ private fun MediaCell(
             .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .pressable(onClick = onOpen),
     ) {
-        MediaThumb(thumbnail, item.type, Modifier.fillMaxSize(), duration(item.durationSec))
+        MediaThumb(item.thumbnail, item.type, Modifier.fillMaxSize(), duration(item.durationSec))
         Box(
             Modifier
                 .align(Alignment.TopEnd)

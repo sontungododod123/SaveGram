@@ -16,7 +16,10 @@ data class MediaVariant(
     val watermark: Boolean = false,
     /** Where the sound is, for a video file that comes without it. */
     val audioUrl: String? = null,
-)
+) {
+    /** Tells the sizes of a file apart, also after their addresses have changed. Null when the platform does not tell. */
+    val name: String? get() = if (width > 0) "$width×$height" + (if (watermark) " watermark" else "") else null
+}
 
 /** [MediaItem.index] of a stand-in for all files of a post, for lists that do not tell what is inside. */
 const val WHOLE_POST = -1

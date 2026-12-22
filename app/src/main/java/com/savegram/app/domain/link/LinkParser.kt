@@ -126,7 +126,8 @@ object LinkParser {
     private fun instagram(path: List<String>, rawPath: String): LinkTarget? {
         val first = path.firstOrNull()?.lowercase() ?: return null
         when (first) {
-            "p", "reel", "reels", "tv" -> return path.getOrNull(1)?.let { igPost(it, null, first) }
+            // "/reels/audio/ID" is the page of a sound.
+            "p", "reel", "reels", "tv" -> return path.getOrNull(1)?.takeIf { it != "audio" }?.let { igPost(it, null, first) }
             "share" -> {
                 val rest = path.drop(1)
                 if (rest.size !in 1..2 || !rest.all(SHORT_CODE::matches)) return null

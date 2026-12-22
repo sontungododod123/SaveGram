@@ -18,7 +18,10 @@ import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +29,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 data class Listing(
     val posts: List<MediaPost> = emptyList(),
@@ -49,7 +51,8 @@ data class Filter(
     fun apply(posts: List<MediaPost>): List<MediaPost> = posts
         .filter { post -> type == null || post.items.any { it.type == type || it.index < 0 } }
         .filter { (from == null || it.takenAt >= from) && (to == null || it.takenAt <= to) }
-        .let { list -> if (oldestFirst) list.sortedBy { it.takenAt } else list.sortedByDescending { it.takenAt } }
+        // Lists come newest first. Facebook leaves the dates out, and then turning the list round is what helps.
+        .let { list -> if (oldestFirst) list.asReversed().sortedBy { it.takenAt } else list.sortedByDescending { it.takenAt } }
 }
 
 /** What a tap on "download" would fetch, shown before anything starts. */
@@ -94,14 +97,18 @@ class ProfileViewModel @Inject constructor(
     val queued = MutableStateFlow<Int?>(null)
     private var scan: Job? = null
 
+    /** Everything loaded since the last refresh; answers from before that would end up in the wrong place. */
+    private var round: Job = SupervisorJob()
+
     init {
         refresh()
     }
 
     fun refresh() {
-        scan?.cancel()
+        round.cancel()
+        round = SupervisorJob(viewModelScope.coroutineContext[Job])
         _ui.update { ProfileUi(tab = it.tab, filter = it.filter) }
-        viewModelScope.launch {
+        viewModelScope.launch(round) {
             try {
                 val profile = media.profile(platform, username)
                 _ui.update { it.copy(profile = profile, error = if (profile.isPrivate) ErrorKind.PRIVATE else null) }
@@ -119,7 +126,7 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun loadMore() {
-        viewModelScope.launch { loadPage(_ui.value.tab) }
+        viewModelScope.launch(round) { loadPage(_ui.value.tab) }
     }
 
     /** Loads one more page of [tab]; false when there was nothing to load or it failed. */
@@ -128,6 +135,7 @@ class ProfileViewModel @Inject constructor(
         val profile = ui.profile?.takeIf { !it.isPrivate } ?: return false
         val list = ui.lists[tab] ?: Listing()
         if (list.loading || (list.started && list.error == null && list.cursor == null)) return false
+        val mine = round
         change(tab) { it.copy(loading = true, error = null, started = true) }
         return try {
             if (tab == ProfileTab.HIGHLIGHTS) {
@@ -141,6 +149,9 @@ class ProfileViewModel @Inject constructor(
                 }
             }
             true
+        } catch (e: CancellationException) {
+            if (mine === round) change(tab) { it.copy(loading = false) } // a stopped scan can go on later
+            throw e
         } catch (e: AppException) {
             change(tab) { it.copy(loading = false, error = e.kind, retryAt = e.retryAt) }
             false
@@ -168,7 +179,7 @@ class ProfileViewModel @Inject constructor(
 
     /** Walks through all remaining pages at the polite pace of the repository, then asks for confirmation. */
     fun planAll() {
-        scan = viewModelScope.launch {
+        scan = viewModelScope.launch(round) {
             val tab = _ui.value.tab
             _ui.update { it.copy(scanning = true) }
             try {
@@ -189,8 +200,7 @@ class ProfileViewModel @Inject constructor(
     private fun stopScan() {
         scan?.cancel()
         scan = null
-        // A cancelled page load never reports back, so its marker has to go as well.
-        _ui.update { ui -> ui.copy(scanning = false, lists = ui.lists.mapValues { (_, l) -> l.copy(loading = false) }) }
+        _ui.update { it.copy(scanning = false) }
     }
 
     private fun plan(pick: (ProfileUi) -> List<MediaPost>) {

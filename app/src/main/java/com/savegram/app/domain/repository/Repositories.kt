@@ -13,6 +13,7 @@ import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.model.QueueSnapshot
+import com.savegram.app.domain.model.Waiting
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -39,12 +40,15 @@ data class DownloadRequest(val item: MediaItem, val variant: MediaVariant?, val 
 interface DownloadRepository {
     val queue: StateFlow<QueueSnapshot>
 
+    /** Null while nothing stands in the way of downloading. */
+    val waiting: Flow<Waiting?>
+
     /** Media keys that are already saved. */
     val downloadedKeys: Flow<Set<String>>
     fun recent(): Flow<List<DownloadTask>>
     fun history(query: String, platform: Platform?): Flow<List<DownloadTask>>
 
-    /** Returns how many were queued; with [skipExisting], anything saved or already waiting is left out. */
+    /** Returns how many were queued. What is already on its way is left out, with [skipExisting] also what was saved before. */
     suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int
     suspend fun pause(id: Long)
     /** Also used to retry a failed or cancelled download. */
@@ -52,7 +56,12 @@ interface DownloadRepository {
     suspend fun cancel(id: Long)
     suspend fun pauseAll()
     suspend fun resumeAll()
+
+    /** Another try for everything that may work the next time. */
+    suspend fun retryFailed()
     suspend fun remove(task: DownloadTask, deleteFile: Boolean)
+    /** The saved file at [uri] was deleted: it counts as not downloaded again. */
+    suspend fun forgetFile(uri: String)
     suspend fun clearHistory()
 }
 

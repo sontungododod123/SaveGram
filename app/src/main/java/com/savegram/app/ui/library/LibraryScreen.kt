@@ -69,6 +69,7 @@ import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.common.shareFile
 import com.savegram.app.ui.common.sharedMedia
+import com.savegram.app.ui.viewer.Preview
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,7 +77,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class LibraryViewModel @Inject constructor(private val saver: MediaSaver, downloads: DownloadRepository) : ViewModel() {
+class LibraryViewModel @Inject constructor(private val saver: MediaSaver, private val downloads: DownloadRepository) : ViewModel() {
     val files = MutableStateFlow<List<LibraryFile>?>(null)
 
     init {
@@ -93,7 +94,7 @@ class LibraryViewModel @Inject constructor(private val saver: MediaSaver, downlo
 
     fun delete(file: LibraryFile) {
         viewModelScope.launch {
-            saver.delete(file.uri)
+            if (saver.delete(file.uri)) downloads.forgetFile(file.uri.toString())
             load()
         }
     }
@@ -109,6 +110,7 @@ fun LibraryScreen(go: Navigator, vm: LibraryViewModel = hiltViewModel()) {
         onPauseOrDispose { }
     }
     val groups = remember(files, type) { files.orEmpty().filter { type == null || it.type == type }.groupBy { it.username } }
+    val previews = remember(groups) { groups.values.flatten().map { Preview(it.uri.toString(), it.type, mime = it.mime) } }
     val entrance = rememberEntrance()
     LazyVerticalGrid(
         GridCells.Fixed(3),
@@ -182,7 +184,7 @@ fun LibraryScreen(go: Navigator, vm: LibraryViewModel = hiltViewModel()) {
                 FileCell(
                     file,
                     Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, first + index),
-                    { go.viewer(file.uri.toString(), file.type) },
+                    { go.viewer(previews, file.uri.toString()) },
                 ) { vm.delete(file) }
             }
         }

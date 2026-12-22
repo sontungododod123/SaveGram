@@ -94,6 +94,7 @@ class LinkParserTest {
         "https://www.instagram.com/share/p/BAabc123" to ShortLink(INSTAGRAM, "https://www.instagram.com/share/p/BAabc123"),
         "https://www.instagram.com/some.user?igsh=abc" to Profile(INSTAGRAM, "some.user"),
         "https://www.instagram.com/some.user/reels/" to Profile(INSTAGRAM, "some.user"),
+        "https://www.instagram.com/reels/audio/1234567890123456/" to null,
         "https://www.instagram.com/explore/tags/cat/" to null,
         "https://www.instagram.com/accounts/login/" to null,
         "https://www.instagram.com/" to null,

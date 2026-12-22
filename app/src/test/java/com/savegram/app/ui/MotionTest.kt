@@ -39,11 +39,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.savegram.app.R
+import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.DownloadRepository
+import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.fakeImages
 import com.savegram.app.ui.common.Entrance
 import com.savegram.app.ui.common.LocalSharedMedia
 import com.savegram.app.ui.common.Motion
@@ -54,11 +57,13 @@ import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.common.sharedMedia
 import com.savegram.app.ui.common.sharedMediaKey
+import com.savegram.app.ui.viewer.Preview
 import com.savegram.app.ui.viewer.ViewerScreen
 import com.savegram.app.ui.viewer.ViewerViewModel
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -126,13 +131,14 @@ class MotionTest {
 
     @Test fun theBackGestureClosesTheViewerOnlyWhenItIsFinished() {
         lateinit var nav: NavController
-        val viewer = ViewerViewModel(OkHttpClient())
+        fakeImages()
+        val viewer = ViewerViewModel(OkHttpClient(), nothingSaved, defaults)
         compose.setContent {
             val controller = rememberNavController().also { nav = it }
             NavHost(controller, "home") {
                 composable("home") {}
                 composable("list") {}
-                composable("viewer") { ViewerScreen("content://a", MediaType.IMAGE, "content://a", Navigator(controller), viewer) }
+                composable("viewer") { ViewerScreen(listOf(Preview("content://a", MediaType.IMAGE)), 0, Navigator(controller), viewer) }
             }
         }
         compose.runOnUiThread { nav.navigate("list"); nav.navigate("viewer") }
@@ -213,6 +219,15 @@ class MotionTest {
         assertEquals(1f, entrance.progress(7))
     }
 
+    private val nothingSaved = object : DownloadRepository by unused() {
+        override val downloadedKeys = flowOf(emptySet<String>())
+    }
+    private val defaults = object : SettingsRepository by unused() {
+        override val settings = flowOf(AppSettings())
+    }
+    private inline fun <reified T> unused(): T =
+        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} not expected") } as T
+
     private val downloads = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(DownloadRepository::class.java)) { _, method, _ ->
         error("${method.name} not expected")
     } as DownloadRepository
@@ -233,7 +248,7 @@ class MotionTest {
         compose.setContent {
             CompositionLocalProvider(LocalHapticFeedback provides haptics) {
                 MaterialTheme {
-                    if (shown) TaskRow(task, null, TaskActions(CoroutineScope(Dispatchers.Main), downloads), Navigator(NavController(compose.activity)))
+                    if (shown) TaskRow(task, null, TaskActions(CoroutineScope(Dispatchers.Main), downloads), {})
                 }
             }
         }

@@ -61,11 +61,16 @@ import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Progress
 import com.savegram.app.domain.repository.DownloadRepository
-import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
+import com.savegram.app.ui.viewer.Preview
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+/** The files of the finished rows, to leaf through in the viewer. */
+fun List<DownloadTask>.previews(): List<Preview> = mapNotNull { task ->
+    task.outputUri?.takeIf { task.status == DownloadStatus.DONE }?.let { Preview(it, task.type, mime = task.mime) }
+}
 
 /** What can be done with a row; the home and history screens share it. */
 class TaskActions(private val scope: CoroutineScope, private val downloads: DownloadRepository) {
@@ -81,7 +86,7 @@ class TaskActions(private val scope: CoroutineScope, private val downloads: Down
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: Navigator, modifier: Modifier = Modifier) {
+fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, onOpen: (uri: String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val dark = MaterialTheme.colorScheme.isDark
@@ -119,7 +124,7 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, go: N
         Row(
             Modifier
                 .fillMaxWidth()
-                .then(if (done) Modifier.clickable { go.viewer(task.outputUri, task.type) } else Modifier)
+                .then(if (done) Modifier.clickable { onOpen(task.outputUri) } else Modifier)
                 .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

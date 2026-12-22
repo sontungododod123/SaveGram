@@ -1,5 +1,6 @@
 package com.savegram.app.data.download
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -24,12 +25,12 @@ import com.savegram.app.domain.repository.DownloadRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** Keeps the process alive while [DownloadEngine] empties the queue, and shows how far it is. */
 @HiltWorker
@@ -57,7 +58,24 @@ class DownloadWorker @AssistedInject constructor(
             ticker.cancel()
             notifications.cancel(NOTIFICATION_ID)
         }
+        if (complete) announce()
         if (complete) Result.success() else Result.retry()
+    }
+
+    /** Whoever is in the app sees the result there already. */
+    private fun announce() {
+        val (title, text) = summary(context, engine.takeResults()) ?: return
+        val process = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+        if (process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) return
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_DONE, context.getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        notifications.notify(
+            DONE_ID,
+            NotificationCompat.Builder(context, CHANNEL_DONE).setSmallIcon(R.drawable.ic_download).setContentTitle(title).setContentText(text)
+                .setContentIntent(open).setAutoCancel(true).build(),
+        )
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -90,9 +108,23 @@ class DownloadWorker @AssistedInject constructor(
             .build()
     }
 
-    private companion object {
-        const val CHANNEL = "downloads"
-        const val NOTIFICATION_ID = 1
+    companion object {
+        private const val CHANNEL = "downloads"
+        private const val CHANNEL_DONE = "done"
+        private const val NOTIFICATION_ID = 1
+        private const val DONE_ID = 2
+
+        /** Title and text about [results], the numbers of saved and of failed files. Null when there is nothing to tell. */
+        internal fun summary(context: Context, results: Pair<Int, Int>): Pair<String, String?>? {
+            val (done, failed) = results
+            fun count(text: Int, n: Int) = context.resources.getQuantityString(text, n, n)
+            val failures = if (failed > 0) count(R.plurals.notif_failed, failed) else null
+            return when {
+                done > 0 -> count(R.plurals.notif_done, done) to failures
+                failures != null -> failures to context.getString(R.string.notif_failed_hint)
+                else -> null
+            }
+        }
     }
 }
 

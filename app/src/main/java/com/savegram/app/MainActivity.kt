@@ -98,8 +98,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readShare(intent: Intent) {
-        if (intent.action == Intent.ACTION_SEND) {
-            shared.value = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(MAX_SHARED_CHARS)
+        // Opened from the list of recent apps, Android repeats what was shared the last time.
+        if (intent.action == Intent.ACTION_SEND && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            shared.value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_SHARED_CHARS)
         }
     }
 

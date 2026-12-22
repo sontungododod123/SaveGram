@@ -132,6 +132,11 @@ class ParserTest {
         assertEquals("https://cdn.example/v2.mp4", video.items.single().variants.single().url)
     }
 
+    /** What TikTok sends when it takes the visitor for a robot. Read as an empty list it said "nothing here" about a full profile. */
+    @Test fun tiktokNoAnswerIsNotAnEmptyList() {
+        assertEquals(ErrorKind.PARSE, assertThrows(AppException::class.java) { TikTokParser.listPage(null) }.kind)
+    }
+
     @Test fun tiktokProblems() {
         assertNull(TikTokParser.embeddedData("<html>Please wait...</html>"))
         fun kind(scope: String) = assertThrows(AppException::class.java) { TikTokParser.videoPage(scope(scope)) }.kind

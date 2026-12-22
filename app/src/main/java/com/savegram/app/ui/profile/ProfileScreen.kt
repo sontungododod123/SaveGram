@@ -312,7 +312,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, grid: LazyGridState, vm: 
                     }
                 }
             } else {
-                item("filters", { full() }) { Filters(ui.filter, vm::setFilter) }
+                item("filters", { full() }) { Filters(ui.filter, dated = vm.platform != Platform.FACEBOOK, vm::setFilter) }
                 itemsIndexed(ui.visible, key = { _, it -> it.id }) { index, post ->
                     PostCell(
                         post, ui.selecting, post.id in ui.selected, post.savedIn(done),
@@ -451,7 +451,7 @@ private fun HeaderSkeleton() = Column(Modifier.padding(16.dp), verticalArrangeme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Filters(filter: Filter, onChange: (Filter) -> Unit) {
+private fun Filters(filter: Filter, dated: Boolean, onChange: (Filter) -> Unit) {
     var dates by remember { mutableStateOf(false) }
     Row(
         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -470,7 +470,8 @@ private fun Filters(filter: Filter, onChange: (Filter) -> Unit) {
                 shape = CircleShape,
             )
         }
-        FilterChip(
+        // Without dates this would hide everything.
+        if (dated) FilterChip(
             filter.from != null, { if (filter.from != null) onChange(filter.copy(from = null, to = null)) else dates = true },
             { Text(stringResource(R.string.filter_date)) },
             leadingIcon = { Icon(Icons.Default.DateRange, null, Modifier.size(16.dp)) },
