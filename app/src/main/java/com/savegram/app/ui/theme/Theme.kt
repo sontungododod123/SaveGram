@@ -135,6 +135,10 @@ object Brand {
 
     /** Somebody is logged in; shown on a coloured block. */
     val online = Color(0xFF4ADE80)
+    val expired = Color(0xFFFFB03A)
+
+    /** On a liked picture, on black. */
+    val heart = Color(0xFFFF4D8D)
     val failure = Field(Color(0xFFA31A17), Color(0xFFFF7A45), Color(0xFF5E0907))
 
     fun platformColor(platform: Platform, dark: Boolean): Color = when (platform) {

@@ -44,7 +44,11 @@ import kotlinx.coroutines.delay
 import javax.inject.Inject
 
 @HiltViewModel
-class LoginViewModel @Inject constructor(private val accounts: AccountRepository) : ViewModel() {
+class LoginViewModel @Inject constructor(private val accounts: AccountRepository, web: WebHost) : ViewModel() {
+    init {
+        web.closeFeed() // the login page starts without cookies, and an open list could not go on without its own
+    }
+
     suspend fun capture(platform: Platform) = accounts.captureLogin(platform)
 }
 

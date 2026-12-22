@@ -4,6 +4,9 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.doubleClick
@@ -14,13 +17,15 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.navigation.NavController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import com.savegram.app.R
 import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.DownloadTask
@@ -49,6 +54,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class, qualifiers = "vi-w411dp-h891dp")
@@ -58,10 +64,13 @@ class ViewerScreenTest {
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} not expected") } as T
 
     private val saved = MutableStateFlow(emptySet<String>())
+    private val liked = MutableStateFlow(emptySet<String>())
     private val asked = mutableListOf<DownloadRequest>()
     private val forgotten = mutableListOf<String>()
     private val downloads = object : DownloadRepository by unused() {
         override val downloadedKeys = saved
+        override val favourites = liked
+        override suspend fun favour(uri: String, on: Boolean) { liked.value = if (on) liked.value + uri else liked.value - uri }
         override suspend fun find(uri: String): DownloadTask? = null
         override suspend fun forgetFiles(uris: List<String>) { forgotten += uris }
         override suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int = requests.size.also { asked += requests }
@@ -76,7 +85,8 @@ class ViewerScreenTest {
     private fun show(vararg previews: Preview, start: Int = 0) {
         val vm = ViewerViewModel(OkHttpClient(), downloads, settings, com.savegram.app.data.download.MediaSaver(compose.activity, settings))
         val go = Navigator(NavController(compose.activity))
-        compose.setContent { MaterialTheme { ViewerScreen(previews.toList(), start, go, vm) } }
+        val files = mutableStateListOf(*previews)
+        compose.setContent { MaterialTheme { ViewerScreen(files, start, go, vm) } }
         compose.waitForIdle()
     }
 
@@ -138,9 +148,67 @@ class ViewerScreenTest {
         compose.onNodeWithText(text(R.string.delete)).assertIsDisplayed()
     }
 
-    @Test fun aPictureCanBecomeTheWallpaperAndAVideoGivesAFrame() {
+    @Test fun theViewerClosesWithItsLastFile() {
+        Robolectric.buildContentProvider(LibraryTest.Gallery::class.java).create("media")
+        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, com.savegram.app.data.download.MediaSaver(compose.activity, settings))
+        lateinit var go: Navigator
+        compose.setContent {
+            val nav = rememberNavController()
+            go = remember { Navigator(nav) }
+            MaterialTheme {
+                NavHost(nav, "home") {
+                    composable("home") { Text("Home") }
+                    composable("viewer?uri={uri}&type={type}&thumbnail={thumbnail}&list={list}") {
+                        val first = Preview(it.arguments!!.getString("uri")!!, MediaType.IMAGE)
+                        ViewerScreen(remember { go.files(it.arguments!!.getString("list"), first) }, 0, go, vm)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { go.viewer(listOf(7, 8).map { Preview("content://media/$it", MediaType.IMAGE) }, "content://media/7") }
+        fun delete(done: Int) {
+            compose.onNodeWithText(text(R.string.delete)).performClick()
+            compose.onNode(hasText(text(R.string.delete)) and hasAnyAncestor(isDialog())).performClick()
+            compose.waitUntil(10_000) { compose.waitForIdle(); forgotten.size == done }
+            compose.waitForIdle()
+        }
+        delete(1)
+        compose.onNodeWithText(text(R.string.share)).assertIsDisplayed()
+        compose.onNodeWithText("Home").assertDoesNotExist()
+        delete(2)
+        compose.onNodeWithText("Home").assertIsDisplayed()
+        assertEquals(listOf("content://media/7", "content://media/8"), forgotten)
+    }
+
+    @Test fun aFileCanBeLiked() {
+        show(Preview("content://media/7", MediaType.IMAGE), Preview("content://media/8", MediaType.IMAGE))
+        compose.onNodeWithText(text(R.string.like)).performClick()
+        compose.waitForIdle()
+        assertEquals(setOf("content://media/7"), liked.value)
+        compose.onNodeWithText(text(R.string.liked)).assertIsDisplayed()
+        picture().performTouchInput { swipeLeft() }
+        compose.onNodeWithText(text(R.string.like)).assertIsDisplayed()
+        picture().performTouchInput { swipeRight() }
+        compose.onNodeWithText(text(R.string.liked)).performClick()
+        compose.waitForIdle()
+        assertEquals(emptySet<String>(), liked.value)
+    }
+
+    @Test fun thingsCanBeMadeOfAVideo() {
+        show(Preview("content://media/gone", MediaType.VIDEO, mime = "video/mp4"))
+        compose.onNodeWithText(text(R.string.wallpaper)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.tools)).performClick()
+        listOf(R.string.cut_title, R.string.sound_title, R.string.save_frame).forEach { compose.onNodeWithText(text(it)).assertIsDisplayed() }
+        compose.onNodeWithText(text(R.string.sound_title)).performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); ShadowToast.getTextOfLatestToast() != null }
+        assertEquals("there is no such file here", text(R.string.sound_failed), ShadowToast.getTextOfLatestToast())
+        compose.onNodeWithText(text(R.string.cut_title)).assertDoesNotExist()
+    }
+
+    @Test fun aPictureCanBecomeTheWallpaper() {
         show(Preview("content://media/7", MediaType.IMAGE, mime = "image/jpeg"), Preview("content://media/gone", MediaType.VIDEO))
-        compose.onNodeWithText(text(R.string.save_frame)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.tools)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.wallpaper)).performClick()
         val attach = shadowOf(compose.activity).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
         assertEquals(Intent.ACTION_ATTACH_DATA to "image/jpeg", attach.action to attach.type)

@@ -46,7 +46,7 @@ class InstagramExtractorTest {
         override val settings = MutableStateFlow(AppSettings())
         override suspend fun update(change: (AppSettings) -> AppSettings) = settings.update(change)
     }
-    private val gate = RequestGate(settings)
+    private val gate = RequestGate(settings, ApplicationProvider.getApplicationContext())
     private val answers = mutableMapOf<String, Pair<Int, String>>()
 
     private fun item(private: Boolean = false, following: Boolean = false) =
@@ -58,8 +58,9 @@ class InstagramExtractorTest {
         """<html><script type="application/json">{"other":1}</script><script type="application/json" data-sjs>
         {"require":[["x",[{"__bbox":{"anything":{"media":$item}}}]]]}</script></html>"""
 
+    private lateinit var store: AccountStore
     private fun extractor(loggedIn: Boolean): InstagramExtractor {
-        val store = AccountStore(ApplicationProvider.getApplicationContext<Context>())
+        store = AccountStore(ApplicationProvider.getApplicationContext<Context>())
         if (loggedIn) {
             // Saving would need the Android Keystore, which does not exist here.
             AccountStore::class.java.getDeclaredField("state\$delegate").apply { isAccessible = true }
@@ -116,6 +117,16 @@ class InstagramExtractorTest {
         assertEquals("followers may see it", 2, extractor(loggedIn = true).post().items.size)
     }
 
+    @Test fun aSessionThatIsOverIsNoticed() {
+        answers["/api/v1/media/1730/info/"] = 401 to """{"message":"Please wait a few minutes before you try again.","require_login":true}"""
+        assertEquals("a limit for visitors, not the end of the session", ErrorKind.LOGIN_REQUIRED, kind(loggedIn = true))
+        assertEquals(false, store.active(Platform.INSTAGRAM)!!.expired)
+        answers["/api/v1/media/1730/info/"] = 403 to """{"message":"login_required"}"""
+        assertEquals(ErrorKind.LOGGED_OUT, kind(loggedIn = true))
+        assertEquals(true, store.active(Platform.INSTAGRAM)!!.expired)
+        assertEquals("nobody was logged in", ErrorKind.LOGIN_REQUIRED, kind(loggedIn = false))
+    }
+
     private val listed =
         """{"node":{"code":"Dg-eE9FGJgF","media_type":8,"carousel_media_count":9,"display_uri":"https://c/t1.jpg","caption":{"text":"Hi"}}},
         {"node":{"code":"AbC","media_type":2,"product_type":"clips","display_uri":"https://c/t2.jpg","caption":null}}"""
@@ -149,6 +160,31 @@ class InstagramExtractorTest {
         val error = runCatching { instagram.page(profile, ProfileTab.POSTS, page.nextCursor) }.exceptionOrNull() as AppException
         assertEquals("the pause still protects the account", ErrorKind.RATE_LIMITED, error.kind)
         assertEquals(listOf("/demo/"), asked)
+    }
+
+    /** Looking for new posts goes on while the person opens a page. */
+    @Test fun anotherPageInBetweenChangesNothing() = runBlocking {
+        answers["/demo/"] = profilePage()
+        answers["/other/"] = 200 to profilePage().second.replace("\"pk\":\"7\"", "\"pk\":\"8\"").replace("\"demo\"", "\"other\"")
+        val instagram = extractor(loggedIn = false)
+        val demo = instagram.profile("demo")
+        assertEquals("8" to "other", instagram.profile("other").run { id to username })
+        assertEquals("guests get these only along with the page", "55", instagram.highlights(demo).single().id)
+        assertEquals(2, instagram.page(demo, ProfileTab.POSTS, null).posts.size)
+        assertEquals(listOf("/demo/", "/other/"), asked)
+    }
+
+    /** Android ends an app in the background after a few minutes, and the account would get no rest. */
+    @Test fun aPauseGoesOnAfterARestart() = runBlocking {
+        gate.block(Platform.INSTAGRAM, ErrorKind.CHECKPOINT)
+        val restarted = RequestGate(settings, ApplicationProvider.getApplicationContext())
+        val error = runCatching { restarted.await(Platform.INSTAGRAM) }.exceptionOrNull() as AppException
+        assertEquals(ErrorKind.CHECKPOINT, error.kind)
+        assertTrue(error.retryAt - System.currentTimeMillis() in 590_000..600_000)
+        restarted.await(Platform.FACEBOOK)
+        restarted.await(Platform.INSTAGRAM, guest = true)
+        restarted.reset(Platform.INSTAGRAM)
+        RequestGate(settings, ApplicationProvider.getApplicationContext()).await(Platform.INSTAGRAM)
     }
 
     @Test fun theLengthOfThePauseCanBeChanged() = runBlocking {

@@ -1,12 +1,15 @@
 package com.savegram.app.domain.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 enum class DownloadStatus { QUEUED, RUNNING, PAUSED, DONE, FAILED, CANCELED }
 
 /** A row of the download queue. Finished rows double as the history, so there is no second table to keep in sync. */
+@Serializable
 @Entity(tableName = "downloads", indices = [Index("status"), Index("mediaKey")])
 data class DownloadTask(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -35,7 +38,13 @@ data class DownloadTask(
     val audioUrl: String? = null,
     /** [MediaVariant.name] of the size that was chosen. */
     val variant: String? = null,
+    /** Goes before what is waiting already. */
+    @ColumnInfo(defaultValue = "0") val ahead: Boolean = false,
 )
+
+/** A saved file the person likes, by its address in the gallery. */
+@Entity(tableName = "favourites")
+data class Favourite(@PrimaryKey val uri: String, val addedAt: Long)
 
 data class Progress(val bytes: Long, val total: Long) {
     val fraction: Float? get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null

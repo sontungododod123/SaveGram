@@ -29,6 +29,8 @@ class LinkParserTest {
         "https://m.tiktok.com/v/7301234567890123456.html" to tt("7301234567890123456", null),
         "https://www.tiktok.com/embed/v2/7301234567890123456" to tt("7301234567890123456", null),
         "www.tiktok.com/@user/video/7301234567890123456" to tt("7301234567890123456", "user"),
+        "https://www.tiktok.com/@/video/7301234567890123456?_r=1" to tt("7301234567890123456", null),
+        "https://www.tiktok.com/@/" to null,
     )
 
     @Test fun tiktokOther() = check(
@@ -55,6 +57,7 @@ class LinkParserTest {
         "https://www.facebook.com/permalink.php?story_fbid=171155583700&id=100044561550831" to
             fb("171155583700", "permalink.php?story_fbid=171155583700&id=100044561550831", "100044561550831"),
         "https://www.facebook.com/groups/some.group/permalink/171155583700/" to fb("171155583700", "groups/some.group/posts/171155583700/"),
+        "https://www.facebook.com/groups/123456/?multi_permalinks=171155583700&hoisted_section_header_type=x" to fb("171155583700", "groups/123456/posts/171155583700/"),
         "https://www.facebook.com/media/set/?set=pcb.171155583700" to fb("171155583700", "media/set/?set=pcb.171155583700"),
     )
 
@@ -123,5 +126,8 @@ class LinkParserTest {
         )
         assertEquals(2, LinkParser.findLinks(text).size)
         assertEquals(emptyList<String>(), LinkParser.findLinks("xinchao"))
+        val lite = "https://vt.tiktok.com/ZSabc/ Bài đăng này được chia sẻ qua TikTok Lite. Tải TikTok Lite: https://www.tiktok.com/tiktoklite"
+        assertEquals("the advertisement is not a second link", listOf("https://vt.tiktok.com/ZSabc/"), LinkParser.findAll(lite))
+        assertEquals("alone it is still there to be explained", listOf("https://www.tiktok.com/tiktoklite"), LinkParser.findAll("https://www.tiktok.com/tiktoklite"))
     }
 }

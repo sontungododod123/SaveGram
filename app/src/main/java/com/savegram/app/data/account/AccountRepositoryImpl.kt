@@ -36,7 +36,7 @@ internal class AccountRepositoryImpl @Inject constructor(
     private val instagram: InstagramApi,
 ) : AccountRepository {
     override val accounts: Flow<List<Account>> = flow {
-        emitAll(store.accounts.map { list -> list.map { Account(it.platform, it.userId, it.username, it.active) } })
+        emitAll(store.accounts.map { list -> list.map { Account(it.platform, it.userId, it.username, it.active, it.expired) } })
     }.flowOn(Dispatchers.IO)
 
     override suspend fun captureLogin(platform: Platform): Boolean = withContext(Dispatchers.IO) {

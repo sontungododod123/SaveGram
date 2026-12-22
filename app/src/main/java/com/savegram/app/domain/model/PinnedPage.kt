@@ -2,8 +2,10 @@ package com.savegram.app.domain.model
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import kotlinx.serialization.Serializable
 
 /** A page the person wants to come back to, and what it showed the last time. */
+@Serializable
 @Entity(tableName = "pages", primaryKeys = ["platform", "username"])
 data class PinnedPage(
     val platform: Platform,
@@ -17,6 +19,10 @@ data class PinnedPage(
     val newest: Long = 0,
     /** Posts the last check found that nobody has looked at yet. It only sees the first page of the list. */
     val fresh: Int = 0,
+    /** Ids of the stories somebody has looked at, one per line. They are gone after a day, so only those of the last look are kept. */
+    val stories: String? = null,
+    /** Stories the last check found that nobody has looked at yet. */
+    @ColumnInfo(defaultValue = "0") val freshStories: Int = 0,
 ) {
     fun isOf(platform: Platform, username: String) = platform == this.platform && username.equals(this.username, ignoreCase = true)
 
@@ -34,6 +40,13 @@ data class PinnedPage(
         newest = maxOf(newest, posts.maxOfOrNull { it.takenAt } ?: 0),
         fresh = 0,
     )
+
+    fun newStories(stories: List<MediaPost>): List<MediaPost> {
+        val known = this.stories?.lines()?.toSet().orEmpty()
+        return stories.filter { it.id !in known }
+    }
+
+    fun visitedStories(stories: List<MediaPost>) = copy(stories = stories.joinToString("\n") { it.id }, freshStories = 0)
 
     companion object {
         const val MAX = 20

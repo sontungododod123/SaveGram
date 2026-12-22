@@ -16,6 +16,7 @@ import com.savegram.app.data.log.AppLog
 import com.savegram.app.domain.FileNamer
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -27,6 +28,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -38,6 +40,8 @@ data class LibraryFile(
     val size: Long = 0,
     /** 0 when Android does not know them. */
     val width: Int = 0, val height: Int = 0,
+    /** Null when the folder does not tell, as after it was renamed. */
+    val platform: Platform? = null,
 )
 
 /** Publishes finished files to the shared gallery and lists or deletes what the app put there. */
@@ -61,12 +65,8 @@ class MediaSaver @Inject constructor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) insert(file, name, mime, type, "${root(type)}/$folder", takenAt)
         else copyToPublicFolder(file, name, mime, "${root(type)}/$folder", takenAt)
 
-    /** Saves what the video at [uri] shows at [positionMs] as a photo, in the folder of the same person. */
-    suspend fun saveFrame(uri: Uri, positionMs: Long): SavedFile = withContext(Dispatchers.IO) {
-        val video = path(uri)?.let(::File) ?: throw IOException("no path for $uri")
-        // .../SaveGram/TikTok/name/video.mp4
-        val folder = listOf(settings.settings.first().folder, video.parentFile?.parentFile?.name, video.parentFile?.name)
-            .joinToString("/") { FileNamer.sanitize(it.orEmpty()).ifEmpty { "unknown" } }
+    /** Saves what the video at [uri] shows at [positionMs] as a photo. */
+    suspend fun saveFrame(uri: Uri, positionMs: Long): SavedFile = derive(uri, "_${positionMs}ms", FileKind.JPEG, MediaType.IMAGE) { file ->
         val retriever = MediaMetadataRetriever()
         val picture = try {
             retriever.setDataSource(context, uri)
@@ -74,11 +74,47 @@ class MediaSaver @Inject constructor(
         } finally {
             retriever.release()
         } ?: throw IOException("no picture at $positionMs ms")
-        val temp = File.createTempFile("frame", null, context.cacheDir)
+        file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+    }
+
+    /** Saves the sound of the video at [uri] on its own. */
+    suspend fun saveSound(uri: Uri): SavedFile = derive(uri, "", FileKind.M4A, MediaType.AUDIO) { Remuxer.sound(context, uri, it) }
+
+    /** Saves the part between two times, in microseconds, as another video. See [Remuxer.cut]. */
+    suspend fun saveCut(uri: Uri, frames: Frames, from: Long, to: Long): SavedFile =
+        derive(uri, "_${from / 1000}-${to / 1000}ms", FileKind.MP4, MediaType.VIDEO) { Remuxer.cut(context, uri, frames, from, to, it) }
+
+    /** [count] small pictures from all over the video at [uri], which is [length] microseconds long, each as soon as it is there. */
+    suspend fun pictures(uri: Uri, length: Long, count: Int, onPicture: (index: Int, picture: Bitmap) -> Unit) = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
         try {
-            temp.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-            val name = "${FileNamer.sanitize(video.nameWithoutExtension)}_${positionMs}ms.${FileKind.JPEG.extension}"
-            SavedFile(store(temp, name, FileKind.JPEG.mime, MediaType.IMAGE, folder, 0), name, FileKind.JPEG.mime)
+            retriever.setDataSource(context, uri)
+            repeat(count) { index ->
+                ensureActive()
+                val time = length * (2 * index + 1) / (2 * count)
+                val picture = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) retriever.getFrameAtTime(time)
+                    else retriever.getScaledFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 200, 200)
+                picture?.let { onPicture(index, it) }
+            }
+        } finally {
+            retriever.release()
+        }
+    }
+
+    suspend fun frames(uri: Uri): Frames = withContext(Dispatchers.IO) { Remuxer.frames(context, uri) }
+
+    /** Saves something made of the file at [uri] in the folder of the same person. [make] writes it into a temporary file. */
+    private suspend fun derive(uri: Uri, suffix: String, kind: FileKind, type: MediaType, make: (File) -> Unit): SavedFile = withContext(Dispatchers.IO) {
+        val source = path(uri)?.let(::File) ?: throw IOException("no path for $uri")
+        // .../SaveGram/TikTok/name/video.mp4
+        val folder = listOf(settings.settings.first().folder, source.parentFile?.parentFile?.name, source.parentFile?.name)
+            .joinToString("/") { FileNamer.sanitize(it.orEmpty()).ifEmpty { "unknown" } }
+        val temp = File.createTempFile("made", null, context.cacheDir)
+        try {
+            make(temp)
+            ensureActive() // whoever left in the meantime does not want it any more
+            val name = "${FileNamer.sanitize(source.nameWithoutExtension)}$suffix.${kind.extension}"
+            SavedFile(store(temp, name, kind.mime, type, folder, 0), name, kind.mime)
         } finally {
             temp.delete()
         }
@@ -164,6 +200,19 @@ class MediaSaver @Inject constructor(
         MediaType.entries.flatMap { query(it, folder) }.sortedByDescending { it.addedAt }
     }
 
+    /** The [place]s of all files that are on the phone and that the app may see. Null when the gallery does not answer. */
+    suspend fun present(): Set<String>? = withContext(Dispatchers.IO) {
+        MediaType.entries.flatMapTo(mutableSetOf()) { type ->
+            val collection = collection(type)
+            resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { c ->
+                buildList { while (c.moveToNext()) add(place(ContentUris.withAppendedId(collection, c.getLong(0)))) }
+            } ?: return@withContext null
+        }
+    }
+
+    /** Kind and number, as in "images/12". The rest of the address can be written in more than one way. */
+    fun place(uri: Uri): String = "${uri.pathSegments.getOrNull(1)}/${uri.lastPathSegment}"
+
     /** The file at [uri], null when it is gone. */
     suspend fun find(uri: Uri): LibraryFile? = withContext(Dispatchers.IO) {
         val type = when (uri.pathSegments.getOrNull(1)) {
@@ -194,9 +243,10 @@ class MediaSaver @Inject constructor(
         return resolver.query(from, (columns + shape).toTypedArray(), where, args, null)?.use { c ->
             buildList {
                 while (c.moveToNext()) {
-                    val owner = File(c.getString(3).orEmpty()).parentFile?.name.orEmpty()
+                    val folder = File(c.getString(3).orEmpty()).parentFile
+                    val platform = Platform.entries.find { it.label == folder?.parentFile?.name }
                     val (width, height) = if (shape.isEmpty()) 0 to 0 else c.getInt(6) to c.getInt(7)
-                    add(LibraryFile(uri(c.getLong(0)), c.getString(1).orEmpty(), type, c.getString(2).orEmpty(), owner, c.getLong(4), c.getLong(5), width, height))
+                    add(LibraryFile(uri(c.getLong(0)), c.getString(1).orEmpty(), type, c.getString(2).orEmpty(), folder?.name.orEmpty(), c.getLong(4), c.getLong(5), width, height, platform))
                 }
             }
         }.orEmpty()

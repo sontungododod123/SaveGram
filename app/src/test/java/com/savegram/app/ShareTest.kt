@@ -9,8 +9,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import com.savegram.app.data.db.AppDatabase
+import com.savegram.app.domain.model.DownloadStatus
+import com.savegram.app.domain.model.DownloadTask
+import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +51,29 @@ class ShareTest {
             compose.waitForIdle()
             assertEquals(context.getString(R.string.paste_none), ShadowToast.getTextOfLatestToast())
             compose.onNodeWithText(context.getString(R.string.home_title)).assertIsDisplayed()
+        }
+    }
+
+    /** From the notification about a single file. */
+    @Test fun theNotificationLeadsToItsFile() {
+        val id = 5L
+        Room.databaseBuilder(context, AppDatabase::class.java, "savegram.db").build().apply {
+            val file = DownloadTask(
+                id, "k", Platform.TIKTOK, "demo", "p", 0, MediaType.IMAGE, false, "", "https://www.tiktok.com/@demo", null, "", 0, 0, DownloadStatus.DONE,
+                mime = "image/jpeg", outputUri = "content://media/external/images/media/9",
+            )
+            runBlocking { downloads().insert(listOf(file)) }
+            close()
+        }
+        ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN).putExtra(MainActivity.EXTRA_TASK, id)).use {
+            compose.waitUntil(30_000) { compose.onAllNodesWithText(context.getString(R.string.wallpaper)).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    /** From the notification: several files are saved, or the one is gone by now. */
+    @Test fun theNotificationLeadsToTheLibrary() {
+        ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN).putExtra(MainActivity.EXTRA_TASK, 77L)).use {
+            compose.waitUntil(30_000) { compose.onAllNodesWithText(context.getString(R.string.library_empty)).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 

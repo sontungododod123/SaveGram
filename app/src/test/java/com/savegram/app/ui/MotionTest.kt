@@ -15,7 +15,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -139,7 +141,7 @@ class MotionTest {
             NavHost(controller, "home") {
                 composable("home") {}
                 composable("list") {}
-                composable("viewer") { ViewerScreen(listOf(Preview("content://a", MediaType.IMAGE)), 0, Navigator(controller), viewer) }
+                composable("viewer") { ViewerScreen(remember { mutableStateListOf(Preview("content://a", MediaType.IMAGE)) }, 0, Navigator(controller), viewer) }
             }
         }
         compose.runOnUiThread { nav.navigate("list"); nav.navigate("viewer") }
@@ -221,6 +223,7 @@ class MotionTest {
     }
 
     private val nothingSaved = object : DownloadRepository by unused() {
+        override val favourites = flowOf(emptySet<String>())
         override val downloadedKeys = flowOf(emptySet<String>())
     }
     private val defaults = object : SettingsRepository by unused() {

@@ -1,7 +1,11 @@
 package com.savegram.app.ui.settings
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +32,8 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
@@ -60,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,6 +79,8 @@ import androidx.lifecycle.viewModelScope
 import coil3.SingletonImageLoader
 import com.savegram.app.BuildConfig
 import com.savegram.app.R
+import com.savegram.app.data.Backup
+import com.savegram.app.data.Restored
 import com.savegram.app.data.extractor.FallbackUpdater
 import com.savegram.app.data.extractor.YtDlpFallbackExtractor
 import com.savegram.app.data.log.AppLog
@@ -97,6 +106,8 @@ import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import java.time.LocalDate
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -115,11 +126,12 @@ class SettingsViewModel @Inject constructor(
     private val downloads: DownloadRepository,
     private val fallback: FallbackUpdater,
     private val updater: AppUpdater,
+    private val backup: Backup,
 ) : ViewModel() {
     val settings = store.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
     val accounts = accountStore.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** String resource, or finished text, for a toast. */
+    /** String resource, finished text or how much was restored, for a toast. */
     val message = MutableStateFlow<Any?>(null)
     val updating = MutableStateFlow(false)
     val checking = MutableStateFlow(false)
@@ -143,6 +155,36 @@ class SettingsViewModel @Inject constructor(
             YtDlpFallbackExtractor.cleanupOrphanedCookieFiles(context.cacheDir)
         }
         message.value = R.string.done
+    }
+
+    fun backUp(to: Uri) = run {
+        message.value = try {
+            withContext(Dispatchers.IO) {
+                // "t" cuts off what a longer file of the same name had left.
+                val file = context.contentResolver.openOutputStream(to, "wt") ?: throw IOException("cannot write")
+                file.use { backup.write(it) }
+            }
+            R.string.backup_done
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.d("backup", "not written", e)
+            R.string.backup_failed
+        }
+    }
+
+    fun restore(from: Uri) = run {
+        message.value = try {
+            withContext(Dispatchers.IO) {
+                val file = context.contentResolver.openInputStream(from) ?: throw IOException("cannot read")
+                file.use { backup.read(it) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.d("backup", "not read", e)
+            R.string.restore_failed
+        }
     }
 
     fun updateFallback() {
@@ -192,9 +234,15 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
     val updating by vm.updating.collectAsStateWithLifecycle()
     val checking by vm.checking.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val dark = MaterialTheme.colorScheme.isDark
     LaunchedEffect(message) {
-        message?.let { if (it is Int) context.toast(it) else context.toast(it.toString()) }
+        when (val it = message) {
+            null -> Unit
+            is Int -> context.toast(it)
+            is Restored -> context.toast(resources.getString(R.string.restore_done, it.pages, it.files))
+            else -> context.toast(it.toString())
+        }
         vm.message.value = null
     }
 
@@ -211,7 +259,9 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                 accounts.filter { it.platform == platform }.forEach { account ->
                     ListItem(
                         headlineContent = { Text(account.username, fontWeight = FontWeight.Medium) },
-                        supportingContent = { Text(platform.label) },
+                        supportingContent = {
+                            if (account.expired) Text(stringResource(R.string.session_over), color = MaterialTheme.colorScheme.error) else Text(platform.label)
+                        },
                         leadingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 RadioButton(account.active, { vm.activate(account) })
@@ -219,6 +269,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                             }
                         },
                         trailingContent = { TextButton({ vm.logout(account) }) { Text(stringResource(R.string.logout)) } },
+                        modifier = if (account.expired) Modifier.clickable { go.login(platform) } else Modifier,
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
@@ -272,6 +323,12 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
         }
 
         Section(R.string.section_data) {
+            // Where the file goes is up to the person; Android's own picker needs no permission.
+            val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::backUp) }
+            val read = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::restore) }
+            fun pick(launch: () -> Unit) = try { launch() } catch (_: ActivityNotFoundException) { context.toast(R.string.no_app) }
+            Item(stringResource(R.string.backup), stringResource(R.string.backup_hint), Icons.Default.Save) { pick { write.launch("SaveGram-${LocalDate.now()}.json") } }
+            Item(stringResource(R.string.restore), stringResource(R.string.restore_hint), Icons.Default.Restore) { pick { read.launch(arrayOf("*/*")) } }
             Item(stringResource(R.string.clear_cache), null, Icons.Default.CleaningServices) { vm.clearCache() }
             Confirmed(R.string.clear_history, R.string.clear_history_hint, Icons.Default.DeleteSweep) { vm.clearHistory() }
             Item(

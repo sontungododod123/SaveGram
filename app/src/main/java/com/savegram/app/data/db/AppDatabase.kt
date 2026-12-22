@@ -12,13 +12,14 @@ import androidx.room.Update
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
+import com.savegram.app.domain.model.Favourite
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [DownloadTask::class, PinnedPage::class], version = 4,
-    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4)],
+    entities = [DownloadTask::class, PinnedPage::class, Favourite::class], version = 5,
+    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4), AutoMigration(4, 5)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
@@ -28,7 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
 @Dao
 interface PageDao {
     /** The ones with something new come first. */
-    @Query("SELECT * FROM pages ORDER BY fresh > 0 DESC, pinnedAt DESC, rowid DESC")
+    @Query("SELECT * FROM pages ORDER BY fresh + freshStories > 0 DESC, pinnedAt DESC, rowid DESC")
     fun all(): Flow<List<PinnedPage>>
 
     @Query("SELECT COUNT(*) FROM pages")
@@ -47,6 +48,9 @@ interface PageDao {
     suspend fun delete(platform: Platform, username: String)
 }
 
+/** Where a saved file is. */
+data class SavedAt(val mediaKey: String, val outputUri: String?)
+
 @Dao
 interface DownloadDao {
     @Insert
@@ -55,8 +59,19 @@ interface DownloadDao {
     @Query("SELECT mediaKey FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED','DONE')")
     suspend fun knownKeys(): List<String>
 
-    @Query("SELECT mediaKey FROM downloads WHERE status IN ('QUEUED','RUNNING')")
-    suspend fun activeKeys(): List<String>
+    @Query("SELECT mediaKey FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED')")
+    suspend fun openKeys(): List<String>
+
+    /** A new try takes the place of one that failed. */
+    @Query("DELETE FROM downloads WHERE mediaKey IN (:keys) AND status IN ('FAILED','CANCELED')")
+    suspend fun deleteFailed(keys: List<String>)
+
+    @Query("UPDATE downloads SET ahead = 1 WHERE mediaKey IN (:keys) AND status = 'QUEUED'")
+    suspend fun moveAhead(keys: List<String>)
+
+    /** Returns how many were paused. */
+    @Query("UPDATE downloads SET ahead = 1, status = 'QUEUED' WHERE mediaKey IN (:keys) AND status = 'PAUSED'")
+    suspend fun resumeAhead(keys: List<String>): Int
 
     /** Rows that may still go on with a partial file. */
     @Query("SELECT id FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED','FAILED')")
@@ -74,14 +89,33 @@ interface DownloadDao {
     @Query("SELECT DISTINCT mediaKey FROM downloads WHERE status = 'DONE'")
     fun doneKeys(): Flow<List<String>>
 
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY id")
+    suspend fun finished(): List<DownloadTask>
+
+    @Query("SELECT mediaKey, outputUri FROM downloads WHERE status = 'DONE'")
+    suspend fun savedAt(): List<SavedAt>
+
+    @Query("DELETE FROM downloads WHERE mediaKey IN (:keys) AND status = 'DONE'")
+    suspend fun deleteSaved(keys: List<String>)
+
+    @Query("SELECT uri FROM favourites")
+    fun favourites(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun favour(file: Favourite)
+
+    @Query("DELETE FROM favourites WHERE uri IN (:uris)")
+    suspend fun unfavour(uris: List<String>)
+
     @Query(
         """SELECT * FROM downloads ORDER BY
            CASE status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 1 ELSE 2 END,
+           CASE WHEN status IN ('QUEUED','PAUSED') THEN -ahead ELSE 0 END,
            CASE WHEN status IN ('QUEUED','PAUSED') THEN id ELSE -id END LIMIT 30""",
     )
     fun recent(): Flow<List<DownloadTask>>
 
-    @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY finishedAt DESC, id DESC LIMIT 12")
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND outputUri IS NOT NULL ORDER BY finishedAt DESC, id DESC LIMIT 12")
     fun saved(): Flow<List<DownloadTask>>
 
     @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED','RUNNING')")
@@ -90,13 +124,8 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE outputUri = :uri AND status = 'DONE' ORDER BY id DESC LIMIT 1")
     suspend fun byFile(uri: String): DownloadTask?
 
-    // shortcut: the list stops at 1000 rows, older ones are reachable through search; use Paging if that is not enough.
-    @Query(
-        """SELECT * FROM downloads WHERE (:platform IS NULL OR platform = :platform)
-           AND (username LIKE '%' || :query || '%' OR caption LIKE '%' || :query || '%' OR fileName LIKE '%' || :query || '%')
-           ORDER BY id DESC LIMIT 1000""",
-    )
-    fun history(query: String, platform: Platform?): Flow<List<DownloadTask>>
+    @Query("SELECT * FROM downloads WHERE (:platform IS NULL OR platform = :platform) ORDER BY id DESC LIMIT :limit")
+    fun history(platform: Platform?, limit: Int): Flow<List<DownloadTask>>
 
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun get(id: Long): DownloadTask?
@@ -107,7 +136,7 @@ interface DownloadDao {
     @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED','RUNNING')")
     suspend fun pending(): Int
 
-    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' ORDER BY id LIMIT 1")
+    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' ORDER BY ahead DESC, id LIMIT 1")
     suspend fun nextQueued(): DownloadTask?
 
     @Transaction
@@ -115,6 +144,10 @@ interface DownloadDao {
 
     @Query("UPDATE downloads SET status = :status, error = NULL WHERE id = :id")
     suspend fun setStatus(id: Long, status: DownloadStatus)
+
+    /** Somebody wants this one now. */
+    @Query("UPDATE downloads SET status = 'QUEUED', error = NULL, ahead = 1 WHERE id = :id")
+    suspend fun queueFirst(id: Long)
 
     /** Only a row that is still running may finish or fail; a pause or cancel that came first wins. */
     @Query("UPDATE downloads SET status = :status, error = :error WHERE id = :id AND status = 'RUNNING'")

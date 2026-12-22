@@ -1,7 +1,12 @@
 package com.savegram.app.ui
 
 import androidx.lifecycle.SavedStateHandle
+import com.savegram.app.domain.files
+import com.savegram.app.domain.link.LinkTarget
+import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.AppSettings
+import com.savegram.app.domain.model.ErrorKind
+import com.savegram.app.domain.model.Highlight
 import com.savegram.app.domain.model.MediaItem
 import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
@@ -18,7 +23,6 @@ import com.savegram.app.ui.profile.Filter
 import com.savegram.app.ui.profile.ProfileViewModel
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -44,9 +48,17 @@ class ProfileViewModelTest {
     private val asked = mutableListOf<Pair<String?, CompletableDeferred<MediaPage>>>()
     private val media = object : MediaRepository by unused() {
         override suspend fun profile(platform: Platform, username: String) = Profile(platform, "7", username, "", "", null, 9, 1, 1, false)
+        override suspend fun highlights(profile: Profile) = listOf("111111", "222222", "333333").map { Highlight(it, "", null, 0) }
+        override suspend fun extract(target: LinkTarget): List<MediaPost> {
+            val id = (target as LinkTarget.Story).username
+            opened += id
+            return insides.getValue(id)()
+        }
         override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage =
             CompletableDeferred<MediaPage>().also { asked += cursor to it }.await()
     }
+    private val opened = mutableListOf<String>()
+    private val insides = mutableMapOf<String, () -> List<MediaPost>>()
     private val pinned = MutableStateFlow(emptyList<PinnedPage>())
     private val pages = object : PageRepository by unused() {
         override val pages = pinned
@@ -57,10 +69,14 @@ class ProfileViewModelTest {
             return true
         }
         override suspend fun unpin(platform: Platform, username: String) { pinned.value = emptyList() }
+        override suspend fun visitStories(platform: Platform, username: String, stories: List<MediaPost>) = emptySet<String>()
     }
     private val vm = ProfileViewModel(
         SavedStateHandle(mapOf("platform" to "FACEBOOK", "username" to "demo")), media,
-        object : DownloadRepository by unused() { override val downloadedKeys = flowOf(emptySet<String>()) },
+        object : DownloadRepository by unused() {
+            override val downloadedKeys = flowOf(emptySet<String>())
+            override suspend fun missing(keys: Set<String>) = emptySet<String>()
+        },
         object : SettingsRepository by unused() { override val settings = flowOf(AppSettings()) }, pages,
     )
 
@@ -106,10 +122,89 @@ class ProfileViewModelTest {
         vm.stopAndOffer()
         idle()
         assertFalse(vm.ui.value.list.loading)
-        assertEquals(1, vm.ui.value.plan!!.files)
+        assertEquals(1, vm.ui.value.plan!!.requests.files)
         vm.loadMore()
         idle()
         assertEquals(listOf(null, "2", "2"), asked.map { it.first })
+    }
+
+    private val planned get() = vm.ui.value.plan!!.requests.map { it.item.postId }
+
+    /** Every page is a request with the person's account. */
+    @Test fun noMorePagesAreAskedForThanWanted() {
+        idle()
+        answer(0, "2", "a", "b")
+        vm.planAll(2)
+        idle()
+        assertEquals("there are enough already", 1 to listOf("a", "b"), asked.size to planned)
+        vm.dismissPlan()
+        vm.planAll(3)
+        idle()
+        answer(1, "3", "c", "d")
+        assertEquals(2 to listOf("a", "b", "c"), asked.size to planned)
+        vm.setFilter(Filter(oldestFirst = true))
+        vm.planAll(1)
+        idle()
+        assertEquals("the latest, even if the oldest is shown first", listOf("a"), planned)
+        vm.planAll()
+        idle()
+        answer(2, null, "e")
+        assertEquals(setOf("a", "b", "c", "d", "e"), planned.toSet())
+    }
+
+    @Test fun aScanEndsWhereTheWantedDatesEnd() {
+        idle()
+        vm.setFilter(Filter(from = 100))
+        fun page(index: Int, cursor: String?, vararg dates: Long) {
+            asked[index].second.complete(MediaPage(dates.map { post("p$it", it) }, cursor))
+            idle()
+        }
+        page(0, "2", 1, 2, 3, 4, 5, 6, 200, 199, 198, 197, 196, 195) // six old ones are stuck to the top
+        vm.planAll()
+        idle()
+        page(1, "3", *LongArray(6) { 150L - it })
+        page(2, "4", *LongArray(6) { 90L - it })
+        assertEquals("older pages cannot have anything in it", 3, asked.size)
+        assertEquals(12, planned.size)
+    }
+
+    @Test fun allHighlightsAreOpenedForADownload() {
+        idle()
+        answer(0, null, "a")
+        vm.show(ProfileTab.HIGHLIGHTS)
+        idle()
+        insides["111111"] = { listOf(post("s1"), post("s2")) }
+        insides["222222"] = { throw AppException(ErrorKind.DELETED) }
+        insides["333333"] = { throw AppException(ErrorKind.RATE_LIMITED) }
+        vm.planAll()
+        idle()
+        assertEquals("what could be read is offered", listOf("s1", "s2"), planned)
+        assertEquals(ErrorKind.RATE_LIMITED, vm.ui.value.list.error)
+        insides["333333"] = { listOf(post("s2"), post("s3")) }
+        vm.planAll()
+        idle()
+        assertEquals("no request is repeated", listOf("111111", "222222", "333333", "333333"), opened)
+        assertEquals(listOf("s1", "s2", "s3"), planned)
+    }
+
+    @Test fun aSearchAmongThePostsDoesNotHideTheStories() {
+        idle()
+        answer(0, null, "a")
+        vm.setFilter(Filter(text = "beach", from = 5))
+        assertEquals(emptyList<MediaPost>(), vm.ui.value.visible)
+        vm.show(ProfileTab.STORY)
+        idle()
+        answer(1, null, "story")
+        assertEquals(listOf("story"), vm.ui.value.visible.map { it.id })
+        vm.setFilter(vm.ui.value.filter.copy(type = MediaType.VIDEO))
+        assertEquals("what can be chosen there still counts", emptyList<MediaPost>(), vm.ui.value.visible)
+    }
+
+    @Test fun postsAreSearchedByTheirCaption() {
+        val posts = listOf("Đà Nẵng mùa hè #DuLich", "da nang", "Hà Nội").mapIndexed { i, text -> post("$i").copy(caption = text) }
+        fun found(text: String) = Filter(text = text).apply(posts).joinToString("") { it.id }
+        assertEquals(listOf("01", "01", "0", "012", ""), listOf("đà nẵng", " Da Nang ", "#dulich", "", "sapa").map(::found))
+        assertEquals(listOf(true, false), listOf(Filter(text = "x"), Filter(oldestFirst = true)).map { it.on })
     }
 
     @Test fun tickingAPostDoesNotSortTheListAgain() {

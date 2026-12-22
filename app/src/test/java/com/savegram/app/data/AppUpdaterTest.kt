@@ -2,7 +2,6 @@ package com.savegram.app.data
 
 import android.content.Context
 import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.net.ConnectivityManager
 import androidx.test.core.app.ApplicationProvider

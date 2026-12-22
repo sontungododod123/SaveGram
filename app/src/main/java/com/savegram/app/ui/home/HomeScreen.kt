@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.HistoryToggleOff
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
@@ -98,6 +99,7 @@ import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.Account
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
+import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.HOPELESS
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
@@ -105,11 +107,14 @@ import com.savegram.app.domain.model.Waiting
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.Avatar
 import com.savegram.app.ui.common.ClipReader
+import com.savegram.app.ui.common.ConfirmPlan
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.MainButton
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
+import com.savegram.app.ui.common.NewsBar
 import com.savegram.app.ui.common.PartTitle
+import com.savegram.app.ui.common.Pick
 import com.savegram.app.ui.common.TaskRow
 import com.savegram.app.ui.common.ThumbCorner
 import com.savegram.app.ui.common.arriving
@@ -118,11 +123,13 @@ import com.savegram.app.ui.common.colorField
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.previews
+import com.savegram.app.ui.common.rememberDownloadGate
 import com.savegram.app.ui.common.rememberEntrance
 import com.savegram.app.ui.common.sharedMedia
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.text
 import com.savegram.app.ui.common.toast
+import com.savegram.app.ui.common.toastQueued
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
 
@@ -147,6 +154,7 @@ private const val LOW = 480
 fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val gate = rememberDownloadGate()
     val dark = MaterialTheme.colorScheme.isDark
     val recent by vm.recent.collectAsStateWithLifecycle()
     val saved by vm.saved.collectAsStateWithLifecycle()
@@ -195,6 +203,13 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
     }
 
     CheckOutcome(vm)
+    val plan by vm.plan.collectAsStateWithLifecycle()
+    plan?.let { ConfirmPlan(it, vm::dismissPlan) { again -> gate { vm.confirmPlan(again) } } }
+    val queued by vm.queued.collectAsStateWithLifecycle()
+    LaunchedEffect(queued) {
+        queued?.let { context.toastQueued(it) }
+        vm.queued.value = null
+    }
     val found = remember(text) { find(text) }
     val field = Brand.field(found?.platform, dark)
     val list = rememberLazyListState()
@@ -347,14 +362,18 @@ private fun LinkField(text: String, onText: (String) -> Unit, invalid: Boolean, 
     )
 }
 
-/** Leads to the login, or to the settings once somebody is logged in. A dot tells the two apart. */
+/** Leads to the login, or to the settings once somebody is logged in. A dot tells the two apart, and its colour whether the login still counts. */
 @Composable
 private fun AccountButton(platform: Platform, account: Account?, pane: Color, go: Navigator) {
-    val label = if (account == null) stringResource(R.string.login_to, platform.label) else stringResource(R.string.logged_in_as, platform.label, account.username)
-    IconButton({ if (account == null) go.login(platform) else go.settings() }) {
+    val label = when {
+        account == null -> stringResource(R.string.login_to, platform.label)
+        account.expired -> stringResource(R.string.logged_out_of, platform.label)
+        else -> stringResource(R.string.logged_in_as, platform.label, account.username)
+    }
+    IconButton({ if (account == null || account.expired) go.login(platform) else go.settings() }) {
         Box(Modifier.size(38.dp).background(pane, CircleShape), contentAlignment = Alignment.Center) {
             Icon(platformIcon(platform), label, Modifier.size(19.dp), tint = Color.White)
-            if (account != null) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp).background(pane, CircleShape).padding(1.5.dp).background(Brand.online, CircleShape))
+            if (account != null) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp).background(pane, CircleShape).padding(1.5.dp).background(if (account.expired) Brand.expired else Brand.online, CircleShape))
         }
     }
 }
@@ -408,6 +427,7 @@ private fun Saved(saved: List<DownloadTask>, go: Navigator, modifier: Modifier) 
 @Composable
 private fun Pages(pages: List<PinnedPage>, vm: HomeViewModel, go: Navigator, modifier: Modifier) = Column(modifier) {
     val checking by vm.checking.collectAsStateWithLifecycle()
+    val stories by vm.checkStories.collectAsStateWithLifecycle()
     PartTitle(
         stringResource(R.string.pages),
         note = checking?.let { (page, of) -> stringResource(R.string.pages_checking, page, of) },
@@ -419,13 +439,29 @@ private fun Pages(pages: List<PinnedPage>, vm: HomeViewModel, go: Navigator, mod
             PageButton(page, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) { go.profile(page.platform, page.username) }
         }
     }
+    val news = news(pages.sumOf { it.fresh }, pages.sumOf { it.freshStories })
+    // While it folds away there is nothing new to be named any more.
+    var last by remember { mutableStateOf(news) }
+    if (news.isNotEmpty()) last = news
+    AnimatedVisibility(news.isNotEmpty() && checking == null, enter = Motion.revealIn, exit = Motion.revealOut) {
+        NewsBar(last, stringResource(R.string.download_all), vm::planNews, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
+    }
+    Box(Modifier.padding(start = 20.dp, top = 8.dp)) { Pick(stories, stringResource(R.string.pages_stories), Icons.Default.HistoryToggleOff) { vm.setCheckStories(!stories) } }
 }
+
+/** "3 new posts, 2 new stories", or nothing. */
+@Composable
+private fun news(posts: Int, stories: Int): String = listOfNotNull(
+    if (posts > 0) pluralStringResource(R.plurals.news_posts, posts, posts) else null,
+    if (stories > 0) pluralStringResource(R.plurals.news_stories, stories, stories) else null,
+).joinToString(", ")
 
 @Composable
 private fun PageButton(page: PinnedPage, modifier: Modifier, onOpen: () -> Unit) {
     // Some pages on Facebook only have a number.
     val name = if (page.username.all(Char::isDigit) && page.name.isNotBlank()) page.name else "@${page.username}"
-    val label = if (page.fresh > 0) pluralStringResource(R.plurals.page_fresh, page.fresh, name, page.fresh) else "$name, ${page.platform.label}"
+    val fresh = page.fresh + page.freshStories
+    val label = if (fresh > 0) pluralStringResource(R.plurals.page_fresh, fresh, name, fresh) else "$name, ${page.platform.label}"
     Column(
         modifier.pressable(onClick = onOpen).padding(horizontal = 6.dp, vertical = 4.dp).width(76.dp).clearAndSetSemantics { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -435,10 +471,10 @@ private fun PageButton(page: PinnedPage, modifier: Modifier, onOpen: () -> Unit)
                 page.avatarUrl, page.username,
                 Modifier.size(72.dp).border(2.5.dp, Brand.platformColor(page.platform, MaterialTheme.colorScheme.isDark), CircleShape).padding(5.dp),
             )
-            if (page.fresh > 0) {
+            if (fresh > 0) {
                 // The check only reads the first page of a list, so large numbers would not be true.
                 Text(
-                    if (page.fresh > 9) "9+" else "${page.fresh}",
+                    if (fresh > 9) "9+" else "$fresh",
                     Modifier.align(Alignment.TopEnd).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.tertiaryContainer).widthIn(min = 22.dp).padding(horizontal = 5.dp, vertical = 3.dp),
                     MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
@@ -457,8 +493,10 @@ private fun CheckOutcome(vm: HomeViewModel) {
     val checked by vm.checked.collectAsStateWithLifecycle()
     LaunchedEffect(checked) {
         val result = checked ?: return@LaunchedEffect
+        // Without a login only the stories are missing. What was found matters more then.
+        val minor = result.pages > 0 && (result.problem == ErrorKind.LOGIN_REQUIRED || result.problem == ErrorKind.LOGGED_OUT)
         when {
-            result.problem != null -> context.toast(result.problem.text)
+            result.problem != null && !minor -> context.toast(result.problem.text)
             result.pages == 0 -> context.toast(R.string.pages_none_new)
             else -> context.toast(resources.getQuantityString(R.plurals.pages_new, result.pages, result.pages))
         }

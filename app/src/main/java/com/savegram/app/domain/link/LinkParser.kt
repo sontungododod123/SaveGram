@@ -50,11 +50,17 @@ object LinkParser {
         "reel", "reels", "share", "profile.php", "people", "l.php", "home.php", "public", "legal", "about", "careers", "video.php",
     )
 
-    /** Every link or handle in [text], one or many per line, without duplicates and in order. */
-    fun findAll(text: String): List<String> = text.lines().flatMap { line ->
-        val urls = URL.findAll(line).map { it.value.trimEnd('.', ',', ')', ']', '!', ';') }.toList()
-        urls.ifEmpty { listOfNotNull(line.trim().takeIf(HANDLE::matches)) }
-    }.distinct()
+    /**
+     * Every link or handle in [text], one or many per line, without duplicates and in order. Links that lead nowhere only count
+     * when there is nothing else: TikTok Lite adds one to its own advertisement to everything that is shared from it.
+     */
+    fun findAll(text: String): List<String> {
+        val all = text.lines().flatMap { line ->
+            val urls = URL.findAll(line).map { it.value.trimEnd('.', ',', ')', ']', '!', ';') }.toList()
+            urls.ifEmpty { listOfNotNull(line.trim().takeIf(HANDLE::matches)) }
+        }.distinct()
+        return all.filter { parse(it) != null }.ifEmpty { all }
+    }
 
     /** Links only, used for the clipboard prompt where a plain word must not count as a handle. */
     fun findLinks(text: String): List<String> =
@@ -112,6 +118,8 @@ object LinkParser {
                 else -> LinkTarget.Profile(TIKTOK, user)
             }
         }
+        // Some short links lead to an address without the name.
+        if (first == "@") return path.getOrNull(2)?.takeIf { path[1] == "video" || path[1] == "photo" }?.takeIf(DIGITS::matches)?.let { tiktokPost(null, it) }
         // m.tiktok.com/v/ID.html, /embed/v2/ID, /embed/ID, /player/v1/ID, /share/video/ID
         if (first in setOf("v", "embed", "player", "share")) {
             return path.last().removeSuffix(".html").takeIf(DIGITS::matches)?.let { tiktokPost(null, it) }
@@ -186,8 +194,8 @@ object LinkParser {
             "media" -> return query["set"]?.removePrefix("pcb.")?.let(::number)?.let { fbPost(it, null, "media/set/?set=pcb.$it") }
             "groups" -> {
                 val group = path.getOrNull(1)?.takeIf { FB_NAME.matches(it) && isSafeSegment(it) } ?: return null
-                if (path.getOrNull(2) !in setOf("posts", "permalink")) return null
-                return post(path.getOrNull(3))?.let { fbPost(it, null, "groups/$group/posts/$it/") }
+                val id = if (path.size == 2) query["multi_permalinks"]?.substringBefore(',') else path.getOrNull(3)?.takeIf { path[2] == "posts" || path[2] == "permalink" }
+                return post(id)?.let { fbPost(it, null, "groups/$group/posts/$it/") }
             }
             "profile.php" -> return number(query["id"])?.let { LinkTarget.Profile(FACEBOOK, it) }
             "people" -> return number(path.getOrNull(2))?.let { LinkTarget.Profile(FACEBOOK, it) }

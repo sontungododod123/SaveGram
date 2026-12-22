@@ -15,6 +15,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.AlertDialog
@@ -56,8 +59,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -68,6 +74,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,6 +119,7 @@ val ErrorKind.text: Int
         ErrorKind.DELETED -> R.string.error_deleted
         ErrorKind.PRIVATE -> R.string.error_private
         ErrorKind.LOGIN_REQUIRED -> R.string.error_login
+        ErrorKind.LOGGED_OUT -> R.string.error_logged_out
         ErrorKind.RATE_LIMITED -> R.string.error_rate_limited
         ErrorKind.CHECKPOINT -> R.string.error_checkpoint
         ErrorKind.VERIFY -> R.string.error_verify
@@ -158,6 +167,28 @@ fun QuietButton(text: String, icon: ImageVector?, onClick: () -> Unit, modifier:
 ) {
     if (icon != null) Icon(icon, null, Modifier.padding(end = 8.dp).size(18.dp))
     Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** For what to look for. With [onClose] the field was opened for that and goes away again, so it is ready to be written in. */
+@Composable
+fun SearchField(text: String, onText: (String) -> Unit, hint: String, modifier: Modifier = Modifier, onClose: (() -> Unit)? = null) {
+    val focus = remember { FocusRequester() }
+    // Whoever comes back to a search that is under way wants to see what was found, not the keyboard.
+    LaunchedEffect(Unit) { if (onClose != null && text.isEmpty()) focus.requestFocus() }
+    TextField(
+        text, onText, modifier.fillMaxWidth().focusRequester(focus), singleLine = true, shape = CircleShape,
+        leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        trailingIcon = {
+            AnimatedVisibility(onClose != null || text.isNotEmpty(), enter = Motion.iconIn, exit = Motion.iconOut) {
+                IconButton({ if (onClose != null) onClose() else onText("") }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
+            }
+        },
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.secondaryContainer, unfocusedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+        ),
+    )
 }
 
 /** One of several filters. The chosen one is as dark as the text, so it is found without comparing tints. */
@@ -222,10 +253,11 @@ fun ErrorView(
                 Text(stringResource(kind.text), style = MaterialTheme.typography.bodyMedium)
             }
             if (retryAt > 0) Countdown(retryAt, Modifier.padding(start = 36.dp))
-            if ((onRetry != null && kind != ErrorKind.PRIVATE) || (onLogin != null && kind == ErrorKind.LOGIN_REQUIRED)) {
+            val login = onLogin.takeIf { kind == ErrorKind.LOGIN_REQUIRED || kind == ErrorKind.LOGGED_OUT }
+            if ((onRetry != null && kind != ErrorKind.PRIVATE) || login != null) {
                 FlowRow(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (onLogin != null && kind == ErrorKind.LOGIN_REQUIRED) {
-                        Button(onLogin, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.login)) }
+                    if (login != null) {
+                        Button(login, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.login)) }
                     }
                     if (onRetry != null && kind != ErrorKind.PRIVATE) {
                         TextButton(onRetry, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text(stringResource(R.string.retry)) }

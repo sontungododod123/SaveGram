@@ -238,7 +238,7 @@ private fun TaskMenu(task: DownloadTask, done: Boolean, actions: TaskActions) {
             if (done) item(R.string.share) { context.shareFile(task.outputUri!!.toUri(), task.mime ?: "*/*") }
             item(R.string.open_source) { context.openLink(task.sourceUrl) }
             if (task.caption.isNotBlank()) item(R.string.copy_caption) { context.copy(task.caption) }
-            if (done) item(R.string.download_again) { actions.resume(task) }
+            if (task.status == DownloadStatus.DONE) item(R.string.download_again) { actions.resume(task) }
             item(R.string.remove_entry) { actions.remove(task, deleteFile = false) }
             if (done) item(R.string.delete_file) { asking = true }
         }

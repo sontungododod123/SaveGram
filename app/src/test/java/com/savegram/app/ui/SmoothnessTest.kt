@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
@@ -84,6 +85,7 @@ class SmoothnessTest {
     }
     private val searched = mutableListOf<String>()
     private val downloads = object : DownloadRepository by unused() {
+        override val favourites = flowOf(emptySet<String>())
         override val downloadedKeys = flowOf(emptySet<String>())
         override val queue = MutableStateFlow(QueueSnapshot())
         override fun history(query: String, platform: Platform?) = flowOf(emptyList<DownloadTask>()).also { searched += query }
@@ -141,7 +143,8 @@ class SmoothnessTest {
     @Test fun enlargingAPictureComposesNothing() {
         val vm = ViewerViewModel(OkHttpClient(), downloads, settings, MediaSaver(compose.activity, settings))
         val go = Navigator(NavController(compose.activity))
-        compose.setContent { SaveGramTheme(ThemeMode.LIGHT) { ViewerScreen(List(2) { Preview("content://$it", MediaType.IMAGE) }, 0, go, vm) } }
+        val files = List(2) { Preview("content://$it", MediaType.IMAGE) }.toMutableStateList()
+        compose.setContent { SaveGramTheme(ThemeMode.LIGHT) { ViewerScreen(files, 0, go, vm) } }
         val picture = compose.onAllNodes(isRoot()).onFirst()
         val times = count("ZoomableImage") {
             picture.performTouchInput { down(0, center - Offset(50f, 0f)); down(1, center + Offset(50f, 0f)) }

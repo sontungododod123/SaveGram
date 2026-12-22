@@ -116,7 +116,7 @@
     <string name="watermark_hint">Applies to TikTok videos only</string>
     <string name="wifi_only">Download on Wi-Fi only</string>
     <string name="auto_share">Download right away when shared to the app</string>
-    <string name="auto_share_hint">No need to tap Download</string>
+    <string name="auto_share_hint">No need to tap Download. The app takes you back to where you were.</string>
     <string name="theme">Theme</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
@@ -230,14 +230,14 @@
     <string name="pages">Pinned pages</string>
     <string name="pages_check">Find new posts</string>
     <string name="pages_checking">Looking at page %1$d of %2$d</string>
-    <string name="pages_none_new">No new posts yet</string>
+    <string name="pages_none_new">Nothing new yet</string>
     <plurals name="pages_new">
-        <item quantity="one">%1$d page has new posts</item>
-        <item quantity="other">%1$d pages have new posts</item>
+        <item quantity="one">%1$d page has something new</item>
+        <item quantity="other">%1$d pages have something new</item>
     </plurals>
     <plurals name="page_fresh">
-        <item quantity="one">%1$s, %2$d new post</item>
-        <item quantity="other">%1$s, %2$d new posts</item>
+        <item quantity="one">%1$s, %2$d new item</item>
+        <item quantity="other">%1$s, %2$d new items</item>
     </plurals>
     <string name="pin">Pin page</string>
     <string name="pinned">Pinned</string>
@@ -262,10 +262,6 @@
     <string name="search_library">Search by page or file name</string>
     <string name="library_no_match">No matching files</string>
     <string name="library_empty_hint">Photos and videos you download show up here and in your gallery app.</string>
-    <plurals name="library_used">
-        <item quantity="one">%1$d file on this phone</item>
-        <item quantity="other">%1$d files on this phone</item>
-    </plurals>
     <string name="order_page">By page</string>
     <string name="order_month">By month</string>
     <string name="order_size">Largest</string>
@@ -302,4 +298,69 @@
     <string name="hashtags">Hashtags</string>
     <string name="source">Link</string>
     <string name="shortcut_paste_short">Paste and get</string>
+    <string name="error_logged_out">Your login has expired. Please log in again.</string>
+    <string name="logged_out_of">%1$s: login expired, tap to log in again</string>
+    <string name="pages_stories">Include stories</string>
+    <plurals name="news_posts">
+        <item quantity="one">%1$d new post</item>
+        <item quantity="other">%1$d new posts</item>
+    </plurals>
+    <plurals name="news_stories">
+        <item quantity="one">%1$d new story</item>
+        <item quantity="other">%1$d new stories</item>
+    </plurals>
+    <plurals name="confirm_again">
+        <item quantity="one">Download %1$d file again that is not found on this phone</item>
+        <item quantity="other">Download %1$d files again that are not found on this phone</item>
+    </plurals>
+    <string name="all_title">How many?</string>
+    <plurals name="all_latest">
+        <item quantity="one">%1$d latest post</item>
+        <item quantity="other">%1$d latest posts</item>
+    </plurals>
+    <string name="all_page">The whole page</string>
+    <string name="all_page_count">The whole page, %1$s posts</string>
+    <string name="all_hint">For older posts the app has to go down the page step by step. It rests for a few seconds in between so that the account does not get blocked, so more posts take longer.</string>
+    <string name="all_filtered">Only posts that match the filters count.</string>
+    <string name="scanning_highlights">Opening highlight %1$d of %2$d</string>
+    <string name="search_posts">Search captions, for example #travel</string>
+    <plurals name="search_posts_in">
+        <item quantity="one">Searching the %1$d post loaded so far</item>
+        <item quantity="other">Searching the %1$d posts loaded so far</item>
+    </plurals>
+    <string name="like">Like</string>
+    <string name="liked">Liked</string>
+    <string name="tools">Tools</string>
+    <string name="play_pause">Play or pause</string>
+    <string name="cut_title">Trim video</string>
+    <string name="cut_about">Keep one part, the quality stays the same</string>
+    <string name="cut_length">%1$s seconds</string>
+    <string name="cut_hint">The video is not encoded again, so the quality stays the same. That is why the start only stops at certain frames.</string>
+    <string name="cut_hint_end">This video can only start at its first frame, so only the end can be trimmed.</string>
+    <string name="cut_save">Save this part</string>
+    <string name="cut_saving">Saving…</string>
+    <string name="cut_saved">Saved to the library as a new video</string>
+    <string name="cut_failed">This video cannot be trimmed</string>
+    <string name="sound_title">Extract the sound</string>
+    <string name="sound_about">Saved to the library as an M4A file</string>
+    <string name="sound_saving">Extracting the sound…</string>
+    <string name="sound_saved">Sound saved to the library</string>
+    <string name="sound_failed">The sound of this video cannot be extracted</string>
+    <string name="save_frame_about">What the video shows right now, as a photo</string>
+    <string name="feed">Watch</string>
+    <string name="feed_hint">Watch the saved photos and videos one after the other</string>
+    <string name="feed_fast">Playing at 2×</string>
+    <string name="filter_liked">Favourites</string>
+    <string name="liked_empty">No favourites yet</string>
+    <string name="liked_empty_hint">Open a photo or video and tap Like, and it will show up here.</string>
+    <string name="backup">Back up</string>
+    <string name="backup_hint">Saves the settings, pinned pages and the download history to a file. Logins are left out.</string>
+    <string name="restore">Restore a backup</string>
+    <string name="restore_hint">Adds what is missing. Photos and videos are not part of a backup.</string>
+    <string name="backup_done">Backup saved</string>
+    <string name="backup_failed">The backup could not be saved</string>
+    <string name="restore_done">Restored: %1$d pinned pages, %2$d downloads</string>
+    <string name="restore_failed">This file is not a SaveGram backup</string>
+    <string name="session_over">Login expired, tap to log in again</string>
+    <string name="space_left">%1$s free</string>
 </resources>

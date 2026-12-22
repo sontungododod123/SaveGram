@@ -15,11 +15,11 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.savegram.app.data.db.AppDatabase
-import com.savegram.app.data.download.AvJoiner
 import com.savegram.app.data.download.DownloadEngine
 import com.savegram.app.data.download.DownloadRepositoryImpl
 import com.savegram.app.data.download.DownloadWorker
 import com.savegram.app.data.download.MediaSaver
+import com.savegram.app.data.download.Remuxer
 import com.savegram.app.data.download.toTask
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
@@ -193,7 +193,7 @@ class DownloadEngineTest {
     }
 
     @Test fun whatIsOnItsWayIsNotQueuedTwice() = runBlocking {
-        WorkManager.initialize(context, Configuration.Builder().setExecutor {}.build())
+        if (!WorkManager.isInitialized()) WorkManager.initialize(context, Configuration.Builder().setExecutor {}.build())
         val downloads = DownloadRepositoryImpl(context, dao, engine, MediaSaver(context, settings), settings)
         fun request(post: String) = DownloadRequest(
             MediaItem(Platform.INSTAGRAM, post, 0, "demo", MediaType.IMAGE, emptyList(), "https://www.instagram.com/p/$post/"), null,
@@ -254,7 +254,7 @@ class DownloadEngineTest {
             ),
         )
         withTimeout(10_000) { assertTrue(engine.drain()) }
-        val rows = dao.history("", null).first()
+        val rows = dao.history(null, 100).first()
         assertEquals("one look-up per post", 2, lookUps)
         assertEquals(
             "the saved file is not repeated, and only photos of the second post",
@@ -281,15 +281,17 @@ class DownloadEngineTest {
         assertEquals("nothing is left behind", emptyList<String>(), File(context.noBackupFilesDir, "partial").list()!!.toList())
     }
 
+    /** Time and size of everything in one track. */
+    private fun samples(file: File, track: Int): List<Pair<Long, Long>> = MediaExtractorCompat(context).run {
+        setDataSource(Uri.fromFile(file), 0)
+        selectTrack(track)
+        generateSequence { if (sampleTrackIndex < 0) null else (sampleTime to sampleSize).also { advance() } }.toList().also { release() }
+    }
+
     @Test fun joiningKeepsEveryFrame() {
         val files = listOf("video", "sound").map { name -> File(context.cacheDir, name).apply { writeBytes(clip(name)) } }
         val output = File(context.cacheDir, "joined.mp4")
-        AvJoiner.join(context, files[0], files[1], output)
-        fun samples(file: File, track: Int): List<Pair<Long, Long>> = MediaExtractorCompat(context).run {
-            setDataSource(Uri.fromFile(file), 0)
-            selectTrack(track)
-            generateSequence { if (sampleTrackIndex < 0) null else (sampleTime to sampleSize).also { advance() } }.toList().also { release() }
-        }
+        Remuxer.join(context, files[0], files[1], output)
         files.forEachIndexed { track, file ->
             val before = samples(file, 0).filter { it.first >= 0 }
             val after = samples(output, track)

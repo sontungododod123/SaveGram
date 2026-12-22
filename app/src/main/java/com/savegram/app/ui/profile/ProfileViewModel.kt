@@ -3,6 +3,8 @@ package com.savegram.app.ui.profile
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.savegram.app.domain.Plan
+import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Highlight
@@ -11,13 +13,16 @@ import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
-import com.savegram.app.domain.model.WHOLE_POST_ONE_TYPE
+import com.savegram.app.domain.model.highlightUrl
 import com.savegram.app.domain.model.tabs
+import com.savegram.app.domain.plain
+import com.savegram.app.domain.plan
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.domain.start
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -49,17 +54,21 @@ data class Filter(
     val from: Long? = null,
     val to: Long? = null,
     val oldestFirst: Boolean = false,
+    /** Has to be in the caption; accents and capitals make no difference. */
+    val text: String = "",
 ) {
-    fun apply(posts: List<MediaPost>): List<MediaPost> = posts
-        .filter { post -> type == null || post.items.any { it.type == type || it.index < 0 } }
-        .filter { (from == null || it.takenAt >= from) && (to == null || it.takenAt <= to) }
-        // Lists come newest first. Facebook leaves the dates out, and then turning the list round is what helps.
-        .let { list -> if (oldestFirst) list.asReversed().sortedBy { it.takenAt } else list.sortedByDescending { it.takenAt } }
-}
+    /** Whether it hides anything. */
+    val on: Boolean get() = this != Filter(oldestFirst = oldestFirst)
 
-/** What a tap on "download" would fetch, shown before anything starts. */
-data class Plan(val requests: List<DownloadRequest>, val bytes: Long) {
-    val files: Int get() = requests.sumOf { it.item.files }
+    fun apply(posts: List<MediaPost>): List<MediaPost> {
+        val words = text.trim().plain()
+        return posts
+            .filter { post -> type == null || post.items.any { it.type == type || it.index < 0 } }
+            .filter { (from == null || it.takenAt >= from) && (to == null || it.takenAt <= to) }
+            .filter { words.isEmpty() || words in it.plainCaption }
+            // Lists come newest first. Facebook leaves the dates out, and then turning the list round is what helps.
+            .let { list -> if (oldestFirst) list.asReversed().sortedBy { it.takenAt } else list.sortedByDescending { it.takenAt } }
+    }
 }
 
 data class ProfileUi(
@@ -69,6 +78,8 @@ data class ProfileUi(
     val tab: ProfileTab = ProfileTab.POSTS,
     val lists: Map<ProfileTab, Listing> = emptyMap(),
     val highlights: List<Highlight> = emptyList(),
+    /** What is in the highlights that were opened to download all of them, by their ids. */
+    val opened: Map<String, List<MediaPost>> = emptyMap(),
     val filter: Filter = Filter(),
     val selecting: Boolean = false,
     val selected: Set<String> = emptySet(),
@@ -79,8 +90,16 @@ data class ProfileUi(
     val visible: List<MediaPost> = emptyList(),
     /** Ids of the posts that were not there when this pinned page was opened the last time. */
     val fresh: Set<String> = emptySet(),
+    /** The same for its stories. */
+    val freshStories: Set<String> = emptySet(),
 ) {
     val list: Listing get() = lists[tab] ?: Listing()
+
+    /** Lists go from new to old, so further down there is nothing left that the filter lets through. A few posts, as old ones can be stuck to the top. */
+    val pastTheDates: Boolean get() = filter.from != null && list.posts.size > 12 && list.posts.takeLast(6).all { it.takenAt in 1 until filter.from }
+
+    /** The newest [limit] posts, whichever way round they are shown. */
+    fun latest(limit: Int): List<MediaPost> = (if (filter.oldestFirst) visible.asReversed() else visible).take(limit)
 }
 
 @HiltViewModel
@@ -102,6 +121,9 @@ class ProfileViewModel @Inject constructor(
     /** Null until it is known. */
     val pinned = pages.pages.map { list -> list.any { it.isOf(platform, username) } }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** How many stories of a pinned page nobody has looked at yet. */
+    val newStories = pages.pages.map { list -> list.find { it.isOf(platform, username) }?.freshStories ?: 0 }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     /** Number of files just queued; the screen shows it and sets it back to null. */
     val queued = MutableStateFlow<Int?>(null)
 
@@ -119,7 +141,7 @@ class ProfileViewModel @Inject constructor(
     fun refresh() {
         round.cancel()
         round = SupervisorJob(viewModelScope.coroutineContext[Job])
-        _ui.update { ProfileUi(tab = it.tab, filter = it.filter, fresh = it.fresh) }
+        _ui.update { ProfileUi(tab = it.tab, filter = it.filter, fresh = it.fresh, freshStories = it.freshStories) }
         viewModelScope.launch(round) {
             try {
                 val profile = media.profile(platform, username)
@@ -160,6 +182,10 @@ class ProfileViewModel @Inject constructor(
                     val fresh = pages.visit(username, profile, page.posts)
                     _ui.update { it.copy(fresh = it.fresh + fresh) }
                 }
+                if (tab == ProfileTab.STORY) {
+                    val fresh = pages.visitStories(platform, username, page.posts)
+                    _ui.update { it.copy(freshStories = it.freshStories + fresh) }
+                }
                 change(tab) { old ->
                     old.copy(posts = (old.posts + page.posts).distinctBy { it.id }, cursor = page.nextCursor, loading = false)
                 }
@@ -178,7 +204,13 @@ class ProfileViewModel @Inject constructor(
         relist { it.copy(lists = it.lists + (tab to edit(it.lists[tab] ?: Listing()))) }
 
     /** For changes of what is shown. Sorting thousands of posts takes a while, so a mere tick on one of them must not lead to it. */
-    private fun relist(edit: (ProfileUi) -> ProfileUi) = _ui.update { old -> edit(old).run { copy(visible = filter.apply(list.posts)) } }
+    private fun relist(edit: (ProfileUi) -> ProfileUi) = _ui.update { old ->
+        edit(old).run {
+            // Stories have no caption and are all from today. What was chosen for the posts would hide them, and nothing there would tell why.
+            val here = if (tab == ProfileTab.STORY) Filter(filter.type, oldestFirst = filter.oldestFirst) else filter
+            copy(visible = here.apply(list.posts))
+        }
+    }
 
     fun setFilter(filter: Filter) = relist { it.copy(filter = filter) }
 
@@ -209,27 +241,49 @@ class ProfileViewModel @Inject constructor(
     fun invert() = _ui.update { ui -> ui.copy(selected = ui.visible.map { it.id }.filterNotTo(mutableSetOf()) { it in ui.selected }) }
     fun stopSelecting() = _ui.update { it.copy(selecting = false, selected = emptySet()) }
 
-    fun planSelected() = plan { ui -> ui.visible.filter { it.id in ui.selected } }
+    fun planSelected() = plan(_ui.value.run { visible.filter { it.id in selected } })
 
-    /** Walks through all remaining pages at the polite pace of the repository, then asks for confirmation. */
-    fun planAll() {
+    /** Walks down the page at the polite pace of the repository until there are [limit] posts, then asks for confirmation. */
+    fun planAll(limit: Int = Int.MAX_VALUE) {
         scan = viewModelScope.launch(round) {
             val tab = _ui.value.tab
             _ui.update { it.copy(scanning = true) }
             try {
                 _ui.first { it.lists[tab]?.loading != true } // a page may already be on its way
-                while (loadPage(tab)) { /* keeps going until there is no next page */ }
+                if (tab == ProfileTab.HIGHLIGHTS) openHighlights()
+                else while (_ui.value.run { visible.size < limit && !pastTheDates } && loadPage(tab)) { /* keeps going until there are enough or there is no next page */ }
             } finally {
                 _ui.update { it.copy(scanning = false) }
             }
-            plan { it.visible }
+            offer(limit)
+        }
+    }
+
+    /** One after the other. One that cannot be read must not spoil the rest, a limit or a missing network does. */
+    private suspend fun openHighlights() {
+        for (highlight in _ui.value.highlights) {
+            if (highlight.id in _ui.value.opened) continue
+            val target = LinkParser.parse(platform.highlightUrl(highlight.id)) ?: continue
+            val posts = try {
+                media.extract(target)
+            } catch (e: AppException) {
+                if (e.kind !in setOf(ErrorKind.DELETED, ErrorKind.PARSE, ErrorKind.UNKNOWN)) {
+                    change(ProfileTab.HIGHLIGHTS) { it.copy(error = e.kind, retryAt = e.retryAt) }
+                    return
+                }
+                emptyList()
+            }
+            _ui.update { it.copy(opened = it.opened + (highlight.id to posts)) }
         }
     }
 
     fun stopAndOffer() {
         stopScan()
-        plan { it.visible }
+        offer()
     }
+
+    private fun offer(limit: Int = Int.MAX_VALUE) =
+        plan(_ui.value.run { if (tab == ProfileTab.HIGHLIGHTS) opened.values.flatten().distinctBy { it.id } else latest(limit) })
 
     private fun stopScan() {
         scan?.cancel()
@@ -237,27 +291,21 @@ class ProfileViewModel @Inject constructor(
         _ui.update { it.copy(scanning = false) }
     }
 
-    private fun plan(pick: (ProfileUi) -> List<MediaPost>) {
+    private fun plan(posts: List<MediaPost>) {
         viewModelScope.launch {
-            val config = settings.settings.first()
-            val ui = _ui.value
-            val done = downloaded.value
-            val type = ui.filter.type
-            val requests = pick(ui).flatMap { post ->
-                post.items.filterNot { it.index < 0 && post.savedIn(done) }.map { if (it.index < 0 && type != null) it.copy(index = WHOLE_POST_ONE_TYPE, type = type) else it }
-                    .filter { type == null || it.type == type } +
-                    listOfNotNull(post.audio.takeIf { type == null })
-            }.filter { it.key !in done }.map { DownloadRequest(it, it.pick(config.quality, config.watermark)) }
-            _ui.update { it.copy(plan = Plan(requests, requests.sumOf { r -> r.item.estimatedBytes(r.variant) * r.item.files })) }
+            // The filter is not shown for highlights.
+            val type = _ui.value.run { filter.type.takeIf { tab != ProfileTab.HIGHLIGHTS } }
+            val plan = downloads.plan(posts, settings.settings.first(), type)
+            _ui.update { it.copy(plan = plan) }
         }
     }
 
     fun dismissPlan() = _ui.update { it.copy(plan = null) }
 
-    fun confirmPlan() {
+    fun confirmPlan(again: Boolean) {
         val plan = _ui.value.plan ?: return
         _ui.update { it.copy(plan = null, selecting = false, selected = emptySet()) }
-        viewModelScope.launch { queued.value = downloads.enqueue(plan.requests, skipExisting = true) }
+        viewModelScope.launch { queued.value = downloads.start(plan, again) }
     }
 
     fun downloadAvatar() {

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.savegram.app.data.download.LibraryFile
 import com.savegram.app.data.download.MediaSaver
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.DownloadRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
@@ -14,15 +15,25 @@ import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class Order { PAGE, MONTH, SIZE }
 
-/** Files under one heading, [title], which is empty when there is only this one. */
-data class Shelf(val title: String, val files: List<LibraryFile>)
+/** Files under one heading, [title], which is empty when there is only this one. [platform] is where the page of that name is. */
+data class Shelf(val title: String, val files: List<LibraryFile>, val platform: Platform? = null) {
+    val key get() = key(platform, title)
+}
+
+/** Two people can have the same name on different platforms. */
+private fun key(platform: Platform?, title: String) = "${platform?.name.orEmpty()}$title"
+
+/** The [Shelf.key] of the page this file is from. */
+val LibraryFile.album: String get() = key(platform, "@$username")
 
 /** [files], newest first, as they are shown. */
 fun shelves(files: List<LibraryFile>, type: MediaType?, query: String, order: Order, zone: ZoneId = ZoneId.systemDefault()): List<Shelf> {
@@ -33,7 +44,7 @@ fun shelves(files: List<LibraryFile>, type: MediaType?, query: String, order: Or
     if (found.isEmpty()) return emptyList()
     val month = DateTimeFormatter.ofPattern("LLLL yyyy")
     return when (order) {
-        Order.PAGE -> found.groupBy { it.username }.map { (name, list) -> Shelf("@$name", list) }
+        Order.PAGE -> found.groupBy { it.album }.values.map { list -> Shelf("@${list[0].username}", list, list[0].platform) }
         Order.MONTH -> found.groupBy { month.format(Instant.ofEpochSecond(it.addedAt).atZone(zone)) }
             .map { (name, list) -> Shelf(name.replaceFirstChar(Char::uppercase), list) }
         Order.SIZE -> listOf(Shelf("", found.sortedByDescending { it.size }))
@@ -44,6 +55,7 @@ fun shelves(files: List<LibraryFile>, type: MediaType?, query: String, order: Or
 class LibraryViewModel @Inject constructor(private val saver: MediaSaver, private val downloads: DownloadRepository) : ViewModel() {
     val files = MutableStateFlow<List<LibraryFile>?>(null)
     val selected = MutableStateFlow<Set<Uri>>(emptySet())
+    val favourites = downloads.favourites.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /** How many files could not be deleted; the screen shows it once and sets it back to null. */
     val refused = MutableStateFlow<Int?>(null)
@@ -71,6 +83,9 @@ class LibraryViewModel @Inject constructor(private val saver: MediaSaver, privat
 
     fun toggle(uri: Uri) = selected.update { if (uri in it) it - uri else it + uri }
     fun select(uris: Collection<Uri>) = selected.update { it + uris }
+
+    /** All of them, or none if they are selected already. */
+    fun toggleAll(uris: Set<Uri>) = selected.update { if (it.containsAll(uris)) it - uris else it + uris }
     fun unselect() {
         selected.value = emptySet()
     }

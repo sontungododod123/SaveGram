@@ -369,7 +369,8 @@ class WebHost @Inject constructor(
         ) {
             throw AppException(ErrorKind.VERIFY, "Android System WebView is too old")
         }
-        clearCookies()
+        // An open list goes on with the cookies its page was given, so another page opened meanwhile leaves them alone.
+        if (feed == null) clearCookies()
         syncSession(platform)
         val bodies = Channel<String>(Channel.UNLIMITED)
         val web = WebView(container?.context ?: app)

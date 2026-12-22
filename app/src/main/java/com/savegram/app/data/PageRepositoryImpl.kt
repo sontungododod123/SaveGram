@@ -9,14 +9,22 @@ import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.repository.MediaRepository
+import com.savegram.app.domain.repository.News
 import com.savegram.app.domain.repository.PageRepository
-import kotlinx.coroutines.flow.first
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 
 @Singleton
 class PageRepositoryImpl @Inject constructor(private val dao: PageDao, private val media: MediaRepository) : PageRepository {
     override val pages = dao.all()
+
+    /** The top of a page's list as the last check saw it, and its stories if those were wanted. */
+    private class Look(val posts: List<MediaPost>, val stories: List<MediaPost>?)
+
+    private val looks: MutableMap<String, Look> = ConcurrentHashMap()
+    private val PinnedPage.key get() = "$platform:${username.lowercase()}"
 
     override suspend fun pin(username: String, profile: Profile, posts: List<MediaPost>?): Boolean {
         if (dao.count() >= PinnedPage.MAX) return false
@@ -25,7 +33,10 @@ class PageRepositoryImpl @Inject constructor(private val dao: PageDao, private v
         return true
     }
 
-    override suspend fun unpin(platform: Platform, username: String) = dao.delete(platform, username)
+    override suspend fun unpin(platform: Platform, username: String) {
+        dao.get(platform, username)?.let { looks.remove(it.key) }
+        dao.delete(platform, username)
+    }
 
     override suspend fun visit(username: String, profile: Profile, posts: List<MediaPost>): Set<String> {
         val page = dao.get(profile.platform, username) ?: return emptySet()
@@ -33,9 +44,30 @@ class PageRepositoryImpl @Inject constructor(private val dao: PageDao, private v
         return page.newIn(posts).mapTo(mutableSetOf()) { it.id }
     }
 
-    override suspend fun check(onPage: (done: Int, of: Int) -> Unit): AppException? {
-        val pages = pages.first()
+    override suspend fun visitStories(platform: Platform, username: String, stories: List<MediaPost>): Set<String> {
+        val page = dao.get(platform, username) ?: return emptySet()
+        dao.update(page.visitedStories(stories))
+        return page.newStories(stories).mapTo(mutableSetOf()) { it.id }
+    }
+
+    override suspend fun check(stories: Boolean, onPage: (done: Int, of: Int) -> Unit): AppException? = look(pages.first(), stories, onPage)
+
+    override suspend fun news(onPage: (done: Int, of: Int) -> Unit): News {
+        val waiting = pages.first().filter { it.fresh + it.freshStories > 0 }
+        val problem = look(waiting.filter { it.key !in looks }, stories = waiting.any { it.freshStories > 0 }, onPage)
+        return News(pages.first().flatMap { page -> looks[page.key]?.run { page.newIn(posts) + page.newStories(stories.orEmpty()) }.orEmpty() }, problem)
+    }
+
+    override suspend fun visitAll() = pages.first().forEach { page ->
+        val look = looks[page.key] ?: return@forEach
+        // A page that was opened since has been seen in a later state than this.
+        val seen = if (page.fresh > 0) page.visited(look.posts) else page
+        dao.update(if (page.freshStories > 0) seen.visitedStories(look.stories.orEmpty()) else seen)
+    }
+
+    private suspend fun look(pages: List<PinnedPage>, stories: Boolean, onPage: (done: Int, of: Int) -> Unit): AppException? {
         val closed = mutableSetOf<Platform>()
+        val withoutAccount = mutableSetOf<Platform>()
         var problem: AppException? = null
         pages.forEachIndexed { index, page ->
             onPage(index, pages.size)
@@ -44,9 +76,19 @@ class PageRepositoryImpl @Inject constructor(private val dao: PageDao, private v
                 val profile = media.profile(page.platform, page.username)
                 if (profile.isPrivate) return@forEachIndexed
                 val posts = media.page(profile, ProfileTab.POSTS, null).posts
-                // Read again: it may have been opened or unpinned while the answer was on its way.
-                val now = dao.get(page.platform, page.username) ?: return@forEachIndexed
-                dao.update(now.of(profile).run { if (seen == null) visited(posts) else copy(fresh = newIn(posts).size) })
+                looks[page.key] = Look(posts, null)
+                change(page) { of(profile).run { if (seen == null) visited(posts) else copy(fresh = newIn(posts).size) } }
+                if (!stories || page.platform in withoutAccount) return@forEachIndexed
+                val told = try {
+                    media.page(profile, ProfileTab.STORY, null).posts
+                } catch (e: AppException) {
+                    if (e.kind !in NO_ACCOUNT) throw e
+                    withoutAccount += page.platform // posts can still be seen
+                    problem = problem ?: e
+                    return@forEachIndexed
+                }
+                looks[page.key] = Look(posts, told)
+                change(page) { copy(freshStories = newStories(told).size) }
             } catch (e: AppException) {
                 if (e.kind == ErrorKind.NETWORK) return e
                 // One page that is gone says nothing about the others. Anything else would only be asked for in vain, or cost the account.
@@ -58,9 +100,15 @@ class PageRepositoryImpl @Inject constructor(private val dao: PageDao, private v
         return problem
     }
 
+    /** Reads it again: it may have been opened or unpinned while the answer was on its way. */
+    private suspend fun change(page: PinnedPage, edit: PinnedPage.() -> PinnedPage) {
+        dao.get(page.platform, page.username)?.let { dao.update(it.edit()) }
+    }
+
     private fun PinnedPage.of(profile: Profile) = copy(name = profile.fullName, avatarUrl = profile.avatarUrl ?: avatarUrl)
 
     private companion object {
+        val NO_ACCOUNT = setOf(ErrorKind.LOGIN_REQUIRED, ErrorKind.LOGGED_OUT)
         val ONLY_THIS_PAGE = setOf(ErrorKind.DELETED, ErrorKind.PRIVATE, ErrorKind.PARSE, ErrorKind.UNKNOWN, ErrorKind.BAD_LINK)
     }
 }

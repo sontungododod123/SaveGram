@@ -14,12 +14,14 @@ import androidx.work.WorkManager
 import com.savegram.app.data.db.DownloadDao
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
+import com.savegram.app.domain.model.Favourite
 import com.savegram.app.domain.model.HOPELESS
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.QueueSnapshot
 import com.savegram.app.domain.model.Waiting
 import com.savegram.app.domain.model.mediaKey
+import com.savegram.app.domain.plain
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.SettingsRepository
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -72,19 +75,47 @@ class DownloadRepositoryImpl @Inject constructor(
     override fun saved() = dao.saved()
     override fun left() = dao.left().distinctUntilChanged()
     override suspend fun find(uri: String) = dao.byFile(uri)
-    override fun history(query: String, platform: Platform?) = dao.history(query, platform)
+    override suspend fun get(id: Long) = dao.get(id)
+
+    // shortcut: the list stops at 1000 rows, older ones are reachable through search; use Paging if that is not enough.
+    override fun history(query: String, platform: Platform?): Flow<List<DownloadTask>> {
+        val words = query.plain()
+        if (words.isEmpty()) return dao.history(platform, MAX_ROWS)
+        // SQLite only knows the capitals of plain letters, and nothing of accents.
+        return dao.history(platform, Int.MAX_VALUE).map { rows ->
+            rows.filter { words in it.username.lowercase() || words in it.caption.plain() || words in it.fileName.orEmpty().lowercase() }.take(MAX_ROWS)
+        }.flowOn(Dispatchers.Default)
+    }
+
+    override val favourites: Flow<Set<String>> = dao.favourites().map { it.toSet() }
+    override suspend fun favour(uri: String, on: Boolean) =
+        if (on) dao.favour(Favourite(uri, System.currentTimeMillis())) else dao.unfavour(listOf(uri))
 
     override suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int {
-        val known = (if (skipExisting) dao.knownKeys() else dao.activeKeys()).toSet()
+        val known = (if (skipExisting) dao.knownKeys() else dao.openKeys()).toSet()
         val now = System.currentTimeMillis()
-        var count = 0
-        requests.asSequence().map { it.toTask(now) }.filter { it.mediaKey !in known }.distinctBy { it.mediaKey }.chunked(200).forEach {
-            dao.insert(it)
-            count += it.size
+        val (waiting, new) = requests.map { it.item.files to it.toTask(now).copy(ahead = !skipExisting) }.distinctBy { (_, task) -> task.mediaKey }
+            .partition { (_, task) -> task.mediaKey in known }
+        new.chunked(200).forEach { rows ->
+            dao.deleteFailed(rows.map { (_, task) -> task.mediaKey })
+            dao.insert(rows.map { (_, task) -> task })
         }
-        if (count > 0) start()
-        return count
+        val resumed = if (skipExisting) 0 else waiting.map { (_, task) -> task.mediaKey }.chunked(SQL_VALUES).sumOf { keys ->
+            dao.moveAhead(keys)
+            dao.resumeAhead(keys)
+        }
+        if (new.isNotEmpty() || resumed > 0) start()
+        return new.sumOf { (files) -> files } + resumed
     }
+
+    override suspend fun missing(keys: Set<String>): Set<String> {
+        if (keys.isEmpty()) return emptySet()
+        val there = saver.present() ?: return emptySet()
+        return dao.savedAt().filter { it.mediaKey in keys }.groupBy { it.mediaKey }
+            .filterValues { files -> files.none { it.outputUri?.toUri()?.let(saver::place) in there } }.keys
+    }
+
+    override suspend fun forget(keys: Set<String>) = keys.chunked(SQL_VALUES).forEach { dao.deleteSaved(it) }
 
     override suspend fun pause(id: Long) {
         dao.setStatus(id, DownloadStatus.PAUSED)
@@ -98,7 +129,7 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun resume(id: Long) {
-        dao.setStatus(id, DownloadStatus.QUEUED)
+        dao.queueFirst(id)
         start()
     }
 
@@ -120,12 +151,17 @@ class DownloadRepositoryImpl @Inject constructor(
     override suspend fun remove(task: DownloadTask, deleteFile: Boolean) {
         engine.stop(task.id)
         engine.discardPartial(task.id)
-        if (deleteFile) task.outputUri?.let { saver.delete(it.toUri()) }
+        if (deleteFile) task.outputUri?.let {
+            saver.delete(it.toUri())
+            dao.unfavour(listOf(it))
+        }
         dao.delete(task.id)
     }
 
-    // Older versions of Android only take 999 values at a time.
-    override suspend fun forgetFiles(uris: List<String>) = uris.chunked(500).forEach { dao.deleteFiles(it) }
+    override suspend fun forgetFiles(uris: List<String>) = uris.chunked(SQL_VALUES).forEach {
+        dao.deleteFiles(it)
+        dao.unfavour(it)
+    }
 
     override suspend fun clearHistory() {
         dao.deleteFinished()
@@ -162,6 +198,10 @@ class DownloadRepositoryImpl @Inject constructor(
 
     private companion object {
         const val WORK_NAME = "downloads"
+        const val MAX_ROWS = 1000
+
+        /** Older versions of Android take 999 at a time. */
+        const val SQL_VALUES = 500
     }
 }
 

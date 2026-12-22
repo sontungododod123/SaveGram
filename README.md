@@ -12,6 +12,14 @@ Link này luôn trỏ tới bản mới nhất, không cần đăng nhập GitHu
 
 Khi có bản mới, app tự báo và tải. Muốn kiểm tra ngay thì vào **Cài đặt → Kiểm tra bản cập nhật**.
 
+## App làm được gì
+
+- **Tải:** dán link, chia sẻ từ app khác, hoặc bấm nút trong Cài đặt nhanh. Bài lẻ, story, highlight, ảnh đại diện, cả trang hay chỉ 30 bài mới nhất. File chọn riêng được tải trước cả trang đang chờ.
+- **Trang đã ghim:** tìm bài và story mới của tối đa 20 trang, rồi tải hết trong một lần bấm. Chỉ chạy khi bấm, vì mỗi lần tìm là một lượt request bằng tài khoản của bạn.
+- **Thư viện:** mỗi trang một album, lướt xem toàn màn hình, yêu thích, tìm, chọn nhiều để chia sẻ hoặc xoá.
+- **Công cụ:** cắt video và tách âm thanh không nén lại, lưu một khung hình thành ảnh, đặt hình nền.
+- **Sao lưu:** cài đặt, trang ghim và lịch sử tải vào một file JSON. Không kèm phiên đăng nhập.
+
 ## Yêu cầu
 
 | Thứ cần có | Phiên bản |
@@ -114,7 +122,7 @@ git push origin v1.1.0
 
 ### Cần nhớ
 
-- **Bản đầu tiên cũng phải lấy từ trang Releases.** Bản debug ký bằng khoá khác và không tự cập nhật, phải gỡ ra trước khi cài bản release. Gỡ app sẽ mất lịch sử và đăng nhập, file đã tải vẫn còn.
+- **Bản đầu tiên cũng phải lấy từ trang Releases.** Bản debug ký bằng khoá khác và không tự cập nhật, phải gỡ ra trước khi cài bản release. Gỡ app sẽ mất lịch sử và đăng nhập, nên hãy **Sao lưu** trong Cài đặt trước. File đã tải vẫn còn trong ứng dụng ảnh, nhưng Android không cho bản cài lại thấy chúng nữa, nên Thư viện trong app sẽ trống.
 - **Mất keystore là mất đường cập nhật.** Người dùng sẽ phải gỡ app rồi cài lại.
 - Muốn rút một bản lỗi: xoá release đó trên GitHub. Ai chưa cài sẽ không bị ép nữa. Ai đã cài thì cần một bản có số lớn hơn, Android không cho hạ phiên bản.
 
@@ -138,15 +146,17 @@ app/src/main/java/com/savegram/app/
 │   ├── link/          LinkParser: nhận diện mọi dạng link
 │   ├── model/         Media, Profile, DownloadTask, ErrorKind, AppSettings
 │   ├── repository/    Interface mà UI sử dụng
+│   ├── Plan.kt        Từ một danh sách bài ra những file cần tải, kể cả file đã xoá khỏi máy
 │   └── FileNamer.kt   Đặt tên file theo mẫu
 ├── data/
 │   ├── extractor/     TikTok, Instagram, Facebook, yt-dlp. Nền tảng đổi API thì sửa ở đây
 │   ├── net/           OkHttp, cookie, giãn cách request, WebView chạy trang của nền tảng
 │   ├── account/       Phiên đăng nhập, mã hoá bằng Android Keystore
-│   ├── download/      Hàng đợi, tải tiếp bằng HTTP Range, tách audio, lưu MediaStore
+│   ├── download/      Hàng đợi, tải tiếp bằng HTTP Range, lưu MediaStore. Remuxer.kt ghép, cắt và tách tiếng
 │   ├── update/        Tìm, tải và xác minh bản mới của app
 │   ├── db/ settings/ log/
-│   ├── PageRepositoryImpl.kt    Trang đã ghim, nhận ra bài mới từ lần xem trước
+│   ├── Backup.kt                Ghi và đọc bản sao lưu
+│   ├── PageRepositoryImpl.kt    Trang đã ghim, nhận ra bài và story mới từ lần xem trước
 │   └── MediaRepositoryImpl.kt   Chọn extractor, tự chuyển sang yt-dlp khi lỗi
 ├── ui/                Mỗi màn hình một package, ViewModel nằm cùng chỗ. Màu, cỡ chữ ở theme/, chuyển động ở common/Motion.kt
 └── di/                Hilt
@@ -178,7 +188,8 @@ Cách làm: lưu JSON mới vào `app/src/test/resources/` (nhớ xoá thông ti
 - **Instagram:** khách xem được 12 bài mới nhất, các Reels đầu tiên và bài lẻ. Cần đăng nhập để xem bài cũ hơn, story và highlight.
 - **Facebook:** khách xem được bài lẻ, video, Reels, 8 ảnh và 9 video mới nhất của một trang công khai. Cần đăng nhập để xem thêm, xem story và highlight. Video trên 720p có hình và tiếng tách riêng: app tải cả hai rồi ghép lại, không nén lại. Các bản này dùng AV1 hoặc VP9, nên app chỉ chọn khi điện thoại giải mã được.
 - **TikTok:** trang được mở trong WebView thật. Nếu TikTok hiện CAPTCHA, app đưa trang lên để bạn tự giải.
-- App giãn cách request và dừng 10 phút khi gặp lỗi 429 hoặc checkpoint. Quét profile rất lớn vẫn có rủi ro cho tài khoản, nên cân nhắc dùng tài khoản phụ.
+- App giãn cách request và dừng 10 phút khi gặp lỗi 429 hoặc checkpoint, kể cả khi app bị tắt rồi mở lại. Quét profile rất lớn vẫn có rủi ro cho tài khoản, nên cân nhắc dùng tài khoản phụ.
+- Cắt video không nén lại, nên điểm đầu chỉ dừng được ở khung hình gốc (keyframe), thường cách nhau vài giây.
 - Âm thanh tách từ video là M4A, không phải MP3: app chép nguyên luồng AAC gốc, không nén lại. Nhạc của bài ảnh TikTok giữ đúng định dạng gốc, thường là MP3.
 - Nội dung riêng tư chỉ mở được khi tài khoản đang đăng nhập vốn được phép xem, ví dụ bạn đang theo dõi tài khoản đó. App không vượt qua giới hạn này.
 

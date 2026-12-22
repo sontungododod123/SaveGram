@@ -1,21 +1,24 @@
 package com.savegram.app.data.net
 
+import android.content.Context
+import androidx.core.content.edit
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /** Spaces out API calls per platform, and stops them altogether for a while once the platform complains. */
 @Singleton
-class RequestGate @Inject constructor(private val settings: SettingsRepository) {
+class RequestGate @Inject constructor(private val settings: SettingsRepository, @ApplicationContext context: Context) {
     /** What a pause covers. Lists and avatars are limited on their own, which says nothing about stories or single posts. */
     enum class Area { ACCOUNT, LISTS, AVATAR }
 
@@ -27,7 +30,20 @@ class RequestGate @Inject constructor(private val settings: SettingsRepository) 
         val pauses = ConcurrentHashMap<Area, Pause>()
     }
 
-    private val lanes = Platform.entries.associateWith { Lane() }
+    /** Android ends apps in the background all the time, and a pause must not end along with them. */
+    private val stored by lazy { context.getSharedPreferences("pauses", Context.MODE_PRIVATE) }
+    private fun name(platform: Platform, area: Area) = "$platform/$area"
+
+    private val lanes by lazy {
+        Platform.entries.associateWith { platform ->
+            Lane().apply {
+                Area.entries.forEach { area ->
+                    val (since, reason) = stored.getString(name(platform, area), null)?.split(' ')?.takeIf { it.size == 2 } ?: return@forEach
+                    pauses[area] = Pause((since.toLongOrNull() ?: 0).coerceAtMost(System.currentTimeMillis()), ErrorKind.entries.find { it.name == reason } ?: ErrorKind.RATE_LIMITED)
+                }
+            }
+        }
+    }
 
     /** [guest] requests carry no account, so a pause that protects the account does not hold them back. */
     suspend fun await(
@@ -53,11 +69,13 @@ class RequestGate @Inject constructor(private val settings: SettingsRepository) 
         AppLog.d("gate", "$platform $covered paused: $reason")
         val pause = Pause(System.currentTimeMillis(), reason)
         lanes.getValue(platform).pauses[covered] = pause
+        stored.edit { putString(name(platform, covered), "${pause.since} ${pause.reason}") }
         return paused(pause)
     }
 
     fun reset(platform: Platform) {
         lanes.getValue(platform).pauses.clear()
+        stored.edit { Area.entries.forEach { remove(name(platform, it)) } }
     }
 
     companion object {

@@ -39,25 +39,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +75,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +90,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -112,14 +121,18 @@ import coil3.size.Precision
 import com.savegram.app.R
 import com.savegram.app.data.download.LibraryFile
 import com.savegram.app.data.download.MediaSaver
+import com.savegram.app.data.download.isNoSpace
 import com.savegram.app.data.log.AppLog
+import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.DownloadTask
+import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.ConfirmDelete
+import com.savegram.app.ui.common.FittingText
 import com.savegram.app.ui.common.LocalSharedMedia
 import com.savegram.app.ui.common.MainButton
 import com.savegram.app.ui.common.MediaThumb
@@ -135,6 +148,7 @@ import com.savegram.app.ui.common.sharedMedia
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.common.toastQueued
+import com.savegram.app.ui.theme.Brand
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -196,17 +210,37 @@ class ViewerViewModel @Inject constructor(
         }
     }
 
-    fun saveFrame(uri: String, positionMs: Long) {
-        if (saving?.isActive == true) return // a second tap would save the same picture again
+    val favourites = downloads.favourites.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    fun like(uri: String, on: Boolean) {
+        viewModelScope.launch { downloads.favour(uri, on) }
+    }
+
+    /** What is being made of the file at the moment, as a string resource. */
+    val working = MutableStateFlow<Int?>(null)
+
+    fun saveFrame(uri: String, positionMs: Long) = make(null, R.string.frame_saved, R.string.frame_failed) { saver.saveFrame(uri.toUri(), positionMs) }
+
+    fun saveSound(uri: String) = make(R.string.sound_saving, R.string.sound_saved, R.string.sound_failed) { saver.saveSound(uri.toUri()) }
+
+    /** Says [doing] meanwhile, and in the end how it went. */
+    private fun make(doing: Int?, done: Int, failed: Int, block: suspend () -> Unit) {
+        if (saving?.isActive == true) return // a second tap would save the same again
         saving = viewModelScope.launch {
+            working.value = doing
             message.value = try {
-                saver.saveFrame(uri.toUri(), positionMs)
-                R.string.frame_saved
+                block()
+                done
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.d("viewer", "frame not saved", e)
-                R.string.frame_failed
+                AppLog.d("viewer", "nothing saved", e)
+                when {
+                    isNoSpace(e) -> R.string.error_no_space
+                    e is AppException && e.kind == ErrorKind.NO_AUDIO -> R.string.error_no_audio
+                    else -> failed
+                }
+            } finally {
+                working.value = null
             }
         }
     }
@@ -218,16 +252,15 @@ class ViewerViewModel @Inject constructor(
 data class Details(val file: LibraryFile?, val task: DownloadTask?)
 
 /** Something that can be done with the file on screen. */
-private class Act(val icon: ImageVector, val label: Int, val run: () -> Unit)
+private class Act(val icon: ImageVector, val label: Int, val tint: Color = Color.White, val run: () -> Unit)
 
-/** Full screen view of saved files or, before downloading, of their remote addresses. */
+/** Full screen view of saved files or, before downloading, of their remote addresses. A file that gets deleted is taken out of [files]. */
 @Composable
-fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerViewModel = hiltViewModel()) {
+fun ViewerScreen(files: SnapshotStateList<Preview>, start: Int, go: Navigator, vm: ViewerViewModel = hiltViewModel()) {
     val downloaded by vm.downloaded.collectAsStateWithLifecycle()
     val queued by vm.queued.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val gate = rememberDownloadGate()
-    val files = remember { previews.toMutableStateList() }
     val pager = rememberPagerState(start) { files.size }
     val current = files[pager.settledPage.coerceAtMost(files.lastIndex)]
     var showChrome by remember { mutableStateOf(true) }
@@ -255,11 +288,17 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
         val uri = deleted ?: return@LaunchedEffect
         vm.deleted.value = null
         context.toast(R.string.deleted)
-        if (files.size == 1) close() else files.removeAll { it.uri == uri }
+        val last = files.size == 1
+        go.gone(uri, files)
+        if (last) close() else files.removeAll { it.uri == uri }
     }
     var player by remember { mutableStateOf<Player?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<String?>(null) }
+    var tools by remember { mutableStateOf<String?>(null) }
+    var playOn by remember { mutableStateOf(false) }
+    val favourites by vm.favourites.collectAsStateWithLifecycle()
+    val working by vm.working.collectAsStateWithLifecycle()
     PredictiveBackHandler(!closing) { gesture ->
         try {
             gesture.collect { pull.snapTo(it.progress) }
@@ -271,10 +310,14 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
     val request = current.request
     val acts = when {
         request == null -> listOfNotNull(
+            if (current.uri in favourites) Act(Icons.Default.Favorite, R.string.liked, Brand.heart) { vm.like(current.uri, false) }
+            else Act(Icons.Default.FavoriteBorder, R.string.like) { vm.like(current.uri, true) },
             Act(Icons.Default.Share, R.string.share) { context.shareFile(current.uri.toUri(), current.mime ?: "*/*") },
             Act(Icons.Default.Wallpaper, R.string.wallpaper) { context.setAsWallpaper(current.uri.toUri(), current.mime ?: "image/*") }.takeIf { current.type == MediaType.IMAGE },
-            Act(Icons.Default.Screenshot, R.string.save_frame) {
-                player?.let { p -> gate { vm.saveFrame(current.uri, p.currentPosition) } } ?: context.toast(R.string.frame_failed)
+            Act(Icons.Default.AutoFixHigh, R.string.tools) {
+                playOn = player?.playWhenReady == true
+                player?.pause() // on the picture somebody may want to keep
+                tools = current.uri
             }.takeIf { current.type == MediaType.VIDEO },
             Act(Icons.Default.Info, R.string.info) { info = current.uri },
             Act(Icons.Default.Delete, R.string.delete) { asking = current.uri },
@@ -317,7 +360,7 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoundButton(Icons.Default.Close, R.string.close, ::close)
                 Spacer(Modifier.weight(1f))
-                if (low) acts.forEach { RoundButton(it.icon, it.label, it.run) }
+                if (low) acts.forEach { RoundButton(it.icon, it.label, it.run, tint = it.tint) }
                 if (files.size > 1) {
                     Text(
                         "${pager.settledPage.coerceAtMost(files.lastIndex) + 1} / ${files.size}",
@@ -327,6 +370,7 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
                 }
             }
         }
+        working?.let { Working(stringResource(it), Modifier.align(Alignment.Center)) }
         if (!low) AnimatedVisibility(
             visible = showChrome, enter = Motion.swapIn, exit = Motion.swapOut,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))),
@@ -334,11 +378,19 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).height(BAR).padding(horizontal = 16.dp), Alignment.Center) {
                 val only = acts.singleOrNull()
                 if (only != null) MainButton(stringResource(only.label), only.icon, only.run, color = Color.White, onColor = Color.Black)
-                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { acts.forEach { ActButton(it) } }
+                else Row(Modifier.widthIn(max = 480.dp)) { acts.forEach { ActButton(it, Modifier.weight(1f)) } }
             }
         }
     }
 
+    tools?.let { uri ->
+        ToolSheet(
+            onClose = { tools = null; if (playOn) player?.play() },
+            onCut = { tools = null; go.cut(uri) },
+            onSound = { tools = null; gate { vm.saveSound(uri) } },
+            onFrame = { tools = null; player?.let { p -> gate { vm.saveFrame(uri, p.currentPosition) } } ?: context.toast(R.string.frame_failed) },
+        )
+    }
     asking?.let { uri ->
         val size by produceState(0L, uri) { value = vm.details(uri).file?.size ?: 0 }
         ConfirmDelete(1, size, { asking = null }) { vm.delete(uri) }
@@ -350,12 +402,48 @@ fun ViewerScreen(previews: List<Preview>, start: Int, go: Navigator, vm: ViewerV
 private val BAR = 76.dp
 
 @Composable
-private fun ActButton(act: Act) = Column(
-    Modifier.clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = act.run).widthIn(min = 72.dp).heightIn(min = 56.dp).padding(horizontal = 6.dp, vertical = 8.dp),
+private fun ActButton(act: Act, modifier: Modifier) = Column(
+    modifier.clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = act.run).heightIn(min = 56.dp).padding(horizontal = 2.dp, vertical = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
 ) {
-    Icon(act.icon, null, tint = Color.White)
-    Text(stringResource(act.label), color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    Icon(act.icon, null, tint = act.tint)
+    // Five of them share the width. With very large fonts each would shrink by itself, and no two would be of the same size.
+    val size = MaterialTheme.typography.labelMedium.fontSize * (1.2f / LocalDensity.current.fontScale).coerceAtMost(1f)
+    CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.labelMedium.copy(color = Color.White, fontSize = size)) { FittingText(stringResource(act.label)) }
+}
+
+/** What can be made of a video. */
+@kotlin.OptIn(ExperimentalMaterial3Api::class) // the other OptIn here is the one of Media3
+@Composable
+private fun ToolSheet(onClose: () -> Unit, onCut: () -> Unit, onSound: () -> Unit, onFrame: () -> Unit) =
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Text(stringResource(R.string.tools), Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp), style = MaterialTheme.typography.headlineSmall)
+            Tool(Icons.Default.ContentCut, R.string.cut_title, R.string.cut_about, onCut)
+            Tool(Icons.Default.MusicNote, R.string.sound_title, R.string.sound_about, onSound)
+            Tool(Icons.Default.Screenshot, R.string.save_frame, R.string.save_frame_about, onFrame)
+        }
+    }
+
+@Composable
+private fun Tool(icon: ImageVector, title: Int, about: Int, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 24.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+    Column {
+        Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Working(text: String, modifier: Modifier) = Row(
+    modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 20.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    CircularProgressIndicator(Modifier.size(20.dp), Color.White, 2.dp)
+    Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge)
 }
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class) // the other OptIn here is the one of Media3
@@ -391,11 +479,11 @@ private fun Fact(label: Int, value: String?) {
     }
 }
 
-private val Scrim = Color.Black.copy(alpha = 0.5f)
+internal val Scrim = Color.Black.copy(alpha = 0.5f)
 
 @Composable
-private fun RoundButton(icon: ImageVector, label: Int, onClick: () -> Unit) =
-    IconButton(onClick, Modifier.size(48.dp).clip(CircleShape).background(Scrim)) { Icon(icon, stringResource(label), tint = Color.White) }
+internal fun RoundButton(icon: ImageVector, label: Int, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Color.White) =
+    IconButton(onClick, modifier.size(48.dp).clip(CircleShape).background(Scrim)) { Icon(icon, stringResource(label), tint = tint) }
 
 /**
  * [onChrome] shows or hides the buttons around the file; null switches. [room] is what those below need. While [moving], a video is replaced by its picture: a
@@ -423,14 +511,14 @@ private fun Page(
             ZoomableImage(preview, active, { onChrome(null) }, onBackdropAlpha, onDismiss, onFail = { failed = true })
         // The controls of the player are at the very bottom, where the phone has its own.
         else -> Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(bottom = room)) {
-            if (active && !moving) VideoPlayer(preview.uri, client, onChrome, onPlayer, onFail = { failed = true }) { Poster(preview) }
+            if (active && !moving) VideoPlayer(preview.uri, client, onChrome, onPlayer, onFail = { failed = true }, loop = preview.type == MediaType.VIDEO) { Poster(preview) }
             else Poster(preview)
         }
     }
 }
 
 @Composable
-private fun Poster(preview: Preview) {
+internal fun Poster(preview: Preview) {
     val context = LocalContext.current
     if (preview.type == MediaType.AUDIO) MediaThumb(null, preview.type, Modifier.fillMaxSize())
     else AsyncImage(
@@ -528,8 +616,9 @@ private const val MAX_PIXELS = 4096
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(
-    uri: String, client: OkHttpClient, onChrome: (Boolean) -> Unit, onPlayer: (Player?) -> Unit, onFail: () -> Unit, poster: @Composable () -> Unit,
+internal fun VideoPlayer(
+    uri: String, client: OkHttpClient, onChrome: (Boolean) -> Unit, onPlayer: (Player?) -> Unit, onFail: () -> Unit, controls: Boolean = true, loop: Boolean = true,
+    poster: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val player = remember {
@@ -539,6 +628,7 @@ private fun VideoPlayer(
             // Music from another app stops meanwhile, and nothing goes on aloud when the headphones are pulled out.
             .setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build().apply {
             setMediaItem(MediaItem.fromUri(uri))
+            if (loop) repeatMode = Player.REPEAT_MODE_ONE // as in the apps the videos come from
             playWhenReady = true
             prepare()
         }
@@ -573,6 +663,7 @@ private fun VideoPlayer(
             PlayerView(it).apply {
                 this.player = player
                 keepScreenOn = true
+                useController = controls
                 setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { shown -> onChrome(shown == View.VISIBLE) })
             }
         },

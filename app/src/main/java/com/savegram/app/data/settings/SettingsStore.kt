@@ -1,9 +1,11 @@
 package com.savegram.app.data.settings
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -20,7 +22,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private val Context.store by preferencesDataStore("settings")
+/** A damaged file is replaced, or the app could never be started again. */
+private val Context.store by preferencesDataStore("settings", ReplaceFileCorruptionHandler { emptyPreferences() })
 
 @Singleton
 class SettingsStore @Inject constructor(@ApplicationContext private val context: Context) : SettingsRepository {
@@ -40,6 +43,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             prefs[DEBUG_LOG] = s.debugLog
             prefs[GUEST_ONLY] = s.guestOnly
             prefs[COOL_DOWN] = s.coolDownMinutes.coerceIn(1, 30)
+            prefs[CHECK_STORIES] = s.checkStories
             prefs[SEARCHES] = s.searches.joinToString("\n")
         }
     }
@@ -58,6 +62,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             debugLog = p[DEBUG_LOG] ?: d.debugLog,
             guestOnly = p[GUEST_ONLY] ?: d.guestOnly,
             coolDownMinutes = p[COOL_DOWN] ?: d.coolDownMinutes,
+            checkStories = p[CHECK_STORIES] ?: d.checkStories,
             // Versions up to 1.0.12 cut Facebook links short; those lead nowhere.
             searches = p[SEARCHES].orEmpty().lines().filter { LinkParser.parse(it) != null },
         )
@@ -75,6 +80,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val DEBUG_LOG = booleanPreferencesKey("debug_log")
         val GUEST_ONLY = booleanPreferencesKey("instagram_guest_only")
         val COOL_DOWN = intPreferencesKey("cool_down")
+        val CHECK_STORIES = booleanPreferencesKey("check_stories")
         val SEARCHES = stringPreferencesKey("searches")
     }
 }

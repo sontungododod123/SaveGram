@@ -3,6 +3,7 @@ package com.savegram.app.data.download
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.system.ErrnoException
 import android.system.OsConstants
 import com.savegram.app.data.db.DownloadDao
@@ -22,6 +23,15 @@ import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -39,15 +49,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
-import javax.inject.Inject
-import javax.inject.Singleton
-import kotlin.random.Random
+
+internal fun isNoSpace(e: Throwable): Boolean = generateSequence(e) { it.cause }
+    .any { (it is ErrnoException && it.errno == OsConstants.ENOSPC) || "ENOSPC" in it.message.orEmpty() }
 
 /** Works through the queued rows with a few parallel slots. Only [DownloadWorker] runs it. */
 @Singleton
@@ -191,12 +195,12 @@ class DownloadEngine @Inject constructor(
         }
     }
 
-    /** Looks a whole post up once and queues its files. */
+    /** Looks a whole post up once and queues its files. They go first, or a long page would look up all its posts before the first file. */
     private suspend fun expand(task: DownloadTask) {
         val config = settings.settings.first()
         val files = post(LinkParser.parse(task.sourceUrl), task).items
             .filter { task.itemIndex == WHOLE_POST || it.type == task.type }
-            .map { DownloadRequest(it, it.pick(config.quality, config.watermark)).toTask(task.createdAt) }
+            .map { DownloadRequest(it, it.pick(config.quality, config.watermark)).toTask(task.createdAt).copy(ahead = true) }
         dao.expand(task.id, files)
     }
 
@@ -285,8 +289,8 @@ class DownloadEngine @Inject constructor(
                 throw AppException(ErrorKind.PARSE, "server sent something that is not media")
             }
             val file = when {
-                task.extractAudio -> made.also { AudioExtractor.extract(part, it) }
-                sound != null -> made.also { AvJoiner.join(context, part, sound, it) }
+                task.extractAudio -> made.also { Remuxer.sound(context, Uri.fromFile(part), it) }
+                sound != null -> made.also { Remuxer.join(context, part, sound, it) }
                 else -> part
             }
             val kind = FileKind.of(file, task.type) ?: throw AppException(ErrorKind.PARSE)
@@ -308,13 +312,11 @@ class DownloadEngine @Inject constructor(
             ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
 
-    private fun isNoSpace(e: Throwable): Boolean = generateSequence(e) { it.cause }
-        .any { (it is ErrnoException && it.errno == OsConstants.ENOSPC) || "ENOSPC" in it.message.orEmpty() }
-
     private fun kindOf(e: Exception): ErrorKind = when {
         e is AppException -> e.kind
         isNoSpace(e) -> ErrorKind.NO_SPACE
         e is HttpStatusException && e.code in setOf(404, 410) -> ErrorKind.DELETED
+        e is HttpStatusException && e.code in 400..499 && e.code != 429 -> ErrorKind.VERIFY
         e is IOException -> ErrorKind.NETWORK
         else -> ErrorKind.UNKNOWN
     }

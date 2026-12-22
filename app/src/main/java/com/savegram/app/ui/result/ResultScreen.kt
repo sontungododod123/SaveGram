@@ -1,5 +1,6 @@
 package com.savegram.app.ui.result
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -125,16 +126,19 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
     val gate = rememberDownloadGate()
     val dark = MaterialTheme.colorScheme.isDark
 
+    val activity = LocalActivity.current
     LaunchedEffect(event) {
-        when (val e = event) {
-            null -> return@LaunchedEffect
+        val e = event ?: return@LaunchedEffect
+        vm.event.value = null // before anything else, as that can already lead to the next one
+        when (e) {
             is ResultEvent.OpenProfile -> go.profile(e.platform, e.username, replace = true)
+            ResultEvent.Ready -> gate { vm.download(leave = true) }
             is ResultEvent.Queued -> {
                 context.toastQueued(e.count)
                 go.back()
+                if (e.leave) activity?.moveTaskToBack(true)
             }
         }
-        vm.event.value = null
     }
 
     val entrance = rememberEntrance()
@@ -165,7 +169,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                     HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     MainButton(
                         if (count > 0 && bytes > 0) stringResource(R.string.download_selected_size, count, context.size(bytes)) else stringResource(R.string.download_selected, count),
-                        Icons.Default.Download, { gate(vm::download) }, Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), enabled = count > 0,
+                        Icons.Default.Download, { gate { vm.download() } }, Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), enabled = count > 0,
                     )
                 }
             }

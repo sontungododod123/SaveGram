@@ -56,7 +56,12 @@ data class ResultUi(
 
 sealed interface ResultEvent {
     data class OpenProfile(val platform: Platform, val username: String) : ResultEvent
-    data class Queued(val count: Int) : ResultEvent
+
+    /** Something was shared, was found, and is to be downloaded without a question. */
+    data object Ready : ResultEvent
+
+    /** [leave]: back to the app the link came from. */
+    data class Queued(val count: Int, val leave: Boolean) : ResultEvent
 }
 
 @HiltViewModel
@@ -100,7 +105,7 @@ class ResultViewModel @Inject constructor(
             val ui = _ui.value
             val profile = ui.profiles.singleOrNull()
             if (inputs.size == 1 && profile != null) event.value = ResultEvent.OpenProfile(profile.platform, profile.username)
-            else if (shared && config.autoDownloadOnShare && ui.selected.isNotEmpty()) download()
+            else if (shared && config.autoDownloadOnShare && ui.selected.isNotEmpty()) event.value = ResultEvent.Ready
         }
     }
 
@@ -144,10 +149,10 @@ class ResultViewModel @Inject constructor(
         DownloadRequest(it.item, ui.variants[it.item.key] ?: it.item.pick(config.quality, config.watermark), it.extractAudio)
     }
 
-    fun download() {
+    fun download(leave: Boolean = false) {
         viewModelScope.launch {
             // The user ticked these on purpose, so a file that was saved before is saved again.
-            event.value = ResultEvent.Queued(downloads.enqueue(requests(_ui.value, settings.settings.first()), skipExisting = false))
+            event.value = ResultEvent.Queued(downloads.enqueue(requests(_ui.value, settings.settings.first()), skipExisting = false), leave)
         }
     }
 

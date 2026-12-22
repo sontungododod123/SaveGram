@@ -1,5 +1,7 @@
 package com.savegram.app.domain.model
 
+import com.savegram.app.domain.plain
+
 enum class Platform(val label: String) { TIKTOK("TikTok"), INSTAGRAM("Instagram"), FACEBOOK("Facebook") }
 
 enum class MediaType { IMAGE, VIDEO, AUDIO }
@@ -92,6 +94,15 @@ data class MediaPost(
         }
     }
 
+    /** What its files may be saved as. A stand-in does not know their types, so there both are named. */
+    val keys: List<String> get() = items.flatMap { item ->
+        if (item.index >= 0) listOf(item.key)
+        else (0 until item.files).flatMap { i -> listOf(MediaType.IMAGE, MediaType.VIDEO).map { mediaKey(platform, id, i, it) } }
+    } + listOfNotNull(audio?.key)
+
+    /** Kept, because a search goes through thousands of posts with every letter. */
+    val plainCaption: String by lazy { caption.plain() }
+
     val hashtags: List<String> get() = HASHTAG.findAll(caption).map { it.value }.distinct().toList()
 
     private companion object {
@@ -116,6 +127,9 @@ data class Profile(
 )
 
 data class Highlight(val id: String, val title: String, val coverUrl: String?, val count: Int)
+
+fun Platform.highlightUrl(id: String): String =
+    if (this == Platform.FACEBOOK) "https://www.facebook.com/stories/$id/" else "https://www.instagram.com/stories/highlights/$id/"
 
 data class MediaPage(val posts: List<MediaPost>, val nextCursor: String?)
 

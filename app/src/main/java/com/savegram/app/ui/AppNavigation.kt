@@ -21,6 +21,8 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,11 +30,15 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,9 +46,16 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -57,6 +70,7 @@ import androidx.navigation.navArgument
 import com.savegram.app.R
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.ui.common.BarSymbols
 import com.savegram.app.ui.common.ClipReader
 import com.savegram.app.ui.common.FittingText
@@ -72,9 +86,16 @@ import com.savegram.app.ui.profile.ProfileScreen
 import com.savegram.app.ui.result.ResultScreen
 import com.savegram.app.ui.settings.SettingsScreen
 import com.savegram.app.ui.theme.isDark
+import com.savegram.app.ui.viewer.CutScreen
+import com.savegram.app.ui.viewer.FeedScreen
 import com.savegram.app.ui.viewer.Preview
 import com.savegram.app.ui.viewer.ViewerScreen
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 
 private enum class Tab(
     val route: String,
@@ -90,34 +111,72 @@ private enum class Tab(
 
 /** Every place that opens another screen, so route strings live in this file only. */
 class Navigator(private val nav: NavController) {
+    /** Id of the screen that [back] has uncovered last. */
+    private var uncovered: String? = null
+
+    /** The screen that was opened last, by its id, and what it was opened for. */
+    private var opened: Pair<String?, String>? = null
+
     fun back() {
+        val now = nav.currentBackStackEntry ?: return
+        // The screen that slides out can still be tapped, and the one it uncovers must not leave along with it.
+        if (nav.previousBackStackEntry == null || (now.id == uncovered && !now.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) return
         nav.popBackStack()
+        uncovered = nav.currentBackStackEntry?.id
+    }
+
+    /** A second tap while the screen comes in must neither open it twice nor look everything up twice. */
+    private inline fun once(what: String, navigate: () -> Unit) {
+        if (opened == nav.currentBackStackEntry?.id to what) return
+        navigate()
+        opened = nav.currentBackStackEntry?.id to what
     }
 
     fun result(input: String, shared: Boolean = false) =
-        nav.navigate("result?input=${Uri.encode(input)}&shared=$shared")
+        once("result $input") { nav.navigate("result?input=${Uri.encode(input)}&shared=$shared") }
 
-    fun profile(platform: Platform, username: String, replace: Boolean = false) =
+    fun profile(platform: Platform, username: String, replace: Boolean = false) = once("profile $platform $username") {
         nav.navigate("profile/$platform/${Uri.encode(username)}") {
             if (replace) popUpTo(RESULT) { inclusive = true }
         }
+    }
 
-    fun login(platform: Platform) = nav.navigate("login/$platform")
+    fun login(platform: Platform) = once("login $platform") { nav.navigate("login/$platform") }
 
     fun settings() = nav.open(Tab.SETTINGS)
     fun library() = nav.open(Tab.LIBRARY)
 
-    private var previews = emptyList<Preview>()
+    /** The files of the viewers that are open, as there is no room for them in an address. One can lead to another. */
+    private val lists = LinkedHashMap<String, SnapshotStateList<Preview>>()
 
-    /** Opens the viewer at [uri]; the other [list] entries are a swipe away. */
-    fun viewer(list: List<Preview>, uri: String) {
-        previews = list.distinctBy { it.uri }
-        val first = previews.find { it.uri == uri } ?: return
-        nav.navigate("viewer?uri=${Uri.encode(uri)}&type=${first.type}&thumbnail=${Uri.encode(first.thumbnail)}")
+    private fun keep(list: List<Preview>): String {
+        if (lists.size == MAX_LISTS) lists.remove(lists.keys.first())
+        return UUID.randomUUID().toString().also { lists[it] = list.toMutableStateList() }
     }
 
-    /** What was handed to [viewer]. Only [first] is left once Android has ended the app in between. */
-    fun previewsAround(first: Preview): List<Preview> = previews.takeIf { list -> list.any { it.uri == first.uri } } ?: listOf(first)
+    /** Opens the viewer at [uri]; the other [list] entries are a swipe away. */
+    fun viewer(list: List<Preview>, uri: String) = once("viewer $uri") {
+        val first = list.find { it.uri == uri } ?: return
+        nav.navigate("viewer?uri=${Uri.encode(uri)}&type=${first.type}&thumbnail=${Uri.encode(first.thumbnail)}&list=${keep(list.distinctBy { it.uri })}")
+    }
+
+    /** Shows the photos and videos of [list] one below the other. */
+    fun feed(list: List<Preview>) = once("feed") {
+        val files = list.filter { it.type != MediaType.AUDIO }.distinctBy { it.uri }.ifEmpty { return }
+        nav.navigate("feed?uri=${Uri.encode(files[0].uri)}&type=${files[0].type}&list=${keep(files)}")
+    }
+
+    fun cut(uri: String) = once("cut $uri") { nav.navigate("cut?uri=${Uri.encode(uri)}") }
+
+    /** What was handed to [viewer] or [feed]. Only [first] is left once Android has ended the app in between. */
+    fun files(list: String?, first: Preview): SnapshotStateList<Preview> = lists[list]?.takeIf { it.isNotEmpty() } ?: mutableStateListOf(first)
+
+    /** The file at [uri] was deleted. The viewer that has just [shown] it keeps its last one until it has closed. */
+    fun gone(uri: String, shown: List<Preview>) = lists.values.forEach { list -> if (list !== shown || list.size > 1) list.removeAll { it.uri == uri } }
+
+    private companion object {
+        const val MAX_LISTS = 6
+    }
 }
 
 private fun NavController.open(tab: Tab) = navigate(tab.route) {
@@ -128,7 +187,9 @@ private fun NavController.open(tab: Tab) = navigate(tab.route) {
 
 private const val PROFILE = "profile/{platform}/{username}"
 private const val RESULT = "result?input={input}&shared={shared}"
-private const val VIEWER = "viewer?uri={uri}&type={type}&thumbnail={thumbnail}"
+private const val VIEWER = "viewer?uri={uri}&type={type}&thumbnail={thumbnail}&list={list}"
+private const val CUT = "cut?uri={uri}"
+private const val FEED = "feed?uri={uri}&type={type}&list={list}"
 
 private val NavBackStackEntry.route get() = destination.route
 private fun tabIndex(route: String?) = Tab.entries.indexOfFirst { it.route == route }
@@ -152,18 +213,31 @@ private fun NavGraphBuilder.mediaScreen(
     CompositionLocalProvider(LocalSharedMedia provides media) { content(entry) }
 }
 
-/** These have a coloured or black block under the clock. */
-private val DARK_TOP = setOf(Tab.HOME.route, PROFILE, VIEWER)
+/** These are black all over. */
+private val BLACK = setOf(VIEWER, CUT, FEED)
 
-/** [paste] is set to download what was copied, by a button outside the app. [covered]: something else lies on top. */
+/** These have a coloured or black block under the clock. */
+private val DARK_TOP = BLACK + setOf(Tab.HOME.route, PROFILE)
+
+/** How many files are still to come, for the badge on the first tab. */
+@HiltViewModel
+class BarViewModel @Inject constructor(downloads: DownloadRepository) : ViewModel() {
+    val left = downloads.left().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+}
+
+/**
+ * [paste] is set to download what was copied, by a button outside the app, and [opened] by the notification about a saved file; no
+ * file stands for the library. [covered]: something else lies on top.
+ */
 @Composable
-fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boolean>, covered: Boolean = false) {
+fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boolean>, opened: MutableStateFlow<List<Preview>?>, covered: Boolean = false) {
     val nav = rememberNavController()
     val go = remember(nav) { Navigator(nav) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val haptics = LocalHapticFeedback.current
     val dark = MaterialTheme.colorScheme.isDark
+    val left by hiltViewModel<BarViewModel>().left.collectAsStateWithLifecycle()
 
     val incoming by shared.collectAsStateWithLifecycle()
     // Right after the start there is nothing to navigate in yet.
@@ -172,6 +246,14 @@ fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boo
             shared.value = null
             go.result(it, shared = true)
         }
+    }
+
+    val opening by opened.collectAsStateWithLifecycle()
+    LaunchedEffect(opening, entry == null) {
+        val files = opening
+        if (entry == null || files == null) return@LaunchedEffect
+        opened.value = null
+        if (files.isEmpty()) go.library() else go.viewer(files, files[0].uri)
     }
 
     val pasting by paste.collectAsStateWithLifecycle()
@@ -185,7 +267,7 @@ fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boo
         if (links.isEmpty()) context.toast(R.string.paste_none) else go.result(links.joinToString("\n"), shared = true)
     }
 
-    BarSymbols(top = !dark && (covered || route !in DARK_TOP), bottom = !dark && (covered || route != VIEWER))
+    BarSymbols(top = !dark && (covered || route !in DARK_TOP), bottom = !dark && (covered || route !in BLACK))
 
     Scaffold(
         bottomBar = {
@@ -203,11 +285,19 @@ fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boo
                                     nav.open(tab)
                                 },
                                 icon = {
-                                    Icon(
-                                        if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        null,
-                                        Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
-                                    )
+                                    BadgedBox({
+                                        // The list itself says it better.
+                                        if (tab == Tab.HOME && !selected && left > 0) {
+                                            val words = pluralStringResource(R.plurals.files_left, left, left)
+                                            Badge(Modifier.semantics { contentDescription = words }) { Text(if (left > 99) "99+" else "$left") }
+                                        }
+                                    }) {
+                                        Icon(
+                                            if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            null,
+                                            Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+                                        )
+                                    }
                                 },
                                 label = { FittingText(stringResource(tab.label)) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -250,14 +340,19 @@ fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boo
                 composable("login/{platform}") {
                     LoginScreen(Platform.valueOf(it.arguments?.getString("platform")!!), go)
                 }
+                composable(CUT) { CutScreen(go) }
+                composable(FEED) {
+                    val first = Preview(it.arguments?.getString("uri").orEmpty(), MediaType.valueOf(it.arguments?.getString("type")!!))
+                    FeedScreen(remember { go.files(it.arguments?.getString("list"), first) }, go)
+                }
                 mediaScreen(VIEWER, this@SharedTransitionLayout, origin = { nav.previousBackStackEntry?.route.orEmpty() }) {
                     val first = Preview(
                         it.arguments?.getString("uri").orEmpty(),
                         MediaType.valueOf(it.arguments?.getString("type")!!),
                         it.arguments?.getString("thumbnail").orEmpty(),
                     )
-                    val previews = remember { go.previewsAround(first) }
-                    ViewerScreen(previews, previews.indexOfFirst { p -> p.uri == first.uri }, go)
+                    val files = remember { go.files(it.arguments?.getString("list"), first) }
+                    ViewerScreen(files, files.indexOfFirst { p -> p.uri == first.uri }.coerceAtLeast(0), go)
                 }
             }
         }

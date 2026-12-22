@@ -27,6 +27,8 @@ data class StoredAccount(
     /** Raw "name=value; name=value" string taken from the login page. */
     val cookie: String,
     val active: Boolean,
+    /** The site has said that this session is over. */
+    val expired: Boolean = false,
 )
 
 /** Login sessions, encrypted with a key that never leaves the Android Keystore. Passwords are never seen by the app. */
@@ -45,6 +47,16 @@ class AccountStore @Inject constructor(@ApplicationContext context: Context) {
         state.value.filterNot { it.platform == account.platform && it.userId == account.userId }
             .map { if (it.platform == account.platform && account.active) it.copy(active = false) else it } + account,
     )
+
+    /** The site asked the active account to log in again. */
+    @Synchronized
+    fun expire(platform: Platform) {
+        val account = active(platform)?.takeUnless { it.expired } ?: return
+        AppLog.d("accounts", "$platform session is over")
+        val list = state.value.map { if (it === account) it.copy(expired = true) else it }
+        // It is only a mark: where it cannot be stored, it still counts until the app ends.
+        runCatching { set(list) }.onFailure { state.value = list }
+    }
 
     @Synchronized
     fun remove(platform: Platform, userId: String) {
@@ -66,23 +78,26 @@ class AccountStore @Inject constructor(@ApplicationContext context: Context) {
 
     private fun load(): List<StoredAccount> {
         if (!file.exists()) return emptyList()
-        return runCatching {
-            val raw = file.readBytes()
-            val ivEnd = 1 + raw[0].toInt()
-            val cipher = Cipher.getInstance(TRANSFORM)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 1, ivEnd - 1))
-            Json.decodeFromString<List<StoredAccount>>(cipher.doFinal(raw, ivEnd, raw.size - ivEnd).decodeToString())
-        }.getOrElse {
-            // The key is gone (e.g. data moved to another phone): the sessions are unreadable, so log in again.
-            AppLog.d("accounts", "cannot decrypt stored sessions", it)
-            file.delete()
-            emptyList()
+        // The keystore of some phones refuses now and then. That must not log anybody out for good, so the file stays as it is.
+        repeat(3) { attempt ->
+            if (attempt > 0) Thread.sleep(150)
+            runCatching { return decrypt() }.onFailure { AppLog.d("accounts", "cannot decrypt stored sessions", it) }
         }
+        return emptyList()
     }
 
+    private fun decrypt(): List<StoredAccount> {
+        val raw = file.readBytes()
+        val ivEnd = 1 + raw[0].toInt()
+        val cipher = Cipher.getInstance(TRANSFORM)
+        cipher.init(Cipher.DECRYPT_MODE, storedKey() ?: error("no key"), GCMParameterSpec(128, raw, 1, ivEnd - 1))
+        return Json.decodeFromString(cipher.doFinal(raw, ivEnd, raw.size - ivEnd).decodeToString())
+    }
+
+    private fun storedKey() = KeyStore.getInstance(PROVIDER).apply { load(null) }.getKey(ALIAS, null) as? SecretKey
+
     private fun key(): SecretKey {
-        val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        storedKey()?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).run {
             init(
                 KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)

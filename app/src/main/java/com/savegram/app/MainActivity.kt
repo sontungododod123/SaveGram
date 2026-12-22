@@ -31,17 +31,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.savegram.app.data.net.WebHost
 import com.savegram.app.data.update.AppUpdater
 import com.savegram.app.domain.model.ThemeMode
+import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.ui.AppNavigation
+import com.savegram.app.ui.common.previews
 import com.savegram.app.ui.theme.SaveGramTheme
 import com.savegram.app.ui.update.UpdateScreen
+import com.savegram.app.ui.viewer.Preview
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 @AndroidEntryPoint
@@ -49,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var webHost: WebHost
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var updater: AppUpdater
+    @Inject lateinit var downloads: DownloadRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,7 +83,7 @@ class MainActivity : AppCompatActivity() {
                     // Moved aside instead of removed, so the screen behind keeps its state.
                     if (update == null) {
                         Surface(Modifier.fillMaxSize().offset { IntOffset(if (needsUser) 100_000 else 0, 0) }) {
-                            AppNavigation(shared, paste, covered = needsUser)
+                            AppNavigation(shared, paste, opened, covered = needsUser)
                         }
                     }
                     if (needsUser) VerifyBar(Modifier.align(Alignment.TopCenter))
@@ -122,12 +128,18 @@ class MainActivity : AppCompatActivity() {
         when (intent.action) {
             Intent.ACTION_SEND -> shared.value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_SHARED_CHARS)
             ACTION_PASTE -> paste.value = true
+            // Only the number of a download, never an address: any app may send this.
+            ACTION_OPEN -> lifecycleScope.launch { opened.value = listOfNotNull(downloads.get(intent.getLongExtra(EXTRA_TASK, 0))).previews() }
         }
     }
 
     companion object {
         /** Sent by the shortcut of the app's icon (res/xml/shortcuts.xml) and by [QuickTile]: downloads what was copied. */
         const val ACTION_PASTE = "com.savegram.app.PASTE"
+
+        /** Sent by the notification that something was saved. Opens the file of the download [EXTRA_TASK], or the library. */
+        const val ACTION_OPEN = "com.savegram.app.OPEN"
+        const val EXTRA_TASK = "task"
         private const val MAX_SHARED_CHARS = 16_384
 
         /**
@@ -136,5 +148,6 @@ class MainActivity : AppCompatActivity() {
          */
         private val shared = MutableStateFlow<String?>(null)
         private val paste = MutableStateFlow(false)
+        private val opened = MutableStateFlow<List<Preview>?>(null)
     }
 }

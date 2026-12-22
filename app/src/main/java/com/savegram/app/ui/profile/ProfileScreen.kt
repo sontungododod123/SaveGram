@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
@@ -45,11 +46,12 @@ import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,6 +63,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -71,6 +74,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -78,6 +82,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,16 +114,20 @@ import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
+import com.savegram.app.domain.model.highlightUrl
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.AnimatedCount
 import com.savegram.app.ui.common.Avatar
 import com.savegram.app.ui.common.BackButton
+import com.savegram.app.ui.common.ConfirmPlan
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.ErrorView
 import com.savegram.app.ui.common.FittingText
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
+import com.savegram.app.ui.common.NewsBar
 import com.savegram.app.ui.common.Pick
+import com.savegram.app.ui.common.SearchField
 import com.savegram.app.ui.common.ThumbCorner
 import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.duration
@@ -183,6 +192,11 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
     // The name is large in the header; the bar only takes over once that has scrolled away.
     val named by remember { derivedStateOf { grid.firstVisibleItemIndex > 0 } }
 
+    var asking by rememberSaveable { mutableStateOf(false) }
+    // The number is that of the posts, not of the reels.
+    if (asking) AllSheet(ui.profile?.posts?.takeIf { ui.tab == ProfileTab.POSTS } ?: -1, ui.filter.on, { asking = false }) { asking = false; vm.planAll(it) }
+    ui.plan?.let { ConfirmPlan(it, vm::dismissPlan) { again -> gate { vm.confirmPlan(again) } } }
+
     Scaffold(
         topBar = {
             AnimatedContent(
@@ -215,8 +229,12 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
                         },
                         navigationIcon = { BackButton(go::back) },
                         actions = {
-                            if (ui.visible.isNotEmpty() && !ui.scanning) {
-                                TextButton(vm::planAll, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(stringResource(R.string.download_all)) }
+                            val some = if (ui.tab == ProfileTab.HIGHLIGHTS) ui.highlights.isNotEmpty() else ui.visible.isNotEmpty()
+                            if (some && !ui.scanning) {
+                                // Nothing has to be decided where everything is here already.
+                                TextButton({ if (ui.list.cursor == null) vm.planAll() else asking = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
+                                    Text(stringResource(R.string.download_all))
+                                }
                             }
                         },
                         colors = bar,
@@ -245,34 +263,40 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
                 exit = Motion.barOut,
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                ScanBar(ui.list.posts.size, vm::stopAndOffer)
+                val words = if (ui.tab != ProfileTab.HIGHLIGHTS) stringResource(R.string.scanning, ui.list.posts.size)
+                    else stringResource(R.string.scanning_highlights, (ui.opened.size + 1).coerceAtMost(ui.highlights.size), ui.highlights.size)
+                ScanBar(words, vm::stopAndOffer)
             }
         }
     }
-
-    ui.plan?.let { plan ->
-        val count = plan.files
-        AlertDialog(
-            onDismissRequest = vm::dismissPlan,
-            title = { Text(stringResource(R.string.confirm_title)) },
-            text = {
-                Text(
-                    if (count == 0) stringResource(R.string.confirm_nothing)
-                    else pluralStringResource(R.plurals.confirm_text, count, count, context.size(plan.bytes)),
-                )
-            },
-            confirmButton = {
-                if (count > 0) TextButton({ gate(vm::confirmPlan) }) { Text(stringResource(R.string.download)) }
-                else TextButton(vm::dismissPlan) { Text(stringResource(R.string.close)) }
-            },
-            dismissButton = { if (count > 0) TextButton(vm::dismissPlan) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
 }
+
+/** How much of a page is wanted, as every step down the page is a request with the person's account. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AllSheet(posts: Long, filtered: Boolean, onClose: () -> Unit, onPick: (limit: Int) -> Unit) =
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.all_title), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.headlineSmall)
+            val whole = if (posts > 0) stringResource(R.string.all_page_count, NumberFormat.getInstance().format(posts)) else stringResource(R.string.all_page)
+            // A choice that is larger than the page would be the same as the last one.
+            (listOf(30, 100, 300).filter { posts <= 0 || it < posts }.map { it to pluralStringResource(R.plurals.all_latest, it, it) } + (Int.MAX_VALUE to whole)).forEach { (limit, text) ->
+                Surface({ onPick(limit) }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Default.Download, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            if (filtered) Text(stringResource(R.string.all_filtered), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.all_hint), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: LazyGridState, vm: ProfileViewModel, go: Navigator) {
+    val stories by vm.newStories.collectAsStateWithLifecycle()
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     // Not [ui] itself: whatever a cell's tap refers to makes the cell compose again when it changes.
     val selecting = ui.selecting
@@ -302,8 +326,16 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: L
                             tab == ProfileTab.REELS && vm.platform == Platform.FACEBOOK -> R.string.tab_videos
                             else -> tab.label
                         }
+                        val waiting = if (tab == ProfileTab.STORY) stories else 0
                         Tab(
-                            tab == ui.tab, { vm.show(tab) }, text = { FittingText(stringResource(label)) },
+                            tab == ui.tab, { vm.show(tab) },
+                            text = {
+                                if (waiting == 0) FittingText(stringResource(label))
+                                else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Box(Modifier.weight(1f, fill = false)) { FittingText(stringResource(label)) }
+                                    Badge(containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) { Text("$waiting") }
+                                }
+                            },
                             selectedContentColor = MaterialTheme.colorScheme.onSurface, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -313,8 +345,7 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: L
                 itemsIndexed(ui.highlights, key = { _, it -> "h" + it.id }) { index, highlight ->
                     Column(
                         Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index).pressable {
-                            val site = if (vm.platform == Platform.FACEBOOK) "https://www.facebook.com/stories" else "https://www.instagram.com/stories/highlights"
-                            go.result("$site/${highlight.id}/")
+                            go.result(vm.platform.highlightUrl(highlight.id))
                         }.padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -336,12 +367,18 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: L
                 }
             } else {
                 if (ui.tab == ProfileTab.POSTS && ui.fresh.isNotEmpty() && !selecting) {
-                    item("fresh", full) { FreshBar(ui.fresh.size, vm::selectFresh, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
+                    item("fresh", full) {
+                        NewsBar(
+                            pluralStringResource(R.plurals.new_posts, ui.fresh.size, ui.fresh.size), stringResource(R.string.new_posts_pick), vm::selectFresh,
+                            Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                        )
+                    }
                 }
-                item("filters", full) { Filters(ui.filter, dated = vm.platform != Platform.FACEBOOK, vm::setFilter) }
+                // Facebook lists its posts without dates and captions, and all stories are from today and have none.
+                item("filters", full) { Filters(ui.filter, detailed = vm.platform != Platform.FACEBOOK && ui.tab != ProfileTab.STORY, ui.list.posts.size, vm::setFilter) }
                 itemsIndexed(ui.visible, key = { _, it -> it.id }) { index, post ->
                     PostCell(
-                        post, selecting, post.id in ui.selected, post.savedIn(done), post.id in ui.fresh,
+                        post, selecting, post.id in ui.selected, post.savedIn(done), post.id in ui.fresh || post.id in ui.freshStories,
                         Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index).pressable {
                             when {
                                 press.long -> Unit
@@ -478,40 +515,48 @@ private fun Stat(value: Long?, label: Int) = Column {
     Text(stringResource(label), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall)
 }
 
-@Composable
-private fun FreshBar(count: Int, onPick: () -> Unit, modifier: Modifier) = Surface(
-    modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp), shape = CircleShape,
-    color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-) {
-    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(pluralStringResource(R.plurals.new_posts, count, count), Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
-        TextButton(onPick, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer)) {
-            Text(stringResource(R.string.new_posts_pick), style = MaterialTheme.typography.titleSmall)
-        }
-    }
-}
-
+/** Without [detailed] posts there is nothing to search and no date. [loaded] is how many posts there are so far. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Filters(filter: Filter, dated: Boolean, onChange: (Filter) -> Unit) {
+private fun Filters(filter: Filter, detailed: Boolean, loaded: Int, onChange: (Filter) -> Unit) {
     var dates by remember { mutableStateOf(false) }
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        listOf(
-            Triple(null, R.string.filter_all, null),
-            Triple(MediaType.IMAGE, R.string.filter_photos, Icons.Default.Image),
-            Triple(MediaType.VIDEO, R.string.filter_videos, Icons.Default.Videocam),
-        ).forEach { (type, label, icon) ->
-            Pick(filter.type == type, stringResource(label), icon) { onChange(filter.copy(type = type)) }
+    var searching by rememberSaveable { mutableStateOf(filter.text.isNotEmpty()) }
+    // Kept here, as in the history. It also has to notice when the filters are reset elsewhere.
+    var text by rememberSaveable { mutableStateOf(filter.text) }
+    LaunchedEffect(filter.text) { if (filter.text.isEmpty() && text.isNotEmpty()) { text = ""; searching = false } }
+    fun search(words: String) {
+        text = words
+        onChange(filter.copy(text = words))
+    }
+    Column {
+        AnimatedVisibility(searching && detailed, enter = Motion.revealIn, exit = Motion.revealOut) {
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SearchField(text, ::search, stringResource(R.string.search_posts)) { searching = false; search("") }
+                Text(
+                    pluralStringResource(R.plurals.search_posts_in, loaded, loaded), Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        // Without dates this would hide everything.
-        if (dated) Pick(filter.from != null, stringResource(R.string.filter_date), Icons.Default.DateRange) {
-            if (filter.from != null) onChange(filter.copy(from = null, to = null)) else dates = true
-        }
-        Pick(filter.oldestFirst, stringResource(if (filter.oldestFirst) R.string.sort_oldest else R.string.sort_newest), Icons.Default.SwapVert) {
-            onChange(filter.copy(oldestFirst = !filter.oldestFirst))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (detailed) Pick(searching, stringResource(R.string.search), Icons.Default.Search) { if (searching) search(""); searching = !searching }
+            listOf(
+                Triple(null, R.string.filter_all, null),
+                Triple(MediaType.IMAGE, R.string.filter_photos, Icons.Default.Image),
+                Triple(MediaType.VIDEO, R.string.filter_videos, Icons.Default.Videocam),
+            ).forEach { (type, label, icon) ->
+                Pick(filter.type == type, stringResource(label), icon) { onChange(filter.copy(type = type)) }
+            }
+            // Without dates this would hide everything.
+            if (detailed) Pick(filter.from != null, stringResource(R.string.filter_date), Icons.Default.DateRange) {
+                if (filter.from != null) onChange(filter.copy(from = null, to = null)) else dates = true
+            }
+            Pick(filter.oldestFirst, stringResource(if (filter.oldestFirst) R.string.sort_oldest else R.string.sort_newest), Icons.Default.SwapVert) {
+                onChange(filter.copy(oldestFirst = !filter.oldestFirst))
+            }
         }
     }
     if (dates) {
@@ -584,7 +629,7 @@ private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, don
 }
 
 @Composable
-private fun ScanBar(found: Int, onStop: () -> Unit, modifier: Modifier = Modifier) {
+private fun ScanBar(words: String, onStop: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         modifier.padding(16.dp).fillMaxWidth(),
         shape = CircleShape,
@@ -597,7 +642,7 @@ private fun ScanBar(found: Int, onStop: () -> Unit, modifier: Modifier = Modifie
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             CircularProgressIndicator(Modifier.padding(vertical = 10.dp).size(20.dp), color = MaterialTheme.colorScheme.inversePrimary, strokeWidth = 2.dp)
-            Text(stringResource(R.string.scanning, found), Modifier.weight(1f), color = MaterialTheme.colorScheme.inverseOnSurface)
+            Text(words, Modifier.weight(1f), color = MaterialTheme.colorScheme.inverseOnSurface)
             TextButton(onStop) { Text(stringResource(R.string.stop), color = MaterialTheme.colorScheme.inversePrimary) }
         }
     }

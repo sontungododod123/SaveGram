@@ -1,7 +1,6 @@
 package com.savegram.app
 
 import android.content.Context
-import android.content.pm.PackageInfo
 import android.content.pm.Signature
 import android.net.ConnectivityManager
 import android.net.Uri
@@ -106,7 +105,7 @@ class SecurityTest {
             override val settings = MutableStateFlow(AppSettings())
             override suspend fun update(change: (AppSettings) -> AppSettings) = settings.update(change)
         }
-        val gate = RequestGate(settings)
+        val gate = RequestGate(settings, ApplicationProvider.getApplicationContext())
         val web = WebHost(context, store, jar)
         val igApi = Retrofit.Builder().baseUrl("https://www.instagram.com/").client(client).build().create(InstagramApi::class.java)
         val ttApi = Retrofit.Builder().baseUrl("https://www.tiktok.com/").client(client).build().create(TikTokApi::class.java)

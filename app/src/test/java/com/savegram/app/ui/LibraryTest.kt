@@ -2,7 +2,6 @@ package com.savegram.app.ui
 
 import android.content.ContentProvider
 import android.content.ContentValues
-import android.content.Context
 import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -26,6 +25,7 @@ import com.savegram.app.data.download.LibraryFile
 import com.savegram.app.data.download.MediaSaver
 import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.SettingsRepository
@@ -33,6 +33,7 @@ import com.savegram.app.fakeImages
 import com.savegram.app.ui.library.LibraryScreen
 import com.savegram.app.ui.library.LibraryViewModel
 import com.savegram.app.ui.library.Order
+import com.savegram.app.ui.library.album
 import com.savegram.app.ui.library.shelves
 import com.savegram.app.ui.theme.SaveGramTheme
 import java.io.File
@@ -60,8 +61,10 @@ import org.robolectric.shadows.util.DataSource
 class LibraryTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val gone = mutableListOf<String>()
+    private val liked = MutableStateFlow(emptySet<String>())
     private val downloads = object : DownloadRepository by unused() {
         override val downloadedKeys = MutableStateFlow(emptySet<String>())
+        override val favourites = liked
         override suspend fun forgetFiles(uris: List<String>) { gone += uris }
     }
     private val settings = object : SettingsRepository by unused() { override val settings = flowOf(AppSettings()) }
@@ -112,9 +115,69 @@ class LibraryTest {
         return vm
     }
 
+    @Test fun samePageNamesOnTwoPlatformsStayApart() {
+        val files = listOf(
+            file("a", "demo", MediaType.IMAGE, 0, 5).copy(platform = Platform.TIKTOK), file("b", "demo", MediaType.IMAGE, 1, 5).copy(platform = Platform.INSTAGRAM),
+        )
+        val shelves = shelves(files, null, "", Order.PAGE)
+        assertEquals(listOf("@demo" to Platform.TIKTOK, "@demo" to Platform.INSTAGRAM), shelves.map { it.title to it.platform })
+        assertEquals(files.map { it.album }, shelves.map { it.key })
+    }
+
+    @Test fun everyPageHasAnAlbum() {
+        val vm = open()
+        assertEquals(listOf(Platform.INSTAGRAM, Platform.INSTAGRAM, Platform.TIKTOK), vm.files.value!!.map { it.platform })
+        compose.onNodeWithContentDescription("one.jpg").assertDoesNotExist()
+        compose.onNodeWithText("2 file, 6,0\u00A0kB", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("@nasa").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("one.jpg").assertIsDisplayed()
+        compose.onNodeWithContentDescription("three.mp4").assertDoesNotExist()
+        compose.onNodeWithText("@demo").assertDoesNotExist()
+        compose.onNodeWithContentDescription(text(R.string.back)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("@demo").assertIsDisplayed()
+
+        // A held album is chosen as a whole, and what is deleted takes its album along.
+        compose.onNodeWithText("@demo").performTouchInput { longClick() }
+        assertEquals(1, vm.selected.value.size)
+        compose.onNodeWithText("@nasa").performClick()
+        assertEquals("a tap goes on selecting", 3, vm.selected.value.size)
+        compose.onNodeWithText("@nasa").performClick()
+        assertEquals(1, vm.selected.value.size)
+        vm.unselect()
+        compose.waitForIdle()
+        compose.onNodeWithText("@demo").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("three.mp4").assertIsDisplayed()
+        Gallery.rows.removeAt(2)
+        vm.refresh()
+        until { vm.files.value!!.size == 2 }
+        compose.onNodeWithText("@nasa").assertIsDisplayed()
+        compose.onNodeWithText("@demo").assertDoesNotExist()
+    }
+
+    @Test fun onlyLikedFilesCanBeShown() {
+        liked.value = setOf("content://media/external/images/media/2")
+        open()
+        compose.onNodeWithText(text(R.string.order_month)).performClick()
+        compose.onNodeWithText(text(R.string.filter_liked)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("two.jpg").assertIsDisplayed()
+        compose.onNodeWithContentDescription("one.jpg").assertDoesNotExist()
+        liked.value = emptySet()
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.liked_empty)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.filter_liked)).performClick()
+        compose.onNodeWithContentDescription("one.jpg").assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.filter_liked)).assertDoesNotExist()
+    }
+
     @Test fun severalFilesAreSharedAndDeletedTogether() {
         val vm = open()
         assertEquals(listOf(1_000L to 800, 5_000L to 800, 9_000L to 800), vm.files.value!!.map { it.size to it.width })
+        compose.onNodeWithText("@nasa").performClick()
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("one.jpg").performTouchInput { longClick() }
         compose.onNodeWithContentDescription("two.jpg").performClick()
         assertEquals("a tap goes on selecting instead of opening", 2, vm.selected.value.size)
@@ -140,7 +203,7 @@ class LibraryTest {
         Gallery.rows.removeAt(0)
         vm.refresh()
         until { vm.selected.value.size == 2 }
-        compose.onNodeWithContentDescription("three.mp4").assertIsDisplayed()
+        compose.onNodeWithText("@demo").assertIsDisplayed()
     }
 
     @Test fun aFrameIsSavedNextToTheOtherFilesOfThatPerson() = runBlocking {
@@ -154,7 +217,7 @@ class LibraryTest {
         assertEquals("Pictures/SaveGram/TikTok/demo", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
         assertEquals("image/jpeg", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.MIME_TYPE))
         assertTrue(File(compose.activity.cacheDir, "written").length() > 0)
-        assertEquals("nothing is left behind", emptyList<String>(), compose.activity.cacheDir.list()!!.filter { it.startsWith("frame") })
+        assertEquals("nothing is left behind", emptyList<String>(), compose.activity.cacheDir.list()!!.filter { it.startsWith("made") })
         assertEquals("three.mp4" to 9_000L, saver.find(video)!!.let { it.name to it.size })
     }
 
@@ -190,9 +253,10 @@ class LibraryTest {
             return if (rows.removeAll { it.id == id }) 1 else 0
         }
         override fun insert(uri: Uri, values: ContentValues?): Uri = "$uri/99".toUri().also { inserted = values }
-        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(
-            File(context!!.cacheDir, "written"), ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_READ_WRITE,
-        )
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+            source?.takeIf { mode == "r" }?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) } ?: ParcelFileDescriptor.open(
+                File(context!!.cacheDir, "written"), ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_READ_WRITE,
+            )
         override fun getType(uri: Uri) = "image/jpeg"
         override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 1
 
@@ -200,6 +264,9 @@ class LibraryTest {
             var rows = mutableListOf<Row>()
             var locked = emptySet<Int>()
             var inserted: ContentValues? = null
+
+            /** What is in every file. */
+            var source: File? = null
         }
     }
 }

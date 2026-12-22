@@ -1,5 +1,6 @@
 package com.savegram.app.data.extractor
 
+import android.util.LruCache
 import com.savegram.app.data.account.AccountStore
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.data.net.RequestGate
@@ -19,13 +20,13 @@ import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.repository.SettingsRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 import okhttp3.CookieJar
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Reads the pages facebook.com shows in a browser: as a guest first, which cannot get an account blocked, and as the
@@ -42,8 +43,8 @@ internal class FacebookExtractor @Inject constructor(
     private val guest = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
     override val platform = Platform.FACEBOOK
 
-    /** What came along with the last profile, so that showing it takes no further request. */
-    @Volatile private var seen: FacebookParser.ProfilePage? = null
+    /** What came along with the last few profiles, by their ids, so that showing them takes no further request. */
+    private val seen = LruCache<String, FacebookParser.ProfilePage>(8)
 
     override fun supports(target: LinkTarget) = when (target) {
         is LinkTarget.Post -> target.platform == platform
@@ -98,7 +99,7 @@ internal class FacebookExtractor @Inject constructor(
         val path = "$username/photos"
         val page = FacebookParser.profilePage(guestPage(path)) ?: FacebookParser.profilePage(memberPage(path))
             ?: throw AppException(ErrorKind.PARSE, "no profile data")
-        seen = page
+        seen.put(page.profile.id, page)
         return page.profile
     }
 
@@ -106,7 +107,7 @@ internal class FacebookExtractor @Inject constructor(
         val user = profile.username
         if (tab == ProfileTab.STORY) return MediaPage(profile.secUid?.let { stories(it, user) }.orEmpty(), null)
         if (cursor == null) {
-            val first = if (tab == ProfileTab.POSTS) seen?.takeIf { it.profile.id == profile.id }?.photos
+            val first = if (tab == ProfileTab.POSTS) seen[profile.id]?.photos
             else guestPage("$user/videos")?.let { FacebookParser.list(it, "videos", user) }
             if (!first?.posts.isNullOrEmpty()) return first
         }
@@ -124,7 +125,7 @@ internal class FacebookExtractor @Inject constructor(
     }
 
     override suspend fun avatar(profile: Profile): MediaItem? {
-        val photo = seen?.takeIf { it.profile.id == profile.id }?.photoId
+        val photo = seen[profile.id]?.photoId
         val full = photo?.let { file(LinkTarget.Post(platform, it, profile.username, "${platform.homeUrl}photo/?fbid=$it")) }
         val variants = full?.items?.firstOrNull()?.variants ?: listOf(MediaVariant(profile.avatarUrl ?: return null))
         return MediaItem(
@@ -171,13 +172,14 @@ internal class FacebookExtractor @Inject constructor(
             val body = it.body.string()
             val problem = when {
                 end.startsWith("/checkpoint") -> ErrorKind.CHECKPOINT
-                end.startsWith("/login") -> ErrorKind.LOGIN_REQUIRED
+                end.startsWith("/login") -> ErrorKind.LOGGED_OUT
                 it.code == 429 || "Temporarily Blocked" in body -> ErrorKind.RATE_LIMITED
                 it.code == 404 -> ErrorKind.DELETED
                 it.code >= 500 -> ErrorKind.NETWORK
                 else -> return@use body
             }
             AppLog.d("facebook", "$end: HTTP ${it.code} -> $problem")
+            if (problem == ErrorKind.LOGGED_OUT) accounts.expire(platform)
             throw if (problem == ErrorKind.RATE_LIMITED || problem == ErrorKind.CHECKPOINT) gate.block(platform, problem) else AppException(problem, "HTTP ${it.code}")
         }
     }
@@ -192,7 +194,9 @@ internal class FacebookExtractor @Inject constructor(
         try {
             return read()
         } catch (e: AppException) {
-            throw if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT) gate.block(platform, e.kind) else e
+            if (e.kind != ErrorKind.LOGIN_REQUIRED) throw if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT) gate.block(platform, e.kind) else e
+            accounts.expire(platform)
+            throw AppException(ErrorKind.LOGGED_OUT)
         }
     }
 

@@ -66,7 +66,7 @@ class FacebookExtractorTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_2).code(200).message("")
                 .body((answers[key] ?: html("{}")).toResponseBody()).build()
         }.build()
-        return FacebookExtractor(store, RequestGate(settings), WebHost(ApplicationProvider.getApplicationContext(), store, jar), settings, client)
+        return FacebookExtractor(store, RequestGate(settings, ApplicationProvider.getApplicationContext()), WebHost(ApplicationProvider.getApplicationContext(), store, jar), settings, client)
     }
 
     private fun FacebookExtractor.open(url: String) = runBlocking { extract(LinkParser.parse(url)!!) }

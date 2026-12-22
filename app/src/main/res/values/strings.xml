@@ -118,7 +118,7 @@
     <string name="watermark_hint">Chỉ áp dụng cho video TikTok</string>
     <string name="wifi_only">Chỉ tải qua Wi-Fi</string>
     <string name="auto_share">Tự tải khi chia sẻ vào app</string>
-    <string name="auto_share_hint">Không cần bấm nút Tải</string>
+    <string name="auto_share_hint">Không cần bấm nút Tải. App tự đưa bạn về chỗ đang xem.</string>
     <string name="theme">Chủ đề</string>
     <string name="theme_system">Theo hệ thống</string>
     <string name="theme_light">Sáng</string>
@@ -224,12 +224,12 @@
     <string name="pages">Trang đã ghim</string>
     <string name="pages_check">Tìm bài mới</string>
     <string name="pages_checking">Đang xem trang %1$d/%2$d</string>
-    <string name="pages_none_new">Chưa có bài mới</string>
+    <string name="pages_none_new">Chưa có gì mới</string>
     <plurals name="pages_new">
-        <item quantity="other">%1$d trang có bài mới</item>
+        <item quantity="other">%1$d trang có nội dung mới</item>
     </plurals>
     <plurals name="page_fresh">
-        <item quantity="other">%1$s, %2$d bài mới</item>
+        <item quantity="other">%1$s, %2$d mục mới</item>
     </plurals>
     <string name="pin">Ghim trang</string>
     <string name="pinned">Đã ghim</string>
@@ -251,9 +251,6 @@
     <string name="search_library">Tìm theo tên trang hoặc tên file</string>
     <string name="library_no_match">Không có file nào khớp</string>
     <string name="library_empty_hint">Ảnh và video bạn tải sẽ nằm ở đây, và trong ứng dụng ảnh của máy.</string>
-    <plurals name="library_used">
-        <item quantity="other">%1$d file trên máy này</item>
-    </plurals>
     <string name="order_page">Theo trang</string>
     <string name="order_month">Theo tháng</string>
     <string name="order_size">Nặng nhất</string>
@@ -289,4 +286,64 @@
     <string name="hashtags">Hashtag</string>
     <string name="source">Link gốc</string>
     <string name="shortcut_paste_short">Dán và tải</string>
+    <string name="error_logged_out">Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.</string>
+    <string name="logged_out_of">%1$s: phiên đã hết hạn, bấm để đăng nhập lại</string>
+    <string name="pages_stories">Tìm cả story</string>
+    <plurals name="news_posts">
+        <item quantity="other">%1$d bài mới</item>
+    </plurals>
+    <plurals name="news_stories">
+        <item quantity="other">%1$d story mới</item>
+    </plurals>
+    <plurals name="confirm_again">
+        <item quantity="other">Tải lại %1$d file không còn thấy trên máy</item>
+    </plurals>
+    <string name="all_title">Tải bao nhiêu?</string>
+    <plurals name="all_latest">
+        <item quantity="other">%1$d bài mới nhất</item>
+    </plurals>
+    <string name="all_page">Cả trang</string>
+    <string name="all_page_count">Cả trang, %1$s bài</string>
+    <string name="all_hint">Muốn tải bài cũ hơn, app phải quét dần xuống. Giữa mỗi lần quét app nghỉ vài giây để tài khoản không bị khoá, nên càng nhiều bài thì càng lâu.</string>
+    <string name="all_filtered">Chỉ tính những bài khớp với bộ lọc đang bật.</string>
+    <string name="scanning_highlights">Đang mở highlight %1$d/%2$d</string>
+    <string name="search_posts">Tìm trong caption, ví dụ #dulich</string>
+    <plurals name="search_posts_in">
+        <item quantity="other">Đang tìm trong %1$d bài đã hiện</item>
+    </plurals>
+    <string name="like">Thích</string>
+    <string name="liked">Đã thích</string>
+    <string name="tools">Công cụ</string>
+    <string name="play_pause">Phát hoặc dừng</string>
+    <string name="cut_title">Cắt video</string>
+    <string name="cut_about">Giữ lại một đoạn, chất lượng không đổi</string>
+    <string name="cut_length">%1$s giây</string>
+    <string name="cut_hint">Video không bị nén lại nên giữ nguyên chất lượng. Vì vậy điểm đầu chỉ dừng được ở một số khung hình nhất định.</string>
+    <string name="cut_hint_end">Video này chỉ bắt đầu được từ khung hình đầu tiên, nên chỉ cắt được phần cuối.</string>
+    <string name="cut_save">Lưu đoạn này</string>
+    <string name="cut_saving">Đang lưu…</string>
+    <string name="cut_saved">Đã lưu đoạn cắt vào thư viện</string>
+    <string name="cut_failed">Không cắt được video này</string>
+    <string name="sound_title">Tách âm thanh</string>
+    <string name="sound_about">Lưu thành file M4A trong thư viện</string>
+    <string name="sound_saving">Đang tách âm thanh…</string>
+    <string name="sound_saved">Đã lưu âm thanh vào thư viện</string>
+    <string name="sound_failed">Không tách được âm thanh của video này</string>
+    <string name="save_frame_about">Thành ảnh, đúng chỗ video đang dừng</string>
+    <string name="feed">Lướt</string>
+    <string name="feed_hint">Lướt xem ảnh và video đã tải</string>
+    <string name="feed_fast">Đang phát 2×</string>
+    <string name="filter_liked">Yêu thích</string>
+    <string name="liked_empty">Chưa có file yêu thích nào</string>
+    <string name="liked_empty_hint">Mở một ảnh hoặc video rồi bấm Thích, file sẽ nằm ở đây.</string>
+    <string name="backup">Sao lưu</string>
+    <string name="backup_hint">Lưu cài đặt, trang ghim và lịch sử tải thành một file. Không kèm tài khoản.</string>
+    <string name="restore">Khôi phục từ bản sao lưu</string>
+    <string name="restore_hint">Thêm lại những gì chưa có. Ảnh và video không nằm trong bản sao lưu.</string>
+    <string name="backup_done">Đã lưu bản sao lưu</string>
+    <string name="backup_failed">Không lưu được bản sao lưu</string>
+    <string name="restore_done">Đã khôi phục %1$d trang ghim và %2$d lượt tải</string>
+    <string name="restore_failed">File này không phải bản sao lưu của SaveGram</string>
+    <string name="session_over">Phiên đã hết hạn, bấm để đăng nhập lại</string>
+    <string name="space_left">còn trống %1$s</string>
 </resources>

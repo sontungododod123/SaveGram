@@ -57,10 +57,26 @@ interface DownloadRepository {
 
     /** What is known about the saved file at [uri]. Null once the history was cleared. */
     suspend fun find(uri: String): DownloadTask?
+    suspend fun get(id: Long): DownloadTask?
+
+    /** Accents and capitals in [query] make no difference. */
     fun history(query: String, platform: Platform?): Flow<List<DownloadTask>>
 
-    /** Returns how many were queued. What is already on its way is left out, with [skipExisting] also what was saved before. */
+    /** Addresses of the saved files the person likes. */
+    val favourites: Flow<Set<String>>
+    suspend fun favour(uri: String, on: Boolean)
+
+    /**
+     * Returns how many files were queued. With [skipExisting], for whole pages, what was saved before or is waiting is left out.
+     * Without it the files were picked one by one: they are saved again and go before everything that is waiting.
+     */
     suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int
+
+    /** Those of the saved [keys] whose files are no longer on the phone. */
+    suspend fun missing(keys: Set<String>): Set<String>
+
+    /** From now on these count as not downloaded. */
+    suspend fun forget(keys: Set<String>)
     suspend fun pause(id: Long)
     /** Also used to retry a failed or cancelled download. */
     suspend fun resume(id: Long)
@@ -87,12 +103,25 @@ interface PageRepository {
     /** The page was opened and shows [posts]. Returns the ids of the new ones; none for a page that is not pinned. */
     suspend fun visit(username: String, profile: Profile, posts: List<MediaPost>): Set<String>
 
+    /** The same for the stories of the page. */
+    suspend fun visitStories(platform: Platform, username: String, stories: List<MediaPost>): Set<String>
+
     /**
-     * Looks for new posts on every page, one after the other. A platform that refuses is left alone for the rest of the round;
-     * the first such refusal is returned. Only ever started by the person: every look is a request with their account.
+     * Looks for new posts on every page, one after the other, and for [stories] too if wanted. A platform that refuses is left
+     * alone for the rest of the round; the first such refusal is returned. Only ever started by the person: every look is a
+     * request with their account.
      */
-    suspend fun check(onPage: (done: Int, of: Int) -> Unit): AppException?
+    suspend fun check(stories: Boolean, onPage: (done: Int, of: Int) -> Unit): AppException?
+
+    /** Everything the checks found that nobody has looked at yet. What was found before the app was started has to be looked up again. */
+    suspend fun news(onPage: (done: Int, of: Int) -> Unit): News
+
+    /** Nothing of what [news] returned is new any more. */
+    suspend fun visitAll()
 }
+
+/** [posts] are the new posts and stories of all pinned pages. [problem] is why some could not be looked up again. */
+class News(val posts: List<MediaPost>, val problem: AppException?)
 
 interface SettingsRepository {
     val settings: Flow<AppSettings>
