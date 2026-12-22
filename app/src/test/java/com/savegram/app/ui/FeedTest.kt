@@ -60,7 +60,7 @@ class FeedTest {
         fakeImages()
         val vm = ViewerViewModel(OkHttpClient(), downloads, settings, MediaSaver(compose.activity, settings))
         val videos = listOf("content://media/1", "content://media/2").map { Preview(it, MediaType.VIDEO, mime = "video/mp4") }
-        compose.setContent { SaveGramTheme(ThemeMode.DARK) { FeedScreen(videos, Navigator(NavController(compose.activity)), vm) } }
+        compose.setContent { SaveGramTheme(ThemeMode.DARK) { FeedScreen(videos, Navigator(NavController(compose.activity)), vm = vm) } }
         fun picture() = compose.onNode(isRoot())
         compose.waitUntil(10_000) { compose.waitForIdle(); compose.onAllNodesWithContentDescription("@user1").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Caption 1").assertIsDisplayed()

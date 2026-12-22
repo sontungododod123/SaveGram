@@ -1,6 +1,8 @@
 package com.savegram.app.ui.viewer
 
+import android.content.Context
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -257,6 +259,11 @@ private class Act(val icon: ImageVector, val label: Int, val tint: Color = Color
 /** Full screen view of saved files or, before downloading, of their remote addresses. A file that gets deleted is taken out of [files]. */
 @Composable
 fun ViewerScreen(files: SnapshotStateList<Preview>, start: Int, go: Navigator, vm: ViewerViewModel = hiltViewModel()) {
+    if (files.isEmpty()) {
+        // Everything was deleted in another viewer that this one had led to.
+        LaunchedEffect(Unit) { go.leave("viewer") }
+        return
+    }
     val downloaded by vm.downloaded.collectAsStateWithLifecycle()
     val queued by vm.queued.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -272,7 +279,7 @@ fun ViewerScreen(files: SnapshotStateList<Preview>, start: Int, go: Navigator, v
         // Still on screen while it shrinks: a second tap must not leave the screen below as well.
         if (closing) return
         closing = true
-        go.back()
+        go.leave("viewer")
     }
     LaunchedEffect(queued) {
         queued?.let { context.toastQueued(it) }
@@ -611,6 +618,15 @@ private fun ZoomableImage(
     )
 }
 
+/**
+ * Without the focus for keyboards. When a view that has it is taken out, Android looks for the next one at once, and Compose, which
+ * is just changing the screen, cannot answer: the app would crash whenever a video is left.
+ */
+internal fun playerView(context: Context) = PlayerView(context).apply {
+    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+    focusable = View.NOT_FOCUSABLE
+}
+
 /** Side of the largest picture that every phone can draw. */
 private const val MAX_PIXELS = 4096
 
@@ -660,7 +676,7 @@ internal fun VideoPlayer(
     }
     AndroidView(
         {
-            PlayerView(it).apply {
+            playerView(it).apply {
                 this.player = player
                 keepScreenOn = true
                 useController = controls

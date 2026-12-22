@@ -60,11 +60,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import com.savegram.app.R
 import com.savegram.app.data.download.Frames
 import com.savegram.app.data.download.MediaSaver
@@ -156,7 +156,7 @@ class CutViewModel @Inject constructor(state: SavedStateHandle, private val save
 /** Keeps one part of a saved video. The video itself stays as it is. */
 @OptIn(UnstableApi::class)
 @Composable
-fun CutScreen(go: Navigator, vm: CutViewModel = hiltViewModel()) {
+fun CutScreen(go: Navigator, moving: Boolean, vm: CutViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val frames by vm.frames.collectAsStateWithLifecycle()
     val strip by vm.strip.collectAsStateWithLifecycle()
@@ -166,7 +166,7 @@ fun CutScreen(go: Navigator, vm: CutViewModel = hiltViewModel()) {
         val text = result ?: return@LaunchedEffect
         vm.result.value = null
         context.toast(text)
-        go.back()
+        go.leave("cut")
     }
     var from by rememberSaveable { mutableLongStateOf(0L) }
     var to by rememberSaveable { mutableLongStateOf(Long.MAX_VALUE) }
@@ -189,14 +189,14 @@ fun CutScreen(go: Navigator, vm: CutViewModel = hiltViewModel()) {
             Text(stringResource(R.string.cut_title), Modifier.padding(start = 4.dp).semantics { heading() }, Color.White, style = MaterialTheme.typography.titleLarge)
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            AndroidView(
-                { PlayerView(it).apply { this.player = player; useController = false; keepScreenOn = true } },
+            if (!moving) AndroidView(
+                { playerView(it).apply { this.player = player; useController = false; keepScreenOn = true } },
                 Modifier.fillMaxSize().clickable(onClickLabel = stringResource(R.string.play_pause)) { if (player.isPlaying) player.pause() else player.play() },
             )
             if (frames == null) CircularProgressIndicator(color = Color.White)
         }
         frames?.let { all ->
-            val range = from..minOf(to, all.length)
+            val range = maxOf(from, all.starts.first())..minOf(to, all.length)
             CutControls(
                 all, strip, range, { position }, saving,
                 onRange = { new ->
@@ -216,7 +216,7 @@ fun CutScreen(go: Navigator, vm: CutViewModel = hiltViewModel()) {
     }
 }
 
-private fun looping(context: Context, uri: String) = ExoPlayer.Builder(context).build().apply {
+private fun looping(context: Context, uri: String) = ExoPlayer.Builder(context).setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build().apply {
     setMediaItem(MediaItem.fromUri(uri))
     repeatMode = Player.REPEAT_MODE_ONE
     playWhenReady = true

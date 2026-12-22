@@ -99,7 +99,7 @@ fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltView
         delay(2_000) // the old session is being wiped from the WebView meanwhile
         while (!vm.capture(platform)) delay(1_000)
         context.toast(R.string.login_done)
-        go.back()
+        go.leave("login")
     }
     Scaffold(
         topBar = {

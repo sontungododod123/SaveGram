@@ -71,17 +71,17 @@ import com.savegram.app.ui.common.shareFile
 import com.savegram.app.ui.theme.Brand
 import kotlinx.coroutines.delay
 
-/** The saved photos and videos one below the other, as in the apps they come from. A swipe leads to the next one. */
+/** The saved photos and videos one below the other, as in the apps they come from. A swipe leads to the next one. [moving]: the screen itself slides. */
 @Composable
-fun FeedScreen(previews: List<Preview>, go: Navigator, vm: ViewerViewModel = hiltViewModel()) {
+fun FeedScreen(previews: List<Preview>, go: Navigator, moving: Boolean = false, vm: ViewerViewModel = hiltViewModel()) {
     val pager = rememberPagerState { previews.size }
     // The last one was deleted in the viewer.
-    LaunchedEffect(previews.isEmpty()) { if (previews.isEmpty()) go.back() }
+    LaunchedEffect(previews.isEmpty()) { if (previews.isEmpty()) go.leave("feed") }
     val favourites by vm.favourites.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { previews[it].uri }) { index ->
             val preview = previews[index]
-            FeedPage(preview, active = index == pager.settledPage, liked = preview.uri in favourites, vm, go)
+            FeedPage(preview, active = index == pager.settledPage && !moving, liked = preview.uri in favourites, vm, go)
         }
         RoundButton(Icons.Default.Close, R.string.close, go::back, Modifier.safeDrawingPadding().padding(12.dp))
     }

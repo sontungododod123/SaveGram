@@ -1,6 +1,7 @@
 package com.savegram.app.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -117,10 +118,20 @@ class Navigator(private val nav: NavController) {
     /** The screen that was opened last, by its id, and what it was opened for. */
     private var opened: Pair<String?, String>? = null
 
+    /** For a button. */
     fun back() {
         val now = nav.currentBackStackEntry ?: return
         // The screen that slides out can still be tapped, and the one it uncovers must not leave along with it.
-        if (nav.previousBackStackEntry == null || (now.id == uncovered && !now.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) return
+        if (now.id != uncovered || now.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) pop()
+    }
+
+    /** The [screen], the start of its address, is done by itself. Nothing happens when the person has left it already and it only still slides out. */
+    fun leave(screen: String) {
+        if (nav.currentDestination?.route?.startsWith(screen) == true) pop()
+    }
+
+    private fun pop() {
+        if (nav.previousBackStackEntry == null) return // nothing but an empty window would be left
         nav.popBackStack()
         uncovered = nav.currentBackStackEntry?.id
     }
@@ -168,8 +179,8 @@ class Navigator(private val nav: NavController) {
 
     fun cut(uri: String) = once("cut $uri") { nav.navigate("cut?uri=${Uri.encode(uri)}") }
 
-    /** What was handed to [viewer] or [feed]. Only [first] is left once Android has ended the app in between. */
-    fun files(list: String?, first: Preview): SnapshotStateList<Preview> = lists[list]?.takeIf { it.isNotEmpty() } ?: mutableStateListOf(first)
+    /** What was handed to [viewer] or [feed], without what was deleted since. Only [first] is left once Android has ended the app in between. */
+    fun files(list: String?, first: Preview): SnapshotStateList<Preview> = lists[list] ?: mutableStateListOf(first)
 
     /** The file at [uri] was deleted. The viewer that has just [shown] it keeps its last one until it has closed. */
     fun gone(uri: String, shown: List<Preview>) = lists.values.forEach { list -> if (list !== shown || list.size > 1) list.removeAll { it.uri == uri } }
@@ -200,6 +211,9 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.direction(otherwis
     val to = tabIndex(targetState.route)
     return if (from >= 0 && to >= 0) (if (to > from) 1 else -1) else otherwise
 }
+
+/** While its screen slides, a video is left out: it lies in a window of its own, which would stand still or flash black. */
+private val AnimatedContentScope.moving: Boolean get() = transition.run { currentState != targetState }
 
 /** A screen whose thumbnails can grow into the viewer, or the viewer itself, which then tells the screen it was opened from. */
 private fun NavGraphBuilder.mediaScreen(
@@ -289,7 +303,9 @@ fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boo
                                         // The list itself says it better.
                                         if (tab == Tab.HOME && !selected && left > 0) {
                                             val words = pluralStringResource(R.plurals.files_left, left, left)
-                                            Badge(Modifier.semantics { contentDescription = words }) { Text(if (left > 99) "99+" else "$left") }
+                                            Badge(Modifier.semantics { contentDescription = words }, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary) {
+                                                Text(if (left > 99) "99+" else "$left")
+                                            }
                                         }
                                     }) {
                                         Icon(
@@ -340,10 +356,10 @@ fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boo
                 composable("login/{platform}") {
                     LoginScreen(Platform.valueOf(it.arguments?.getString("platform")!!), go)
                 }
-                composable(CUT) { CutScreen(go) }
+                composable(CUT) { CutScreen(go, moving) }
                 composable(FEED) {
                     val first = Preview(it.arguments?.getString("uri").orEmpty(), MediaType.valueOf(it.arguments?.getString("type")!!))
-                    FeedScreen(remember { go.files(it.arguments?.getString("list"), first) }, go)
+                    FeedScreen(remember { go.files(it.arguments?.getString("list"), first) }, go, moving)
                 }
                 mediaScreen(VIEWER, this@SharedTransitionLayout, origin = { nav.previousBackStackEntry?.route.orEmpty() }) {
                     val first = Preview(

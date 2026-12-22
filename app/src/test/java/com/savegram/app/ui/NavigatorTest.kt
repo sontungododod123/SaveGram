@@ -75,6 +75,24 @@ class NavigatorTest {
         assertEquals("there is nothing below, only an empty window", "home", here)
     }
 
+    @Test fun aScreenThatIsDoneLeavesOnlyItself() {
+        show()
+        atOnce { go.result("x") }
+        atOnce { go.viewer(listOf(video("a")), "a") }
+        // Two quick gestures, the second of which the viewer's successor has seen: both count.
+        atOnce { go.back(); go.leave("result") }
+        assertEquals("home", here)
+        atOnce { go.result("x") }
+        atOnce { go.viewer(listOf(video("a")), "a") }
+        atOnce { go.back(); go.leave("viewer") }
+        assertEquals("the viewer had left already", "result", here)
+        atOnce { go.leave("home") }
+        assertEquals("not the one on top", "result", here)
+        atOnce { go.back() }
+        atOnce { go.leave("home") }
+        assertEquals("the first screen stays", "home", here)
+    }
+
     @Test fun everyViewerKeepsItsOwnFiles() {
         show()
         atOnce { go.feed(listOf(video("a"), video("b"), Preview("song", MediaType.AUDIO), Preview("c", MediaType.IMAGE))) }
@@ -86,6 +104,9 @@ class NavigatorTest {
         assertEquals("shown until it has closed", 1, viewer.size)
         atOnce { go.back() }
         assertEquals("the file is gone here as well", listOf("a", "c"), shown("a"))
+        go.gone("a", viewer)
+        go.gone("c", viewer)
+        assertEquals("what was deleted does not come back", emptyList<String>(), shown("a"))
         repeat(9) { n -> atOnce { go.viewer(listOf(video("$n")), "$n") } }
         assertEquals("not kept for ever", listOf("first"), go.files("unknown", video("first")).map { it.uri })
         atOnce { go.viewer(listOf(video("x")), "not there") }

@@ -135,7 +135,7 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
             ResultEvent.Ready -> gate { vm.download(leave = true) }
             is ResultEvent.Queued -> {
                 context.toastQueued(e.count)
-                go.back()
+                go.leave("result")
                 if (e.leave) activity?.moveTaskToBack(true)
             }
         }

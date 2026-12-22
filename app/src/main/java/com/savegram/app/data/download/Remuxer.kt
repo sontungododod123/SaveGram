@@ -68,7 +68,8 @@ object Remuxer {
             val starts = mutableListOf<Long>()
             while (source.sampleTrackIndex >= 0) {
                 times += source.sampleTime
-                if (source.sampleFlags and C.BUFFER_FLAG_KEY_FRAME != 0) starts += source.sampleTime
+                // What lies before zero is only there for the decoder, and [copy] leaves it out.
+                if (source.sampleFlags and C.BUFFER_FLAG_KEY_FRAME != 0 && source.sampleTime >= 0) starts += source.sampleTime
                 source.advance()
             }
             return Frames(times, starts)
