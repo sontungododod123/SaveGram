@@ -95,7 +95,7 @@ internal class FacebookExtractor @Inject constructor(
         }
     }
 
-    override suspend fun profile(username: String): Profile {
+    override suspend fun profile(username: String, onGlimpse: (Profile) -> Unit): Profile {
         val path = "$username/photos"
         val page = FacebookParser.profilePage(guestPage(path)) ?: FacebookParser.profilePage(memberPage(path))
             ?: throw AppException(ErrorKind.PARSE, "no profile data")

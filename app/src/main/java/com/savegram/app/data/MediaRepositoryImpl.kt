@@ -76,7 +76,7 @@ internal class MediaRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun profile(platform: Platform, username: String): Profile = guarded { of(platform).profile(username) }
+    override suspend fun profile(platform: Platform, username: String, onGlimpse: (Profile) -> Unit): Profile = guarded { of(platform).profile(username, onGlimpse) }
 
     override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage =
         guarded { of(profile.platform).page(profile, tab, cursor).also { page -> page.posts.forEach { it.plainCaption } } } // a search would work all of them out at once

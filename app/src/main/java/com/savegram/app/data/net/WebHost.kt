@@ -55,13 +55,25 @@ import kotlinx.serialization.json.jsonPrimitive
  * Instagram and Facebook lists are read the same way, see [readPage].
  */
 @Singleton
-class WebHost @Inject constructor(
+open class WebHost @Inject constructor(
     @ApplicationContext private val app: Context,
     private val accounts: AccountStore,
     private val jar: SessionCookieJar,
 ) {
     /** A page that stays open so that scrolling it can load more of the list. */
-    private class Feed(val url: String, val web: WebView, val bodies: Channel<String>, var embeddedRead: Boolean = false)
+    private class Feed(val url: String, val web: WebView, val bodies: Channel<String>, val marks: List<String> = emptyList()) {
+        /** Received, but nobody has asked for it yet. */
+        val spare = ArrayList<String>()
+
+        /** Marks whose data came with the page itself; that is handed out once. */
+        val embeddedRead = HashSet<String>()
+
+        /** Marks something was handed out for. */
+        @Volatile var given = emptySet<String>()
+
+        /** Whether the page brings the first list under [wanted] without being asked again. */
+        fun brings(url: String, wanted: List<String>) = this.url == url && marks.containsAll(wanted) && wanted.none { it in given }
+    }
 
     private val mutex = Mutex()
     private val _needsUser = MutableStateFlow(false)
@@ -153,15 +165,25 @@ class WebHost @Inject constructor(
 
     /**
      * JSON that the Instagram or Facebook page at [url] brings along or receives under one of [keys]. With [scroll] the page stays open
-     * and every call returns the next list, without it the page is closed at once.
+     * and every call returns the next list, without it the page is closed at once. It also stays open to [keep] what else it receives
+     * under these keys, until that is asked for.
      */
-    suspend fun readPage(url: String, keys: List<String>, scroll: Boolean): String = onMain {
+    open suspend fun readPage(url: String, keys: List<String>, scroll: Boolean, keep: List<String> = emptyList()): String = onMain {
+        val before = feed
         try {
-            nextBody(url, keys.map { "\"$it\":{" }, scroll)
+            nextBody(url, keys.map(::mark), scroll, keep.map(::mark))
         } finally {
-            if (!scroll) closeFeed()
+            if (!scroll && keep.isEmpty() && feed !== before) closeFeed()
         }
     }
+
+    /** Whether [readPage] would answer from the page that is open already, which costs no request. */
+    open fun holds(url: String, keys: List<String>): Boolean = feed?.brings(url, keys.map(::mark)) == true
+
+    /** The page that was kept open is of no use. */
+    open suspend fun leave() = onMain { closeFeed() }
+
+    private fun mark(key: String) = "\"$key\":{"
 
     /**
      * Opens [url] and hands [read] everything the page brings along or receives under one of [keys], until [read] makes
@@ -209,37 +231,40 @@ class WebHost @Inject constructor(
         }
     }
 
-    private suspend fun nextBody(url: String, marks: List<String>, scroll: Boolean): String {
-        val id = url + marks
-        val current = feed?.takeIf { it.url == id } ?: run {
+    private suspend fun nextBody(url: String, marks: List<String>, scroll: Boolean, keep: List<String>): String {
+        // What was handed out already comes again only with a new page, or further down on this one.
+        val current = feed?.takeIf { it.brings(url, marks) || (scroll && it.url == url && it.marks.containsAll(marks)) } ?: run {
             closeFeed()
-            val (web, bodies) = open(url, marks)
-            Feed(id, web, bodies).also { feed = it }
+            val (web, bodies) = open(url, marks + keep)
+            Feed(url, web, bodies, marks + keep).also { feed = it }
         }
         val embedded = EMBEDDED.replace("MARKS", JsonArray(marks.map(::JsonPrimitive)).toString())
         return withTimeoutOrNull(PAGE_TIMEOUT_MS) {
             var polls = 0
             var body: String? = null
             while (body == null) {
-                if (!current.embeddedRead) {
-                    body = evaluate(current.web, embedded)
-                    if (body != null) {
-                        current.embeddedRead = true
-                        break
+                body = current.take(marks)
+                if (body != null) break
+                // Looking through the page and moving it is work for the phone, a glance at what has arrived is not.
+                if (polls % 5 == 0) {
+                    checkAlive(current.web)
+                    if (!current.embeddedRead.containsAll(marks)) body = evaluate(current.web, embedded)?.also { current.embeddedRead += marks }
+                    if (body != null) break
+                }
+                if (scroll && polls % 20 == 0) current.web.evaluateJavascript(SCROLL, null)
+                polls++
+                delay(100)
+                while (true) {
+                    val next = current.bodies.tryReceive()
+                    next.exceptionOrNull()?.let {
+                        closeFeed()
+                        throw it
                     }
+                    current.spare += next.getOrNull() ?: break
                 }
-                checkAlive(current.web)
-                if (scroll && polls++ % 4 == 0) current.web.evaluateJavascript(SCROLL, null)
-                delay(500)
-                val next = current.bodies.tryReceive()
-                next.exceptionOrNull()?.let {
-                    closeFeed()
-                    throw it
-                }
-                body = next.getOrNull()
             }
             body
-        }?.also { platformOfHost(Uri.parse(url).host.orEmpty())?.let(::adoptCookies) } ?: run {
+        }?.also { current.given += marks }?.also { platformOfHost(Uri.parse(url).host.orEmpty())?.let(::adoptCookies) } ?: run {
             val page = current.web.url.orEmpty()
             closeFeed()
             throw AppException(
@@ -251,6 +276,14 @@ class WebHost @Inject constructor(
                 "nothing received",
             )
         }
+    }
+
+    /** The oldest answer under one of [wanted]. It stays when something else in it was not asked for yet. */
+    private fun Feed.take(wanted: List<String>): String? {
+        val index = spare.indexOfFirst { body -> wanted.any { it in body } }
+        if (index < 0) return null
+        val later = marks.filter { it !in wanted && it !in given }
+        return if (later.any { it in spare[index] } && wanted.none { it in given }) spare[index] else spare.removeAt(index)
     }
 
     /** Opens a profile, taps the avatar like a visitor would and returns the story list it loads, or null if there is none. */

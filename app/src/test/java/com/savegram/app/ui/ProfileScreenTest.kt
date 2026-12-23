@@ -49,7 +49,7 @@ class ProfileScreenTest {
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} not expected") } as T
 
     private val media = object : MediaRepository by unused() {
-        override suspend fun profile(platform: Platform, username: String) = Profile(platform, "7", username, "Demo", "", null, 55, 1, 1, false)
+        override suspend fun profile(platform: Platform, username: String, onGlimpse: (Profile) -> Unit) = Profile(platform, "7", username, "Demo", "", null, 55, 1, 1, false)
         override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage {
             asked += cursor
             if (cursor != null) throw AppException(ErrorKind.RATE_LIMITED, retryAt = System.currentTimeMillis() + 9 * 60_000 + 30_000)

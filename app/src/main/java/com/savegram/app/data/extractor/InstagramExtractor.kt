@@ -81,6 +81,9 @@ internal class InstagramExtractor @Inject constructor(
     /** By the id of the profile. More than one, because looking for new posts can go on while another page is open. */
     private val seen = LruCache<String, Seen>(8)
 
+    /** The address for lists answers 404 to everybody by now. Once it has done so it is left alone, as each try is a request in vain. */
+    @Volatile private var feedClosed = false
+
     private val loggedIn get() = accounts.active(platform) != null
 
     override fun supports(target: LinkTarget) = when (target) {
@@ -144,7 +147,7 @@ internal class InstagramExtractor @Inject constructor(
     }
 
     /** The public page first, as with posts. The addresses that return a profile as JSON answer 429 at once, so they are not used. */
-    override suspend fun profile(username: String): Profile {
+    override suspend fun profile(username: String, onGlimpse: (Profile) -> Unit): Profile {
         val page = InstagramParser.profilePage(guestPage("$username/"))
         page?.run { seen.put(profile.id, Seen(posts, highlights.takeIf { !profile.isPrivate }, profile.isPrivate)) }
         if (page != null) {
@@ -153,9 +156,12 @@ internal class InstagramExtractor @Inject constructor(
         } else {
             requireAccount()
         }
-        // Only the logged-in page tells whether this person follows a private account.
+        // Only the logged-in page tells whether this person follows a private account, and it does so once it runs in a browser.
+        // It brings the posts along, so it stays open for them.
+        page?.run { onGlimpse(profile) }
         val member = try {
-            member(username, Area.ACCOUNT)
+            if (page == null) member(username, Area.ACCOUNT)
+            else InstagramParser.member(watch("$username/", InstagramParser.MEMBER, scroll = false, keep = InstagramParser.POST_LISTS + InstagramParser.HIGHLIGHT_LISTS), username)
         } catch (e: AppException) {
             if (page == null || e.kind != ErrorKind.PARSE) throw e
             null
@@ -164,7 +170,9 @@ internal class InstagramExtractor @Inject constructor(
         val follows = InstagramParser.follows(member)
         if (profile.isPrivate) AppLog.d("instagram", "private account, followed: $follows")
         // Where the page does not tell, the list of posts will: Instagram leaves it empty for strangers, see [page].
-        return if (follows == false && profile.id != accounts.active(platform)?.userId) profile else profile.copy(isPrivate = false)
+        if (follows != false || profile.id == accounts.active(platform)?.userId) return profile.copy(isPrivate = false)
+        web.leave()
+        return profile
     }
 
     /** What the profile page tells the logged-in user about [username]. */
@@ -183,7 +191,7 @@ internal class InstagramExtractor @Inject constructor(
         }
         if (hidden || tab == ProfileTab.STORY || profile.id == accounts.active(platform)?.userId) requireLogin() else requireAccount()
         return when (tab) {
-            ProfileTab.POSTS -> posts(profile, cursor).also {
+            ProfileTab.POSTS -> (if (hidden) scrolled("${profile.username}/", InstagramParser.POST_LISTS, profile) else posts(profile, cursor)).also {
                 if (hidden && cursor == null && it.posts.isEmpty() && profile.posts != 0L) throw AppException(ErrorKind.PRIVATE, "empty list")
             }
             ProfileTab.REELS -> scrolled("${profile.username}/reels/", InstagramParser.REEL_LISTS, profile)
@@ -194,11 +202,12 @@ internal class InstagramExtractor @Inject constructor(
 
     /** Where the address for lists is closed as well, the real page is opened and scrolled. A 429 is never worked around. */
     private suspend fun posts(profile: Profile, cursor: String?): MediaPage {
-        if (cursor != InstagramParser.SCROLL) {
+        if (cursor != InstagramParser.SCROLL && !feedClosed) {
             try {
                 return InstagramParser.feedPage(call(RequestGate.PROFILE_PAGE, Area.LISTS) { api.feed(it, profile.id, 30, cursor) }, profile.username)
             } catch (e: AppException) {
                 if (e.kind != ErrorKind.DELETED && e.kind != ErrorKind.PARSE) throw e
+                feedClosed = true
             }
         }
         return scrolled("${profile.username}/", InstagramParser.POST_LISTS, profile)
@@ -209,10 +218,11 @@ internal class InstagramExtractor @Inject constructor(
             ?: throw AppException(ErrorKind.PARSE, "no list")
 
     /** Opens the page in the browser engine, as the logged-in user, and returns what it received under one of [keys]. */
-    private suspend fun watch(path: String, keys: List<String>, scroll: Boolean, area: Area = Area.ACCOUNT): String {
-        gate.await(platform, RequestGate.PROFILE_PAGE, area = area)
+    private suspend fun watch(path: String, keys: List<String>, scroll: Boolean, area: Area = Area.ACCOUNT, keep: List<String> = emptyList()): String {
+        val url = platform.homeUrl + path
+        if (!web.holds(url, keys)) gate.await(platform, RequestGate.PROFILE_PAGE, area = area)
         try {
-            return web.readPage(platform.homeUrl + path, keys, scroll)
+            return web.readPage(url, keys, scroll, keep)
         } catch (e: AppException) {
             throw when {
                 e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT -> gate.block(platform, e.kind, area)

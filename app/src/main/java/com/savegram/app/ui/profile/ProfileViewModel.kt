@@ -154,9 +154,10 @@ class ProfileViewModel @Inject constructor(
         round.cancel()
         round = SupervisorJob(viewModelScope.coroutineContext[Job])
         _ui.update { ProfileUi(tab = it.tab, filter = it.filter, fresh = it.fresh, freshStories = it.freshStories) }
+        val mine = round
         viewModelScope.launch(round) {
             try {
-                val profile = media.profile(platform, username)
+                val profile = media.profile(platform, username) { glimpse -> if (mine === round) _ui.update { it.copy(profile = glimpse) } }
                 _ui.update { it.copy(profile = profile, error = if (profile.isPrivate) ErrorKind.PRIVATE else null) }
                 if (!profile.isPrivate) loadMore()
             } catch (e: AppException) {

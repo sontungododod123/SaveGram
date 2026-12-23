@@ -16,6 +16,7 @@ import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
+import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.model.WHOLE_POST
 import com.savegram.app.domain.repository.SettingsRepository
@@ -69,7 +70,26 @@ class InstagramExtractorTest {
         val jar = SessionCookieJar(store)
         val client = OkHttpClient.Builder().cookieJar(jar).answering().build()
         val api = Retrofit.Builder().baseUrl("https://www.instagram.com/").client(client).build().create(InstagramApi::class.java)
-        return InstagramExtractor(api, store, jar, gate, WebHost(ApplicationProvider.getApplicationContext(), store, jar), settings, client)
+        return InstagramExtractor(api, store, jar, gate, Browser(store, jar), settings, client)
+    }
+
+    /** What a page brings when it runs in the browser engine, by the first key somebody looks for. */
+    private val brought = mutableMapOf<String, String>()
+
+    /** Every opening of a page is a request with the account. */
+    private val opened = mutableListOf<String>()
+
+    private inner class Browser(store: AccountStore, jar: SessionCookieJar) : WebHost(ApplicationProvider.getApplicationContext(), store, jar) {
+        var kept: Pair<String, List<String>>? = null
+        override fun holds(url: String, keys: List<String>) = kept?.let { it.first == url && it.second.containsAll(keys) } == true
+        override suspend fun leave() { kept = null }
+        override suspend fun readPage(url: String, keys: List<String>, scroll: Boolean, keep: List<String>): String {
+            if (!holds(url, keys)) {
+                opened += url.substringAfter("instagram.com")
+                kept = url to keep
+            }
+            return brought[keys.first()] ?: throw AppException(ErrorKind.PARSE, "nothing received")
+        }
     }
 
     private fun OkHttpClient.Builder.answering() = addInterceptor { chain ->
@@ -265,8 +285,10 @@ class InstagramExtractorTest {
         assertEquals(true, instagram.profile("demo").isPrivate)
     }
 
-    private fun memberPage(name: String, following: Boolean? = null) =
-        200 to """<script type="application/json">{"data":{"user":{"pk":"42","username":"$name","media_count":9,"friendship_status":{"following":$following},"hd_profile_pic_url_info":{"url":"https://c/hd.jpg"}}}}</script>"""
+    private fun member(name: String, following: Boolean? = null) =
+        """{"data":{"user":{"pk":"42","username":"$name","media_count":9,"friendship_status":{"following":$following},"hd_profile_pic_url_info":{"url":"https://c/hd.jpg"}}}}"""
+
+    private fun memberPage(name: String) = 200 to """<script type="application/json">${member(name)}</script>"""
 
     @Test fun theLoggedInPageHelpsWhenGuestsSeeNoProfile() = runBlocking {
         answers["/shop/#2"] = memberPage("shop")
@@ -279,26 +301,35 @@ class InstagramExtractorTest {
     @Test fun privateAccountsAreOpenToTheirFollowers() = runBlocking {
         settings.update { it.copy(guestOnly = true) } // is about public content
         answers["/demo/"] = profilePage(private = true)
-        answers["/demo/#2"] = memberPage("demo", following = true)
-        answers["/api/v1/feed/user/7/"] = 200 to """{"items":[${item(private = true, following = true)}]}"""
+        brought["hd_profile_pic_url_info"] = member("demo", following = true)
+        brought["xdt_api__v1__feed__user_timeline_graphql_connection"] =
+            """{"xdt_api__v1__feed__user_timeline_graphql_connection":{"edges":[{"node":${item(private = true, following = true)}}],"page_info":{"has_next_page":true}}}""".replace("\n", "")
+        brought["highlights"] = """{"highlights":{"edges":[{"node":{"id":"highlight:5","title":"Trip"}}]}}"""
         val instagram = extractor(loggedIn = true)
-        val profile = instagram.profile("demo")
+        val glimpses = mutableListOf<Profile>()
+        val profile = instagram.profile("demo", glimpses::add)
         assertEquals("7" to false, profile.id to profile.isPrivate)
+        assertEquals("the name is there before the answer", listOf("demo" to true), glimpses.map { it.username to it.isPrivate })
+        val began = System.currentTimeMillis()
         assertEquals(2, instagram.page(profile, ProfileTab.POSTS, null).posts.single().items.size)
+        assertEquals("5", instagram.highlights(profile).single().id)
+        assertEquals("one page tells everything, so nothing has to wait", true, System.currentTimeMillis() - began < 1_500)
+        assertEquals(listOf("/demo/"), opened)
+        assertEquals("no request in vain", listOf("/demo/"), asked)
     }
 
     @Test fun privateAccountsStayClosedToOthers() = runBlocking {
         answers["/demo/"] = profilePage(private = true)
-        answers["/demo/#2"] = memberPage("demo", following = false)
+        brought["hd_profile_pic_url_info"] = member("demo", following = false)
         val instagram = extractor(loggedIn = true)
         assertEquals(true, instagram.profile("demo").isPrivate)
         // Where the page does not tell, an empty list does.
-        answers["/demo/#4"] = memberPage("demo")
-        answers["/api/v1/feed/user/7/"] = 200 to """{"items":[]}"""
+        brought["hd_profile_pic_url_info"] = member("demo")
+        brought["xdt_api__v1__feed__user_timeline_graphql_connection"] = """{"xdt_api__v1__feed__user_timeline_graphql_connection":{"edges":[]}}"""
         val profile = instagram.profile("demo")
         val error = runCatching { instagram.page(profile, ProfileTab.POSTS, null) }.exceptionOrNull() as AppException
         assertEquals(ErrorKind.PRIVATE, error.kind)
-        assertEquals(listOf("/demo/", "/demo/", "/demo/", "/demo/", "/api/v1/feed/user/7/"), asked)
+        assertEquals(listOf("/demo/", "/demo/") to listOf("/demo/", "/demo/"), asked to opened)
     }
 
     /** The address once used for avatars answered 429 every time, and that pause then blocked stories and highlights. */

@@ -50,7 +50,7 @@ class PageRepositoryTest {
     private val answers = mutableMapOf<String, () -> List<MediaPost>>()
     private val asked = mutableListOf<String>()
     private val media = object : MediaRepository by unused() {
-        override suspend fun profile(platform: Platform, username: String): Profile {
+        override suspend fun profile(platform: Platform, username: String, onGlimpse: (Profile) -> Unit): Profile {
             asked += username
             return of(platform, username)
         }

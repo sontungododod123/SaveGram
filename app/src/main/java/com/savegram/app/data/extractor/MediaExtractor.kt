@@ -21,7 +21,7 @@ interface MediaExtractor {
 /** A [MediaExtractor] that can also list everything a user has published. */
 interface ProfileExtractor : MediaExtractor {
     val platform: Platform
-    suspend fun profile(username: String): Profile
+    suspend fun profile(username: String, onGlimpse: (Profile) -> Unit = {}): Profile
     suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage
     suspend fun highlights(profile: Profile): List<Highlight> = emptyList()
 

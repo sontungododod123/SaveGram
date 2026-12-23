@@ -28,7 +28,8 @@ interface MediaRepository {
     /** Media behind a post, story or highlight link. */
     suspend fun extract(target: LinkTarget): List<MediaPost>
 
-    suspend fun profile(platform: Platform, username: String): Profile
+    /** [onGlimpse] is told what is known while it still has to be found out whether somebody private lets this person in. */
+    suspend fun profile(platform: Platform, username: String, onGlimpse: (Profile) -> Unit = {}): Profile
 
     /** [cursor] is null for the first page, then [MediaPage.nextCursor] of the previous one. */
     suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage

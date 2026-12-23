@@ -48,7 +48,7 @@ class ProfileViewModelTest {
     /** Every page is answered by hand: cursor and the answer it waits for. */
     private val asked = mutableListOf<Pair<String?, CompletableDeferred<MediaPage>>>()
     private val media = object : MediaRepository by unused() {
-        override suspend fun profile(platform: Platform, username: String) = Profile(platform, "7", username, "", "", null, 9, 1, 1, false)
+        override suspend fun profile(platform: Platform, username: String, onGlimpse: (Profile) -> Unit) = Profile(platform, "7", username, "", "", null, 9, 1, 1, false)
         override suspend fun highlights(profile: Profile) = listOf("111111", "222222", "333333").map { Highlight(it, "", null, 0) }
         override suspend fun extract(target: LinkTarget): List<MediaPost> {
             val id = (target as LinkTarget.Story).username

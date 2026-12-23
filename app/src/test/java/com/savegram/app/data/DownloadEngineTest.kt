@@ -118,7 +118,7 @@ class DownloadEngineTest {
             return listOf(MediaPost(Platform.INSTAGRAM, target.id, "demo", "", "", 0, target.url, items))
         }
         override suspend fun resolve(input: String) = error("not used")
-        override suspend fun profile(platform: Platform, username: String) = error("not used")
+        override suspend fun profile(platform: Platform, username: String, onGlimpse: (Profile) -> Unit) = error("not used")
         override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?) = error("not used")
         override suspend fun highlights(profile: Profile): List<Highlight> = error("not used")
         override suspend fun avatar(profile: Profile): MediaItem? = error("not used")

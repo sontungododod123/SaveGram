@@ -339,6 +339,8 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: L
         ui.error?.let { kind ->
             item("error", full) { ErrorView(kind, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut), retryAt = ui.retryAt, onRetry = vm::refresh, onLogin = { go.login(vm.platform) }) }
         }
+        // Something is on its way, also while it is found out whether a private account lets this person in.
+        if (ui.error == null && ui.profile?.isPrivate != false) items(12, key = { "s$it" }) { Box(Modifier.aspectRatio(1f).skeleton(RectangleShape)) }
         if (ui.profile != null && !ui.profile.isPrivate) {
             item("tabs", full) {
                 PrimaryTabRow(vm.tabs.indexOf(ui.tab), containerColor = MaterialTheme.colorScheme.surface) {

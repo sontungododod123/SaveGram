@@ -62,7 +62,7 @@ internal class TikTokExtractor @Inject constructor(
         return TikTokParser.scope(web.readData(url))
     }
 
-    override suspend fun profile(username: String): Profile {
+    override suspend fun profile(username: String, onGlimpse: (Profile) -> Unit): Profile {
         gate.await(platform)
         return TikTokParser.profilePage(TikTokParser.scope(web.openFeed(url(username))))
     }

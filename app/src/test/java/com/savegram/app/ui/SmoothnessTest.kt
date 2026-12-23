@@ -78,7 +78,7 @@ class SmoothnessTest {
         List(files) { MediaItem(Platform.INSTAGRAM, id, it, "demo", MediaType.IMAGE, listOf(MediaVariant("https://img/$it")), "s", "https://img/$it") },
     )
     private val media = object : MediaRepository by unused() {
-        override suspend fun profile(platform: Platform, username: String) = Profile(platform, "7", username, "Demo", "", null, 55, 1, 1, false)
+        override suspend fun profile(platform: Platform, username: String, onGlimpse: (Profile) -> Unit) = Profile(platform, "7", username, "Demo", "", null, 55, 1, 1, false)
         override suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?) = MediaPage(List(30) { post("p$it", 1) }, null)
         override suspend fun resolve(input: String) = LinkParser.parse(input)!!
         override suspend fun extract(target: LinkTarget) = listOf(post("album", 9))
