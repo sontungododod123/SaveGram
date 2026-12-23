@@ -381,10 +381,8 @@
     <string name="account_resting">%1$s is resting, ready again at %2$s</string>
     <string name="news_title">What is new in %1$s</string>
     <string name="news_ok">Got it</string>
-    <string name="news_1">Share a post with SaveGram: a card opens right on top of TikTok, Instagram or Facebook.</string>
-    <string name="news_2">The library now finds captions and #hashtags.</string>
-    <string name="news_3">Deleted by mistake? Tap Undo, or get it back from Recently deleted.</string>
-    <string name="news_4">Quick clean-up at the end of the library: swipe cards to keep or delete, find duplicates. The colour of the app is in Settings, Look.</string>
+    <string name="news_1">Lock the app with your fingerprint or the screen lock of the phone: Settings, Security.</string>
+    <string name="news_2">Private Instagram profiles you follow open faster.</string>
     <string name="accent">Colour of the app</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_lagoon">Lagoon</string>
@@ -510,4 +508,12 @@
         <item quantity="one">Delete %1$d file, %2$s</item>
         <item quantity="other">Delete %1$d files, %2$s</item>
     </plurals>
+    <string name="section_lock">Security</string>
+    <string name="lock">App lock</string>
+    <string name="lock_hint">Opens with your fingerprint, your face or the screen lock of the phone. Locks 1 minute after you leave. Downloaded files can still be seen in the gallery app.</string>
+    <string name="lock_none">Set a screen lock on the phone first</string>
+    <string name="lock_ask">Confirm that it is you</string>
+    <string name="lock_title">SaveGram is locked</string>
+    <string name="lock_text">Use your fingerprint or the screen lock of the phone.</string>
+    <string name="lock_open">Unlock</string>
 </resources>

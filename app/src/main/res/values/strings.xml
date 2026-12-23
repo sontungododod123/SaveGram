@@ -362,10 +362,8 @@
     <string name="account_resting">%1$s đang nghỉ, dùng lại được lúc %2$s</string>
     <string name="news_title">Có gì mới trong %1$s</string>
     <string name="news_ok">Đã hiểu</string>
-    <string name="news_1">Chia sẻ một bài vào SaveGram: thẻ tải hiện ngay trên TikTok, Instagram hoặc Facebook, không cần chuyển app.</string>
-    <string name="news_2">Thư viện tìm được theo caption và #hashtag, gõ không dấu cũng ra.</string>
-    <string name="news_3">Xoá nhầm thì bấm Hoàn tác, hoặc lấy lại trong Đã xoá gần đây.</string>
-    <string name="news_4">Cuối Thư viện có Dọn nhanh: vuốt thẻ để giữ hoặc xoá, tìm file trùng. Màu app đổi trong Cài đặt, Giao diện.</string>
+    <string name="news_1">Khoá app bằng vân tay hoặc mật khẩu của máy: bật trong Cài đặt, Bảo mật.</string>
+    <string name="news_2">Trang riêng tư trên Instagram mà bạn theo dõi mở nhanh hơn.</string>
     <string name="accent">Màu của app</string>
     <string name="accent_violet">Tím</string>
     <string name="accent_lagoon">Ngọc</string>
@@ -483,4 +481,12 @@
     <plurals name="clean_delete">
         <item quantity="other">Xoá %1$d file, %2$s</item>
     </plurals>
+    <string name="section_lock">Bảo mật</string>
+    <string name="lock">Khoá ứng dụng</string>
+    <string name="lock_hint">Mở bằng vân tay, khuôn mặt hoặc mật khẩu của máy. Khoá lại sau 1 phút rời app. File đã tải vẫn thấy được trong ứng dụng ảnh.</string>
+    <string name="lock_none">Hãy đặt khoá màn hình cho điện thoại trước</string>
+    <string name="lock_ask">Xác nhận đó là bạn</string>
+    <string name="lock_title">SaveGram đang khoá</string>
+    <string name="lock_text">Dùng vân tay hoặc mật khẩu của máy để vào.</string>
+    <string name="lock_open">Mở khoá</string>
 </resources>

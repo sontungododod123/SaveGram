@@ -46,12 +46,10 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.HistoryToggleOff
-import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.RestoreFromTrash
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -531,10 +529,8 @@ private fun News(onClose: () -> Unit, modifier: Modifier) = Surface(
 }
 
 private val NEWS = listOf(
-    Icons.Default.IosShare to R.string.news_1,
-    Icons.Default.Search to R.string.news_2,
-    Icons.Default.RestoreFromTrash to R.string.news_3,
-    Icons.Default.Palette to R.string.news_4,
+    Icons.Default.Fingerprint to R.string.news_1,
+    Icons.Default.Speed to R.string.news_2,
 )
 
 @Composable

@@ -4,6 +4,7 @@ import android.app.UiModeManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -11,6 +12,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -48,9 +52,12 @@ import com.savegram.app.ui.common.Curtain
 import com.savegram.app.ui.common.CurtainBehind
 import com.savegram.app.ui.common.CurtainInFront
 import com.savegram.app.ui.common.LocalCurtain
+import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.Way
 import com.savegram.app.ui.common.previews
 import com.savegram.app.ui.common.putAway
+import com.savegram.app.ui.lock.AppLock
+import com.savegram.app.ui.lock.LockScreen
 import com.savegram.app.ui.theme.LocalOwnField
 import com.savegram.app.ui.theme.SaveGramTheme
 import com.savegram.app.ui.update.UpdateScreen
@@ -67,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var updater: AppUpdater
     @Inject lateinit var downloads: DownloadRepository
+    @Inject lateinit var lock: AppLock
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_SaveGram) // so far it was Theme.SaveGram.Start
@@ -89,6 +97,7 @@ class MainActivity : AppCompatActivity() {
             // Android then uses the same colours for the splash screen.
             LaunchedEffect(config.theme) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyNightMode(config.theme) }
             SideEffect { curtain.wanted = config.curtain }
+            LaunchedEffect(config.locked) { hideFromRecents(config.locked) }
             LaunchedEffect(curtain) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     curtain.enter()
@@ -97,6 +106,8 @@ class MainActivity : AppCompatActivity() {
             }
             val needsUser by webHost.needsUser.collectAsStateWithLifecycle()
             val update by updater.pending.collectAsStateWithLifecycle()
+            val locked = config.locked && lock.shut
+            val kept = rememberSaveableStateHolder()
             SaveGramTheme(config.theme, config.accent) {
                 val own = LocalOwnField.current
                 SideEffect { curtain.own = own }
@@ -110,11 +121,15 @@ class MainActivity : AppCompatActivity() {
                     // Moved aside instead of removed, so the screen behind keeps its state.
                     if (update == null) {
                         CurtainBehind(curtain)
-                        Surface(Modifier.fillMaxSize().offset { IntOffset(if (needsUser) 100_000 else 0, 0) }.putAway(curtain)) {
-                            CompositionLocalProvider(LocalCurtain provides curtain) { AppNavigation(shared, paste, goal, covered = needsUser) }
+                        Surface(Modifier.fillMaxSize().offset { IntOffset(if (needsUser && !locked) 100_000 else 0, 0) }.putAway(curtain)) {
+                            CompositionLocalProvider(LocalCurtain provides curtain) {
+                                // Taken out instead of covered: a dialog is a window of its own and would lie on top of the lock.
+                                if (!locked) kept.SaveableStateProvider("app") { AppNavigation(shared, paste, goal, covered = needsUser) }
+                                AnimatedVisibility(locked, enter = EnterTransition.None, exit = Motion.sheetOut) { LockScreen(open = !locked, lock::open) }
+                            }
                         }
                     }
-                    if (needsUser) VerifyBar(Modifier.align(Alignment.TopCenter))
+                    if (needsUser && !locked) VerifyBar(Modifier.align(Alignment.TopCenter))
                     update?.let { UpdateScreen(it, updater::download, updater::skip) }
                     CurtainInFront(curtain)
                 }
@@ -142,7 +157,20 @@ class MainActivity : AppCompatActivity() {
         },
     )
 
+    /** Before Android 13 this is only possible together with a ban on screenshots. */
+    private fun hideFromRecents(hide: Boolean) = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> setRecentsScreenshotEnabled(!hide)
+        hide -> window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else -> window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    override fun onStop() {
+        lock.left()
+        super.onStop()
+    }
+
     override fun onStart() {
+        lock.back() // first, so that nothing of the app is drawn before
         super.onStart()
         updater.check()
     }

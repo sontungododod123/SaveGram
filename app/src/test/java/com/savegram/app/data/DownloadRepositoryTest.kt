@@ -186,11 +186,12 @@ class DownloadRepositoryTest {
         assertFalse("content://" in file.decodeToString())
 
         withContext(Dispatchers.IO) { db.clearAllTables() }
-        config.value = AppSettings(searches = listOf("https://www.tiktok.com/@x"))
+        config.value = AppSettings(searches = listOf("https://www.tiktok.com/@x"), locked = true)
         dao.insert(listOf(row("away", DONE)))
         assertEquals(Restored(1, 1), backup().read(ByteArrayInputStream(file)))
         assertEquals("Idol" to ThemeMode.DARK, config.value.folder to config.value.theme)
         assertFalse("not switched on by a file", config.value.debugLog)
+        assertTrue("not unlocked by a file", config.value.locked)
         assertEquals(listOf("https://www.instagram.com/nasa/", "https://www.tiktok.com/@x"), config.value.searches)
         assertEquals("a\nb", db.pages().get(Platform.TIKTOK, "demo")!!.seen)
         val back = dao.finished().single { it.postId == "one" }

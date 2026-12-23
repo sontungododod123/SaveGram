@@ -50,6 +50,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             prefs[COOL_DOWN] = s.coolDownMinutes.coerceIn(1, 30)
             prefs[CHECK_STORIES] = s.checkStories
             prefs[CURTAIN] = s.curtain
+            prefs[LOCKED] = s.locked
             prefs[CELLS] = s.cells
             prefs[FEED_AUTO] = s.feedAuto
             prefs[NEWS_SEEN] = s.newsSeen
@@ -76,6 +77,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             coolDownMinutes = p[COOL_DOWN] ?: d.coolDownMinutes,
             checkStories = p[CHECK_STORIES] ?: d.checkStories,
             curtain = p[CURTAIN] ?: d.curtain,
+            locked = p[LOCKED] ?: d.locked,
             cells = p[CELLS] ?: d.cells,
             feedAuto = p[FEED_AUTO] ?: d.feedAuto,
             newsSeen = p[NEWS_SEEN] ?: d.newsSeen,
@@ -101,6 +103,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val COOL_DOWN = intPreferencesKey("cool_down")
         val CHECK_STORIES = booleanPreferencesKey("check_stories")
         val CURTAIN = booleanPreferencesKey("curtain")
+        val LOCKED = booleanPreferencesKey("locked")
         val CELLS = intPreferencesKey("cells")
         val FEED_AUTO = booleanPreferencesKey("feed_auto")
         val NEWS_SEEN = intPreferencesKey("news_seen")

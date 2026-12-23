@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Android 16 may show how far the downloads are beside the clock. Nobody is asked for this. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Unlocking the app. Nobody is asked for this. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Installing new versions of this app. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Saving to the gallery needs this only before Android 10. -->

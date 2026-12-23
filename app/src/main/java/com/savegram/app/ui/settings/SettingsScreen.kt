@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Language
@@ -126,6 +127,8 @@ import com.savegram.app.ui.common.PartTitle
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.shareFile
 import com.savegram.app.ui.common.toast
+import com.savegram.app.ui.lock.AppLock
+import com.savegram.app.ui.lock.rememberOwnerCheck
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.available
 import com.savegram.app.ui.theme.field
@@ -153,6 +156,7 @@ class SettingsViewModel @Inject constructor(
     private val fallback: FallbackUpdater,
     private val updater: AppUpdater,
     private val backup: Backup,
+    private val lock: AppLock,
 ) : ViewModel() {
     val settings = store.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
     val accounts = accountStore.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -163,6 +167,14 @@ class SettingsViewModel @Inject constructor(
     val checking = MutableStateFlow(false)
 
     fun update(change: (AppSettings) -> AppSettings) = run { store.update(change) }
+    val canLock get() = lock.possible
+
+    /** Whoever turns the lock on is already inside. */
+    fun switchLock() = run {
+        lock.open()
+        store.update { it.copy(locked = !it.locked) }
+    }
+
     fun activate(account: Account) = run { accountStore.activate(account) }
     fun logout(account: Account) = run { accountStore.logout(account) }
 
@@ -304,6 +316,13 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
             Toggle(R.string.guest_only, R.string.guest_only_hint, s.guestOnly, Icons.Default.Shield) { v -> vm.update { it.copy(guestOnly = v) } }
             SliderSetting(R.string.cool_down, s.coolDownMinutes, 1..30, R.string.cool_down_hint, Icons.Default.Timer) { v ->
                 vm.update { it.copy(coolDownMinutes = v) }
+            }
+        }
+
+        Section(R.string.section_lock) {
+            val check = rememberOwnerCheck { if (it) vm.switchLock() }
+            Toggle(R.string.lock, R.string.lock_hint, s.locked, Icons.Default.Fingerprint) { on ->
+                if (vm.canLock) check() else if (on) context.toast(R.string.lock_none) else vm.switchLock()
             }
         }
 

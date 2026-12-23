@@ -39,6 +39,8 @@ data class AppSettings(
     val recapSeen: String = "",
     /** The app opens and closes with a short animation. */
     val curtain: Boolean = true,
+    /** The app only opens for the fingerprint or the screen lock of the phone. */
+    val locked: Boolean = false,
     /** Links the user looked up, latest first. */
     val searches: List<String> = emptyList(),
 ) {

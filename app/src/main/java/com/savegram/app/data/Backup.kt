@@ -55,7 +55,7 @@ class Backup @Inject constructor(
      */
     suspend fun read(from: InputStream): Restored = withContext(Dispatchers.IO) {
         val content = json.decodeFromStream<Content>(from)
-        settings.update { now -> content.settings.copy(debugLog = now.debugLog, searches = now.searches, newsSeen = now.newsSeen, earlierFolders = now.earlierFolders + now.folder).withSearches(content.settings.searches) }
+        settings.update { now -> content.settings.copy(debugLog = now.debugLog, locked = now.locked, searches = now.searches, newsSeen = now.newsSeen, earlierFolders = now.earlierFolders + now.folder).withSearches(content.settings.searches) }
 
         val free = PinnedPage.MAX - pages.count()
         // The name becomes part of an address that is opened with the person's account.
