@@ -13,11 +13,11 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.net.toUri
@@ -148,68 +148,68 @@ class LibraryTest {
     @Test fun everyPageHasAnAlbum() {
         val vm = open()
         assertEquals(listOf(Platform.INSTAGRAM, Platform.INSTAGRAM, Platform.TIKTOK), vm.files.value!!.map { it.platform })
-        compose.onNodeWithContentDescription("one.jpg").assertDoesNotExist()
-        compose.onNodeWithText("6,0\u00A0kB, 2 file", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("@nasa").performClick()
+        compose.gone(hasContentDescription("one.jpg"))
+        compose.seen(hasText("6,0\u00A0kB, 2 file", substring = true)).assertIsDisplayed()
+        compose.seen(hasText("@nasa")).performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("one.jpg").assertIsDisplayed()
-        compose.onNodeWithContentDescription("three.mp4").assertDoesNotExist()
-        compose.onNodeWithText("@demo").assertDoesNotExist()
-        compose.onNodeWithContentDescription(text(R.string.back)).performClick()
+        compose.seen(hasContentDescription("one.jpg")).assertIsDisplayed()
+        compose.gone(hasContentDescription("three.mp4"))
+        compose.gone(hasText("@demo"))
+        compose.seen(hasContentDescription(text(R.string.back))).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("@demo").assertIsDisplayed()
+        compose.seen(hasText("@demo")).assertIsDisplayed()
 
         // A held album is chosen as a whole, and what is deleted takes its album along.
-        compose.onNodeWithText("@demo").performTouchInput { longClick() }
+        compose.seen(hasText("@demo")).performTouchInput { longClick() }
         assertEquals(1, vm.selected.value.size)
-        compose.onNodeWithText("@nasa").performClick()
+        compose.seen(hasText("@nasa")).performClick()
         assertEquals("a tap goes on selecting", 3, vm.selected.value.size)
-        compose.onNodeWithText("@nasa").performClick()
+        compose.seen(hasText("@nasa")).performClick()
         assertEquals(1, vm.selected.value.size)
         vm.unselect()
         compose.waitForIdle()
-        compose.onNodeWithText("@demo").performClick()
+        compose.seen(hasText("@demo")).performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("three.mp4").assertIsDisplayed()
+        compose.seen(hasContentDescription("three.mp4")).assertIsDisplayed()
         Gallery.rows.removeAt(2)
         vm.refresh()
         until { vm.files.value!!.size == 2 }
-        compose.onNodeWithText("@nasa").assertIsDisplayed()
-        compose.onNodeWithText("@demo").assertDoesNotExist()
+        compose.seen(hasText("@nasa")).assertIsDisplayed()
+        compose.gone(hasText("@demo"))
     }
 
     @Test fun onlyLikedFilesCanBeShown() {
         liked.value = setOf("content://media/external/images/media/2")
         open()
-        compose.onNodeWithText(text(R.string.order_month)).performClick()
-        compose.onNodeWithText(text(R.string.filter_liked)).performClick()
+        compose.seen(hasText(text(R.string.order_month))).performClick()
+        compose.seen(hasText(text(R.string.filter_liked))).performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("two.jpg").assertIsDisplayed()
-        compose.onNodeWithContentDescription("one.jpg").assertDoesNotExist()
+        compose.seen(hasContentDescription("two.jpg")).assertIsDisplayed()
+        compose.gone(hasContentDescription("one.jpg"))
         liked.value = emptySet()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.liked_empty)).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.filter_liked)).performClick()
-        compose.onNodeWithContentDescription("one.jpg").assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.filter_liked)).assertDoesNotExist()
+        compose.seen(hasText(text(R.string.liked_empty))).assertIsDisplayed()
+        compose.seen(hasText(text(R.string.filter_liked))).performClick()
+        compose.seen(hasContentDescription("one.jpg")).assertIsDisplayed()
+        compose.gone(hasText(text(R.string.filter_liked)))
     }
 
     @Test fun severalFilesAreSharedAndDeletedTogether() {
         val vm = open()
         assertEquals(listOf(1_000L to 800, 5_000L to 800, 9_000L to 800), vm.files.value!!.map { it.size to it.width })
-        compose.onNodeWithText("@nasa").performClick()
+        compose.seen(hasText("@nasa")).performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("one.jpg").performTouchInput { longClick() }
-        compose.onNodeWithContentDescription("two.jpg").performClick()
+        compose.seen(hasContentDescription("one.jpg")).performTouchInput { longClick() }
+        compose.seen(hasContentDescription("two.jpg")).performClick()
         assertEquals("a tap goes on selecting instead of opening", 2, vm.selected.value.size)
 
-        compose.onNodeWithContentDescription(text(R.string.share)).performClick()
+        compose.seen(hasContentDescription(text(R.string.share))).performClick()
         val send = shadowOf(compose.activity).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
         assertEquals(Intent.ACTION_SEND_MULTIPLE to "image/*", send.action to send.type)
         assertEquals(2, send.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)!!.size)
 
         Gallery.locked = setOf(2)
-        compose.onNodeWithContentDescription(text(R.string.delete)).performClick()
+        compose.seen(hasContentDescription(text(R.string.delete))).performClick()
         until { vm.files.value!!.size == 2 && vm.files.value!!.any { it.name == "two.jpg" } }
         assertEquals("the locked one is still there and still counts as downloaded", listOf(2, 3), Gallery.rows.map { it.id })
         assertEquals(listOf("content://media/external/images/media/1"), gone)
@@ -222,7 +222,7 @@ class LibraryTest {
         Gallery.rows.removeAt(0)
         vm.refresh()
         until { vm.selected.value.size == 2 }
-        compose.onNodeWithText("@demo").assertIsDisplayed()
+        compose.seen(hasText("@demo")).assertIsDisplayed()
     }
 
     @Test fun aFrameIsSavedNextToTheOtherFilesOfThatPerson() = runBlocking {

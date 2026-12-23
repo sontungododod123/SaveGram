@@ -9,7 +9,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -140,74 +139,75 @@ class HomeScreenTest {
     @Test fun aCopiedLinkIsReadyAndMakesRoomForTheNextOne() {
         copy("Xem này: $VIDEO")
         show()
-        compose.onNodeWithText("Bài của\n@demo").assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.home_from_clip)).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.download)).performClick()
+        compose.seen(hasText("Bài của\n@demo")).assertIsDisplayed()
+        compose.seen(hasText(text(R.string.home_from_clip))).assertIsDisplayed()
+        compose.seen(hasText(text(R.string.download))).performClick()
         compose.waitForIdle()
         assertEquals("result?input={input}&shared={shared}", nav.currentDestination?.route)
         assertEquals(listOf(VIDEO), stored.value.searches)
         compose.runOnUiThread { nav.popBackStack() }
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.home_title)).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.paste)).assertIsDisplayed()
+        compose.seen(hasText(text(R.string.home_title))).assertIsDisplayed()
+        compose.seen(hasText(text(R.string.paste))).assertIsDisplayed()
     }
 
     @Test fun pastingSomethingElseSaysSo() {
         show()
         copy("chào bạn nhé")
-        compose.onNodeWithText(text(R.string.paste)).performClick()
-        compose.onNodeWithText(text(R.string.error_bad_link)).assertIsDisplayed()
+        compose.seen(hasText(text(R.string.paste))).performClick()
+        compose.seen(hasText(text(R.string.error_bad_link))).assertIsDisplayed()
         copy(REEL)
-        compose.onNode(hasSetTextAction()).performTextInput(" ") // the note goes away with the next letter
-        compose.onNodeWithText(text(R.string.error_bad_link)).assertDoesNotExist()
+        compose.seen(hasSetTextAction()).performTextInput(" ") // the note goes away with the next letter
+        compose.gone(hasText(text(R.string.error_bad_link)))
     }
 
     @Test fun lookingForNewPostsCanBeStoppedAndReportsBack() {
         show()
-        compose.onNodeWithText(text(R.string.pages_check)).performClick()
-        compose.onNodeWithText(text(R.string.pages_checking, 1, 1)).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.stop)).performClick()
+        compose.seen(hasText(text(R.string.pages_check))).performClick()
+        compose.seen(hasText(text(R.string.pages_checking, 1, 1))).assertIsDisplayed()
+        compose.seen(hasText(text(R.string.stop))).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.pages_check)).assertIsDisplayed()
+        compose.seen(hasText(text(R.string.pages_check))).assertIsDisplayed()
         assertEquals("stopped, not run twice", 1 to true, checks.size to checks.single().isActive)
         assertNull(vm.checked.value)
 
-        compose.onNodeWithText(text(R.string.pages_check)).performClick()
+        compose.seen(hasText(text(R.string.pages_check))).performClick()
         checks.last().complete(AppException(ErrorKind.RATE_LIMITED))
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.error_rate_limited)).assertIsDisplayed() // and stays, as it says when to try again
-        compose.onNode(hasText(text(R.string.pages_check))).performClick()
+        compose.seen(hasText(text(R.string.error_rate_limited))).assertIsDisplayed() // and stays, as it says when to try again
+        compose.seen(hasText(text(R.string.pages_check))).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.error_rate_limited)).assertDoesNotExist()
+        compose.gone(hasText(text(R.string.error_rate_limited)))
     }
 
     @Test fun everythingNewIsDownloadedAfterAQuestion() {
         pages.pages.value = listOf(PinnedPage(Platform.TIKTOK, "demo", "Demo", null, 1, fresh = 2, freshStories = 1))
         show()
-        compose.onNodeWithText("2 bài mới, 1 story mới").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.download_all)).performClick()
+        compose.seen(hasText("2 bài mới, 1 story mới")).performScrollTo().assertIsDisplayed()
+        compose.seen(hasText(text(R.string.download_all))).performClick()
         compose.waitForIdle()
         assertEquals("nothing yet", 0, queued.size)
-        compose.onNodeWithText(text(R.string.cancel)).performClick()
+        compose.seen(hasText(text(R.string.cancel))).performClick()
         assertEquals("still new", 2, pages.pages.value.single().fresh)
 
-        compose.onNodeWithText(text(R.string.download_all)).performClick()
+        compose.seen(hasText(text(R.string.download_all))).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Tải lại 1 file không còn thấy trên máy").performClick()
-        compose.onNode(hasText(text(R.string.download)) and hasAnyAncestor(isDialog())).performClick()
+        compose.seen(hasText("Tải lại 1 file không còn thấy trên máy")).performClick()
+        compose.seen(hasText(text(R.string.download)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
+        compose.waitUntil(10_000) { queued.isNotEmpty() && ShadowToast.getTextOfLatestToast() != null }
         assertEquals("without what is saved already", listOf(listOf("new", "deleted")), queued)
         assertEquals(listOf(mediaKey(Platform.TIKTOK, "deleted", 0, MediaType.VIDEO)), forgotten)
-        compose.onNodeWithText("2 bài mới, 1 story mới").assertDoesNotExist()
+        compose.gone(hasText("2 bài mới, 1 story mới"))
         assertEquals("Đã thêm 2 file vào hàng đợi", ShadowToast.getTextOfLatestToast())
     }
 
     @Test fun storiesAreLookedForWhenThatIsSwitchedOn() {
         show()
-        compose.onNodeWithText(text(R.string.pages_stories)).performScrollTo().performClick()
+        compose.seen(hasText(text(R.string.pages_stories))).performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(true, stored.value.checkStories)
-        compose.onNodeWithText(text(R.string.pages_check)).performClick()
+        compose.seen(hasText(text(R.string.pages_check))).performClick()
         compose.waitForIdle()
         assertEquals(true, withStories)
     }
