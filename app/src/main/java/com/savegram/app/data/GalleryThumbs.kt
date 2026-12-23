@@ -2,6 +2,8 @@ package com.savegram.app.data
 
 import android.content.Context
 import android.os.Build
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import android.provider.MediaStore
 import android.util.Size
 import androidx.annotation.RequiresApi
@@ -15,6 +17,11 @@ import coil3.fetch.ImageFetchResult
 import coil3.request.Options
 import coil3.size.pxOrElse
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 /**
  * Small pictures of files in the gallery. Android keeps those ready, so lists need not open every photo and video, and for
@@ -31,14 +38,24 @@ class GalleryThumbs(private val context: Context) : Fetcher.Factory<Uri> {
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun load(uri: Uri, size: Size) = Fetcher {
-        try {
-            ImageFetchResult(context.contentResolver.loadThumbnail(uri.toString().toUri(), size, null).asImage(), isSampled = true, DataSource.DISK)
-        } catch (_: IOException) {
-            null // the file itself is opened then
+        coroutineScope {
+            // What has been scrolled away must not go first. All threads are busy loading then, so the watcher must not need one.
+            val signal = CancellationSignal()
+            val watcher = launch(Dispatchers.Unconfined) { try { awaitCancellation() } finally { signal.cancel() } }
+            try {
+                ImageFetchResult(context.contentResolver.loadThumbnail(uri.toString().toUri(), size, signal).asImage(), isSampled = true, DataSource.DISK)
+            } catch (_: IOException) {
+                null // the file itself is opened then
+            } catch (e: OperationCanceledException) {
+                ensureActive()
+                throw e
+            } finally {
+                watcher.cancel()
+            }
         }
     }
 
     private companion object {
-        const val MAX_PIXELS = 720
+        const val MAX_PIXELS = 800
     }
 }

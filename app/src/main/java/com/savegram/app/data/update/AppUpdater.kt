@@ -83,9 +83,12 @@ class AppUpdater(
         if (checkedAt != 0L && System.currentTimeMillis() - checkedAt < CHECK_EVERY_MS) return
         job = scope.launch {
             lookUp()
-            if (!metered()) prepare()
+            if (!metered() || complete()) prepare()
         }
     }
+
+    /** Everything is here already, so nothing would be fetched. */
+    private fun complete() = _pending.value?.run { apk.length() == manifest.size } == true
 
     /** Asks the server right away. A newer version then goes the same way as one [check] finds. */
     suspend fun checkNow(): CheckResult {
@@ -93,7 +96,7 @@ class AppUpdater(
         job?.join()
         val reached = _pending.value != null || withContext(Dispatchers.IO) { lookUp() }
         val update = _pending.value ?: return if (reached) CheckResult.CURRENT else CheckResult.FAILED
-        if (update.step == UpdateStep.WAITING && !metered()) download()
+        if (update.step == UpdateStep.WAITING && (!metered() || complete())) download()
         return CheckResult.NEWER
     }
 

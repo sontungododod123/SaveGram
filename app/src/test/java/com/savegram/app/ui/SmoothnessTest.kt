@@ -86,6 +86,7 @@ class SmoothnessTest {
     private val searched = mutableListOf<String>()
     private val downloads = object : DownloadRepository by unused() {
         override val favourites = flowOf(emptySet<String>())
+        override suspend fun ofPost(platform: Platform, postId: String) = emptyList<DownloadTask>()
         override val downloadedKeys = flowOf(emptySet<String>())
         override val queue = MutableStateFlow(QueueSnapshot())
         override fun history(query: String, platform: Platform?) = flowOf(emptyList<DownloadTask>()).also { searched += query }
@@ -129,7 +130,7 @@ class SmoothnessTest {
         val go = Navigator(NavController(compose.activity))
         compose.setContent { SaveGramTheme(ThemeMode.LIGHT) { ProfileScreen(go, vm) } }
         compose.waitForIdle()
-        vm.startSelecting("p0")
+        vm.select(setOf("p0"))
         assertEquals(1, count("PostCell") { vm.toggle("p1") })
     }
 
@@ -172,6 +173,6 @@ class SmoothnessTest {
         "tiếng".forEach { compose.onNode(hasSetTextAction()).performTextInput("$it") }
         compose.waitForIdle()
         assertEquals("tiếng", vm.query.value)
-        assertEquals("tiếng", searched.last())
+        compose.waitUntil(10_000) { compose.waitForIdle(); searched.last() == "tiếng" } // once nobody types any more
     }
 }

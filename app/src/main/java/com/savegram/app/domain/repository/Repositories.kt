@@ -10,6 +10,7 @@ import com.savegram.app.domain.model.MediaItem
 import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaVariant
+import com.savegram.app.domain.model.Origin
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
@@ -47,6 +48,9 @@ interface DownloadRepository {
 
     /** Media keys that are already saved. */
     val downloadedKeys: Flow<Set<String>>
+
+    /** The same with those whose files were deleted since. */
+    suspend fun savedKeys(): Set<String>
     fun recent(): Flow<List<DownloadTask>>
 
     /** The latest finished ones, newest first. */
@@ -55,12 +59,33 @@ interface DownloadRepository {
     /** How many files are still to come. */
     fun left(): Flow<Int>
 
+    /** How many files were saved from [millis] on. */
+    suspend fun savedSince(millis: Long): Int
+
     /** What is known about the saved file at [uri]. Null once the history was cleared. */
     suspend fun find(uri: String): DownloadTask?
     suspend fun get(id: Long): DownloadTask?
 
+    /** The saved files of a post in their order. */
+    suspend fun ofPost(platform: Platform, postId: String): List<DownloadTask>
+
+    /** What is known about the saved files, by their addresses. */
+    suspend fun origins(): Map<String, Origin>
+
+    /** Whatever happens to the files with these media [keys]. */
+    fun watch(keys: Collection<String>): Flow<List<DownloadTask>>
+
+    /** Saved from [from] until before [to], oldest first. */
+    suspend fun savedBetween(from: Long, to: Long): List<DownloadTask>
+
     /** Accents and capitals in [query] make no difference. */
     fun history(query: String, platform: Platform?): Flow<List<DownloadTask>>
+
+    /** Addresses of the saved files that have [query] in their caption, the name of their page or their own. */
+    suspend fun filesWith(query: String): Set<String>
+
+    /** The hashtags of the saved files and how many have them, the most frequent first. */
+    suspend fun hashtags(): List<Pair<String, Int>>
 
     /** Addresses of the saved files the person likes. */
     val favourites: Flow<Set<String>>
@@ -84,11 +109,32 @@ interface DownloadRepository {
     suspend fun pauseAll()
     suspend fun resumeAll()
 
+    /** Gives up what is paused, and forgets what was given up before. */
+    suspend fun cancelPaused()
+
     /** Another try for everything that may work the next time. */
     suspend fun retryFailed()
     suspend fun remove(task: DownloadTask, deleteFile: Boolean)
-    /** The saved files at [uris] were deleted: they count as not downloaded again. */
-    suspend fun forgetFiles(uris: List<String>)
+    /**
+     * Deletes the saved files at [uris], into Android's trash where the phone has one. They are not downloaded again unless somebody asks for them.
+     * Returns those that could not be deleted.
+     */
+    suspend fun throwAway(uris: Collection<String>): Set<String>
+
+    /** What [throwAway] has deleted last, as long as [restore] can bring it back and nobody has called [settle]. */
+    val thrown: StateFlow<Set<String>>
+    fun settle()
+
+    /** Takes files out of the trash again. Returns those that stay there. */
+    suspend fun restore(uris: Collection<String>): Set<String>
+
+    /** Returns those that could not be deleted. */
+    suspend fun deleteForGood(uris: Collection<String>): Set<String>
+
+    /** Goes up whenever the app has deleted something or brought it back. */
+    val galleryChanges: StateFlow<Int>
+
+    /** Empties the list. What it said about the files that are still here is kept. */
     suspend fun clearHistory()
 }
 
@@ -130,6 +176,9 @@ interface SettingsRepository {
 
 interface AccountRepository {
     val accounts: Flow<List<Account>>
+
+    /** The platforms that are left alone for a while because they asked for it, and until when. That moment may have passed already. */
+    val resting: Flow<Map<Platform, Long>>
 
     /** Saves the session the user just created in the login page. False when there is no session yet. */
     suspend fun captureLogin(platform: Platform): Boolean

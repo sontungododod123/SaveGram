@@ -3,4 +3,16 @@
     <style name="Theme.SaveGram" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/window</item>
     </style>
+
+    <!-- What Android shows until the app has drawn its first picture. MainActivity changes to the theme above. -->
+    <style name="Theme.SaveGram.Start">
+        <item name="android:windowBackground">@drawable/start</item>
+    </style>
+
+    <!-- ShareActivity: only its card can be seen, and that moves by itself. -->
+    <style name="Theme.SaveGram.Card">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

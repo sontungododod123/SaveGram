@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.WebView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.children
 import kotlinx.coroutines.flow.first
@@ -47,10 +49,11 @@ class AppSmokeTest {
         appears(R.string.library_empty)
         tab(R.string.tab_settings)
         // Not a dialog with a text field: at phone size the test framework itself re-measures those forever.
-        compose.onNodeWithText(text(R.string.theme)).performScrollTo().performClick()
+        // Asked directly: scrolled into view it lies under the dock, where a finger would first scroll on.
+        compose.onNodeWithText(text(R.string.theme)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText(text(R.string.cancel)).performClick()
         compose.onNodeWithText(text(R.string.about_text)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.update_check)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.update_check)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText(text(R.string.update_version, BuildConfig.VERSION_NAME)).assertIsDisplayed()
     }
 

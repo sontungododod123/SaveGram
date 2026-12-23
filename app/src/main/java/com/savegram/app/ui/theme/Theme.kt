@@ -1,5 +1,7 @@
 package com.savegram.app.ui.theme
 
+import android.content.Context
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,17 +11,25 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.savegram.app.domain.model.Accent
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.ThemeMode
@@ -121,12 +131,60 @@ val SaveGramShapes = Shapes(
 )
 
 /** A coloured block with white text. The two other colours show at the edges of the mark on it. */
-data class Field(val base: Color, val first: Color, val second: Color)
+data class Field(val base: Color, val first: Color, val second: Color) {
+    /** For what lies on the block and can be used. Darker, as white words on a lighter colour could not be read; on black there is only lighter. */
+    val quiet: Color get() = (if (base.luminance() < 0.02f) Color.White else Color.Black).copy(alpha = 0.2f).compositeOver(base)
+}
+
+/** What an accent changes in the colours of the app. */
+private class Tones(val primary: Color, val onPrimary: Color, val container: Color, val onContainer: Color) {
+    fun on(scheme: ColorScheme, other: Tones) = scheme.copy(
+        primary = primary, onPrimary = onPrimary, primaryContainer = container, onPrimaryContainer = onContainer, inversePrimary = other.primary,
+    )
+}
+
+private class Look(val field: Field, val light: Tones, val dark: Tones) {
+    constructor(base: Long, first: Long, second: Long, soft: Long, onSoft: Long, bright: Long, onBright: Long, deep: Long, onDeep: Long) : this(
+        Field(Color(base), Color(first), Color(second)), Tones(Color(base), Color.White, Color(soft), Color(onSoft)),
+        Tones(Color(bright), Color(onBright), Color(deep), Color(onDeep)),
+    )
+}
+
+/** Every pair of colours that carries words was checked for a contrast of at least 4.5, see ThemeTest. */
+private val LOOKS = mapOf(
+    Accent.VIOLET to Look(0xFF5B2BE0, 0xFFFF4D8D, 0xFFFF7A45, 0xFFE9E2FF, 0xFF1E0061, 0xFFBCA5FF, 0xFF22006B, 0xFF3B1A9E, 0xFFEAE3FF),
+    Accent.LAGOON to Look(0xFF006C72, 0xFFFFC53D, 0xFFFF6B5E, 0xFFC9F3F2, 0xFF002022, 0xFF5FD8DC, 0xFF00373A, 0xFF00494D, 0xFFCFF6F6),
+    Accent.FOREST to Look(0xFF1A7035, 0xFFFFD23F, 0xFF5CE1E6, 0xFFD3F5D6, 0xFF00210B, 0xFF83DA93, 0xFF00391A, 0xFF0B5127, 0xFFD7F7DA),
+    Accent.EMBER to Look(0xFFB3400B, 0xFFFFD23F, 0xFF8FE3FF, 0xFFFFE0D2, 0xFF380D00, 0xFFFFB596, 0xFF561F00, 0xFF7A2C06, 0xFFFFE3D8),
+    Accent.PLUM to Look(0xFF8E1F86, 0xFFFFA23F, 0xFF4DD7FF, 0xFFFFD9F7, 0xFF37003A, 0xFFFFABF1, 0xFF560054, 0xFF731A6E, 0xFFFFDCF8),
+    Accent.NIGHT to Look(0xFF26307F, 0xFF4DD7FF, 0xFFFF5C8A, 0xFFDEE1FF, 0xFF00105B, 0xFFBAC3FF, 0xFF0D1A68, 0xFF2C3585, 0xFFE0E3FF),
+)
+
+/** The app's own block in the chosen colour. */
+val LocalOwnField = staticCompositionLocalOf { LOOKS.getValue(Accent.VIOLET).field }
+
+/** The colours of [platform], or the app's own while it is not known or there are several. */
+@Composable
+fun fieldOf(platform: Platform?): Field = if (platform == null) LocalOwnField.current else Brand.field(platform, MaterialTheme.colorScheme.isDark)
+
+/** For the choice in the settings. [context] is asked for the colours of the wallpaper. */
+fun Accent.field(context: Context): Field = look(context).field
+
+val Accent.available: Boolean get() = this != Accent.PHONE || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+private fun Accent.look(context: Context): Look {
+    if (this != Accent.PHONE || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return LOOKS[this] ?: LOOKS.getValue(Accent.VIOLET)
+    val light = dynamicLightColorScheme(context)
+    val dark = dynamicDarkColorScheme(context)
+    fun ColorScheme.tones() = Tones(primary, onPrimary, primaryContainer, onPrimaryContainer)
+    return Look(Field(light.primary, dark.tertiary, dark.primary), light.tones(), dark.tones())
+}
 
 object Brand {
-    /** The colours of [platform], or the app's own while it is not known or there are several. */
-    fun field(platform: Platform?, dark: Boolean): Field = when (platform) {
-        null -> Field(Color(0xFF5B2BE0), Color(0xFFFF4D8D), Color(0xFFFF7A45))
+    /** The block of the app's icon, whatever colour the app has. */
+    val icon = LOOKS.getValue(Accent.VIOLET).field
+
+    fun field(platform: Platform, dark: Boolean): Field = when (platform) {
         // On a black screen a black block would not be seen.
         Platform.TIKTOK -> Field(if (dark) Color(0xFF1C1B22) else Color.Black, Color(0xFF25F4EE), Color(0xFFFE2C55))
         Platform.INSTAGRAM -> Field(Color(0xFFD0216B), Color(0xFFFFB03A), Color(0xFF7B2FF2))
@@ -162,13 +220,16 @@ val ColorScheme.isDark: Boolean
     get() = surface.luminance() < 0.5f
 
 @Composable
-fun SaveGramTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun SaveGramTheme(mode: ThemeMode, accent: Accent = Accent.VIOLET, content: @Composable () -> Unit) {
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colors = if (dark) Dark else Light
+    val context = LocalContext.current
+    // The wallpaper can change while the app is open; Android then makes the activity anew.
+    val look = remember(accent, context) { accent.look(context) }
+    val colors = remember(look, dark) { if (dark) look.dark.on(Dark, look.light) else look.light.on(Light, look.dark) }
     val activity = LocalActivity.current
     val view = LocalView.current
     // The app theme may differ from the system's, so the bar icons have to follow the app. Screens that are coloured at the
@@ -187,6 +248,5 @@ fun SaveGramTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         typography = SaveGramTypography,
         shapes = SaveGramShapes,
         motionScheme = MotionScheme.expressive(),
-        content = content,
-    )
+    ) { CompositionLocalProvider(LocalOwnField provides look.field, content = content) }
 }

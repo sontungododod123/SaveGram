@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.savegram.app.BuildConfig
 import com.savegram.app.domain.Plan
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.plan
@@ -26,19 +27,25 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** How looking for new posts ended: [problem] is what a platform answered instead, [pages] how many have something new. */
-data class CheckResult(val problem: ErrorKind?, val pages: Int)
+data class CheckResult(val problem: ErrorKind?, val pages: Int) {
+    /** Without a login only the stories are missing. What was found matters more then. */
+    val minor get() = pages > 0 && (problem == ErrorKind.LOGIN_REQUIRED || problem == ErrorKind.LOGGED_OUT)
+}
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val downloads: DownloadRepository,
     private val settings: SettingsRepository,
-    accounts: AccountRepository,
+    private val people: AccountRepository,
     private val pinned: PageRepository,
 ) : ViewModel() {
     private fun <T> Flow<T>.shown(first: T) = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), first)
 
     val searches = settings.settings.map { it.searches }.shown(emptyList())
-    val accounts = accounts.accounts.shown(emptyList())
+    val accounts = people.accounts.shown(emptyList())
+
+    /** Platforms that are left alone for a while, and until when. */
+    val resting = people.resting.shown(emptyMap())
 
     /** What stands in the field for links. */
     var text by mutableStateOf("")
@@ -67,13 +74,19 @@ class HomeViewModel @Inject constructor(
     /** Which page is looked at and how many there are, while looking for new posts. */
     val checking = MutableStateFlow<Pair<Int, Int>?>(null)
 
-    /** Shown once by the screen, which sets it back to null. */
+    /** Told once by the screen, which sets it back to null. Only what stands in the way stays until the next try. */
     val checked = MutableStateFlow<CheckResult?>(null)
     private var check: Job? = null
 
     fun pauseAll() = viewModelScope.launch { downloads.pauseAll() }
     fun resumeAll() = viewModelScope.launch { downloads.resumeAll() }
     fun retryFailed() = viewModelScope.launch { downloads.retryFailed() }
+    fun cancelPaused() = viewModelScope.launch { downloads.cancelPaused() }
+
+    /** Whether to tell what this version brought. 0 is not known yet, see SaveGramApp. */
+    val news = settings.settings.map { it.newsSeen in 1 until BuildConfig.VERSION_CODE }.shown(false)
+
+    fun newsRead() = viewModelScope.launch { settings.update { it.copy(newsSeen = BuildConfig.VERSION_CODE) } }
     fun remember(links: List<String>) {
         used = true
         viewModelScope.launch { settings.update { it.withSearches(links) } }
@@ -92,24 +105,32 @@ class HomeViewModel @Inject constructor(
 
     /** Starts looking for new posts, or stops it. */
     fun toggleCheck() {
-        if (check?.isActive == true) check?.cancel()
+        // Cancelled, it still waits for the answer that is on its way.
+        if (check?.isCompleted == false) check?.cancel()
         else look { onPage ->
             val problem = pinned.check(settings.settings.first().checkStories, onPage)
             checked.value = CheckResult(problem?.kind, pinned.pages.first().count { it.fresh + it.freshStories > 0 })
         }
     }
 
+    /** What kept the [plan] from holding everything that is new. */
+    val incomplete = MutableStateFlow<ErrorKind?>(null)
+
     /** Asks whether everything new on the pinned pages should be downloaded. */
     fun planNews() {
-        if (check?.isActive == true) return
+        if (check?.isCompleted == false) return
         look { onPage ->
             val news = pinned.news(onPage)
             if (news.problem != null && news.posts.isEmpty()) checked.value = CheckResult(news.problem.kind, 0)
-            else plan.value = downloads.plan(news.posts, settings.settings.first())
+            else {
+                incomplete.value = news.problem?.kind
+                plan.value = downloads.plan(news.posts, settings.settings.first())
+            }
         }
     }
 
     private fun look(block: suspend (onPage: (Int, Int) -> Unit) -> Unit) {
+        checked.value = null
         check = viewModelScope.launch {
             try {
                 block { done, of -> checking.value = done + 1 to of }

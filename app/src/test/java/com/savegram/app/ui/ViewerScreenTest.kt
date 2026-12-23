@@ -72,7 +72,7 @@ class ViewerScreenTest {
         override val favourites = liked
         override suspend fun favour(uri: String, on: Boolean) { liked.value = if (on) liked.value + uri else liked.value - uri }
         override suspend fun find(uri: String): DownloadTask? = null
-        override suspend fun forgetFiles(uris: List<String>) { forgotten += uris }
+        override suspend fun throwAway(uris: Collection<String>): Set<String> = emptySet<String>().also { forgotten += uris }
         override suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int = requests.size.also { asked += requests }
     }
     private val settings = object : SettingsRepository by unused() {
@@ -136,11 +136,8 @@ class ViewerScreenTest {
     @Test fun aFileCanBeDeletedAndTheNextOneTakesItsPlace() {
         Robolectric.buildContentProvider(LibraryTest.Gallery::class.java).create("media")
         show(Preview("content://media/7", MediaType.IMAGE), Preview("content://media/8", MediaType.IMAGE))
-        compose.onNodeWithText(text(R.string.delete)).performClick()
-        compose.onNodeWithText(text(R.string.cancel)).performClick()
         compose.onNodeWithText("1 / 2").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.delete)).performClick()
-        compose.onNode(hasText(text(R.string.delete)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); forgotten.isNotEmpty() }
         compose.waitForIdle()
         assertEquals(listOf("content://media/7"), forgotten)
@@ -169,7 +166,6 @@ class ViewerScreenTest {
         compose.runOnUiThread { go.viewer(listOf(7, 8).map { Preview("content://media/$it", MediaType.IMAGE) }, "content://media/7") }
         fun delete(done: Int) {
             compose.onNodeWithText(text(R.string.delete)).performClick()
-            compose.onNode(hasText(text(R.string.delete)) and hasAnyAncestor(isDialog())).performClick()
             compose.waitUntil(10_000) { compose.waitForIdle(); forgotten.size == done }
             compose.waitForIdle()
         }
@@ -197,8 +193,8 @@ class ViewerScreenTest {
 
     @Test fun thingsCanBeMadeOfAVideo() {
         show(Preview("content://media/gone", MediaType.VIDEO, mime = "video/mp4"))
-        compose.onNodeWithText(text(R.string.wallpaper)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.tools)).performClick()
+        compose.onNodeWithText(text(R.string.wallpaper)).assertDoesNotExist()
         listOf(R.string.cut_title, R.string.sound_title, R.string.save_frame).forEach { compose.onNodeWithText(text(it)).assertIsDisplayed() }
         compose.onNodeWithText(text(R.string.sound_title)).performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); ShadowToast.getTextOfLatestToast() != null }
@@ -208,7 +204,8 @@ class ViewerScreenTest {
 
     @Test fun aPictureCanBecomeTheWallpaper() {
         show(Preview("content://media/7", MediaType.IMAGE, mime = "image/jpeg"), Preview("content://media/gone", MediaType.VIDEO))
-        compose.onNodeWithText(text(R.string.tools)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.tools)).performClick()
+        compose.onNodeWithText(text(R.string.cut_title)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.wallpaper)).performClick()
         val attach = shadowOf(compose.activity).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
         assertEquals(Intent.ACTION_ATTACH_DATA to "image/jpeg", attach.action to attach.type)

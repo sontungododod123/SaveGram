@@ -31,6 +31,7 @@ import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.domain.start
+import com.savegram.app.domain.words
 import com.savegram.app.ui.LibraryTest.Gallery
 import com.savegram.app.ui.LibraryTest.Row
 import java.io.ByteArrayInputStream
@@ -95,7 +96,7 @@ class DownloadRepositoryTest {
         fileName = "$post.jpg",
     )
 
-    private suspend fun rows() = dao.history(null, 100).first().reversed().map { it.postId to it.status }
+    private suspend fun rows() = dao.history("", null, 100).first().reversed().map { it.postId to it.status }
 
     @Test fun whatWasPickedByHandGoesFirst() = runBlocking {
         assertEquals(3, downloads.enqueue(listOf("page1", "page2", "page3").map(::request), skipExisting = true))
@@ -112,7 +113,7 @@ class DownloadRepositoryTest {
     }
 
     @Test fun askingAgainGoesOnWithWhatWasPausedAndReplacesWhatFailed() = runBlocking {
-        dao.insert(listOf(row("paused", PAUSED), row("failed", FAILED), row("stopped", CANCELED), row("saved", DONE)))
+        dao.insert(listOf(row("paused", PAUSED), row("failed", FAILED), row("stopped", CANCELED), row("saved", DONE, "content://media/external/images/media/1")))
         assertEquals("a page leaves the paused one alone", 2, downloads.enqueue(listOf("paused", "failed", "stopped", "saved").map(::request), skipExisting = true))
         assertEquals(listOf("paused" to PAUSED, "saved" to DONE, "failed" to QUEUED, "stopped" to QUEUED), rows())
         assertEquals(2, downloads.enqueue(listOf("paused", "saved").map(::request), skipExisting = false))
@@ -155,7 +156,10 @@ class DownloadRepositoryTest {
     }
 
     @Test fun theHistoryIsSearchedWithoutAccents() = runBlocking {
-        dao.insert(listOf(row("a", DONE).copy(caption = "Trời ĐẸP quá"), row("b", DONE).copy(username = "Le_Anh"), row("c", DONE).copy(fileName = "TikTok_x.mp4")))
+        dao.insert(
+            listOf(row("a", DONE).copy(caption = "Trời ĐẸP quá"), row("b", DONE).copy(username = "Le_Anh"), row("c", DONE).copy(fileName = "TikTok_x.mp4"))
+                .map { it.copy(words = words(it.username, it.caption, it.fileName)) },
+        )
         suspend fun found(query: String) = downloads.history(query, null).first().joinToString("") { it.postId }
         assertEquals(listOf("a", "a", "b", "", "c", "cba"), listOf("dep", "Đẹp", "le_a", "lexa", "tiktok_", "").map { found(it) })
         assertEquals("", downloads.history("dep", Platform.TIKTOK).first().joinToString { it.postId })
@@ -165,7 +169,7 @@ class DownloadRepositoryTest {
         listOf("content://a", "content://b").forEach { downloads.favour(it, true) }
         downloads.favour("content://a", true)
         assertEquals(setOf("content://a", "content://b"), downloads.favourites.first())
-        downloads.forgetFiles(listOf("content://a"))
+        downloads.deleteForGood(listOf("content://a"))
         assertEquals(setOf("content://b"), downloads.favourites.first())
         downloads.favour("content://b", false)
         assertEquals(emptySet<String>(), downloads.favourites.first())

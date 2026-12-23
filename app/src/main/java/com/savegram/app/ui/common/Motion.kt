@@ -8,6 +8,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.LinearEasing
@@ -17,6 +18,7 @@ import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -64,7 +66,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** All timings and spring physics of the app. */
+/** All timings and spring physics of the app, except for the way into it and out of it, see [Curtain]. */
 object Motion {
     private const val ARRIVE_MS = 260
     private const val APPEAR_MS = 160
@@ -95,6 +97,11 @@ object Motion {
     val pictureOut: ExitTransition = fadeOut(tween(LEAVE_MS, delayMillis = LEAVE_MS))
     val barIn: EnterTransition = slideInVertically(arrive()) { it } + fadeIn(tween(APPEAR_MS))
     val barOut: ExitTransition = slideOutVertically(tween(APPEAR_MS)) { it } + fadeOut(tween(LEAVE_MS))
+    /** A card from the lower edge. */
+    val sheetIn: EnterTransition = slideInVertically(tween(320, easing = Decelerate)) { it }
+    val sheetOut: ExitTransition = slideOutVertically(tween(200)) { it }
+    val railIn: EnterTransition = slideInHorizontally(arrive()) { -it } + fadeIn(tween(APPEAR_MS))
+    val railOut: ExitTransition = slideOutHorizontally(tween(APPEAR_MS)) { -it } + fadeOut(tween(LEAVE_MS))
 
     val revealIn: EnterTransition = expandVertically(tween(220, easing = Decelerate)) + fadeIn(tween(180))
     val revealOut: ExitTransition = shrinkVertically(tween(180)) + fadeOut(tween(120))
@@ -123,6 +130,26 @@ object Motion {
         4f at 170
         -2f at 230
     }
+
+    /** The light in the dock: one end sets off, the other catches up. */
+    val lead: FiniteAnimationSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 900f)
+    val follow: FiniteAnimationSpec<Float> = spring(dampingRatio = 0.86f, stiffness = 340f)
+    val still: FiniteAnimationSpec<Float> = snap()
+
+    /** A saved picture on its way into the library. */
+    val flight: FiniteAnimationSpec<Float> = tween(520, easing = CubicBezierEasing(0.4f, 0.1f, 0.6f, 1f))
+
+    /** A bar growing under the finger. */
+    val grow: FiniteAnimationSpec<Dp> = spring(dampingRatio = 0.6f, stiffness = 800f)
+
+    /** A card thrown out of the window. */
+    val throwOut: FiniteAnimationSpec<Offset> = tween(220, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.6f))
+
+    /** For something that arrives and comes to rest. */
+    val settle: Easing = Decelerate
+
+    /** One step of a clock that runs out. */
+    val tick: FiniteAnimationSpec<Float> = tween(90, easing = LinearEasing)
 
     private const val ENTRANCE_STEP_MS = 35
     private const val ENTRANCE_ROWS = 8
@@ -169,7 +196,11 @@ fun rememberEntrance(): Entrance {
 /** Row number [index] of the list that [entrance] belongs to. It starts with the first row, however long loading took. */
 @Composable
 fun Modifier.arriving(entrance: Entrance, index: Int): Modifier {
-    LaunchedEffect(entrance) { entrance.begin() }
+    val curtain = LocalCurtain.current
+    LaunchedEffect(entrance) {
+        curtain.opened() // nobody would see it before
+        entrance.begin()
+    }
     return graphicsLayer {
         val progress = entrance.progress(index)
         alpha = progress

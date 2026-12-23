@@ -2,4 +2,6 @@
 <resources>
     <!-- "surface" of the theme, for the moment before Compose draws. -->
     <color name="window">#FFFFFF</color>
+    <!-- Brand.field of the theme. -->
+    <color name="brand">#5B2BE0</color>
 </resources>

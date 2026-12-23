@@ -102,6 +102,7 @@ import coil3.request.ImageRequest
 import com.savegram.app.R
 import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.model.ErrorKind
+import com.savegram.app.domain.model.LOGIN_HELPS
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.ui.theme.Brand
@@ -141,7 +142,7 @@ fun platformIcon(platform: Platform): ImageVector = when (platform) {
 @Composable
 fun BrandLogoBadge(size: Dp = 44.dp, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Brand.field(null, dark = false).base),
+        modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Brand.icon.base),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Default.Download, null, Modifier.size(size * 0.56f), tint = Color.White)
@@ -253,7 +254,7 @@ fun ErrorView(
                 Text(stringResource(kind.text), style = MaterialTheme.typography.bodyMedium)
             }
             if (retryAt > 0) Countdown(retryAt, Modifier.padding(start = 36.dp))
-            val login = onLogin.takeIf { kind == ErrorKind.LOGIN_REQUIRED || kind == ErrorKind.LOGGED_OUT }
+            val login = onLogin.takeIf { kind in LOGIN_HELPS }
             if ((onRetry != null && kind != ErrorKind.PRIVATE) || login != null) {
                 FlowRow(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (login != null) {
@@ -376,13 +377,16 @@ fun MediaThumb(model: Any?, type: MediaType, modifier: Modifier = Modifier, badg
     }
 }
 
+/** Whether what the app deletes can be brought back: Android has a trash from version 11 on. */
+val canTakeBack: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
 @Composable
-fun ConfirmDelete(count: Int, bytes: Long, onClose: () -> Unit, onDelete: () -> Unit) {
+fun ConfirmDelete(count: Int, bytes: Long, forgiving: Boolean, onClose: () -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(pluralStringResource(R.plurals.delete_title, count, count)) },
-        text = { Text(stringResource(R.string.delete_text, context.size(bytes))) },
+        text = { Text(stringResource(if (forgiving) R.string.delete_text_back else R.string.delete_text, context.size(bytes))) },
         confirmButton = {
             TextButton({ onClose(); onDelete() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text(stringResource(R.string.delete))
@@ -398,6 +402,9 @@ fun duration(seconds: Int): String? =
 
 fun date(epochSeconds: Long): String? = if (epochSeconds <= 0) null else
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()))
+
+/** Hours and minutes, the way the phone writes them. */
+fun Context.clock(millis: Long): String = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(millis))
 
 /** The unit stays on the line of its number. */
 fun Context.size(bytes: Long): String = Formatter.formatShortFileSize(this, bytes).replace(' ', '\u00A0')
@@ -445,10 +452,10 @@ fun Context.openLink(url: String) {
     }
 }
 
-fun Context.shareFile(uri: Uri, mime: String) {
-    val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    startActivity(Intent.createChooser(send, null))
-}
+fun shareIntent(uri: Uri, mime: String): Intent =
+    Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+fun Context.shareFile(uri: Uri, mime: String) = startActivity(Intent.createChooser(shareIntent(uri, mime), null))
 
 /** Android refuses requests that are too long, and other apps rarely take more. */
 const val MAX_SHARED = 100
@@ -459,6 +466,18 @@ fun Context.shareFiles(files: List<Pair<Uri, String>>) {
     val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(kinds.singleOrNull()?.let { "$it/*" } ?: "*/*")
         .putParcelableArrayListExtra(Intent.EXTRA_STREAM, files.mapTo(ArrayList()) { it.first }).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     startActivity(Intent.createChooser(send, null))
+}
+
+/** Copies what belongs to a post, as most apps leave out the words that come with a file, and then hands the [files] on. */
+fun Context.repost(files: List<Pair<Uri, String>>, caption: String, author: String) {
+    copy(listOf(caption, getString(R.string.repost_credit, author)).filter { it.isNotBlank() }.joinToString("\n\n"))
+    toast(R.string.repost_done)
+    shareFiles(files)
+}
+
+fun Context.editElsewhere(uri: Uri, mime: String) {
+    val edit = Intent(Intent.ACTION_EDIT).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    startActivity(Intent.createChooser(edit, null))
 }
 
 /** Lets the person choose which app makes the picture the wallpaper. */

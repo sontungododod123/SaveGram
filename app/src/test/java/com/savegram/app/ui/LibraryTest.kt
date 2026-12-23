@@ -8,6 +8,8 @@ import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
@@ -19,15 +21,18 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.net.toUri
+import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.NavController
 import com.savegram.app.R
 import com.savegram.app.data.download.LibraryFile
 import com.savegram.app.data.download.MediaSaver
 import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.repository.DownloadRepository
+import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.fakeImages
 import com.savegram.app.ui.library.LibraryScreen
@@ -64,10 +69,26 @@ class LibraryTest {
     private val liked = MutableStateFlow(emptySet<String>())
     private val downloads = object : DownloadRepository by unused() {
         override val downloadedKeys = MutableStateFlow(emptySet<String>())
+        override suspend fun savedSince(millis: Long) = 0
         override val favourites = liked
-        override suspend fun forgetFiles(uris: List<String>) { gone += uris }
+        override val galleryChanges = MutableStateFlow(0)
+        override suspend fun filesWith(query: String) = captions.filterValues { query in it }.keys
+        override suspend fun hashtags() = listOf("#space" to 2)
+        override suspend fun throwAway(uris: Collection<String>): Set<String> {
+            val refused = uris.filterTo(mutableSetOf()) { it.substringAfterLast('/').toInt() in Gallery.locked }
+            gone += uris - refused
+            Gallery.rows.removeAll { row -> (uris - refused).any { it.endsWith("/${row.id}") } }
+            galleryChanges.value++
+            return refused
+        }
     }
-    private val settings = object : SettingsRepository by unused() { override val settings = flowOf(AppSettings()) }
+    private val captions = mutableMapOf<String, String>()
+    private val stored = MutableStateFlow(AppSettings())
+    private val settings = object : SettingsRepository {
+        override val settings = stored
+        override suspend fun update(change: (AppSettings) -> AppSettings) { stored.value = change(stored.value) }
+    }
+    private val pages = object : PageRepository by unused() { override val pages = flowOf(emptyList<PinnedPage>()) }
     private inline fun <reified T> unused(): T =
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} not expected") } as T
 
@@ -108,7 +129,7 @@ class LibraryTest {
 
     private fun text(id: Int) = compose.activity.getString(id)
     private fun open(): LibraryViewModel {
-        val vm = LibraryViewModel(MediaSaver(compose.activity, settings), downloads)
+        val vm = LibraryViewModel(MediaSaver(compose.activity, settings), downloads, settings, pages, SavedStateHandle())
         compose.setContent { SaveGramTheme(ThemeMode.LIGHT) { LibraryScreen(Navigator(NavController(compose.activity)), vm) } }
         until { vm.files.value != null }
         compose.waitForIdle()
@@ -128,7 +149,7 @@ class LibraryTest {
         val vm = open()
         assertEquals(listOf(Platform.INSTAGRAM, Platform.INSTAGRAM, Platform.TIKTOK), vm.files.value!!.map { it.platform })
         compose.onNodeWithContentDescription("one.jpg").assertDoesNotExist()
-        compose.onNodeWithText("2 file, 6,0\u00A0kB", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("6,0\u00A0kB, 2 file", substring = true).assertIsDisplayed()
         compose.onNodeWithText("@nasa").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("one.jpg").assertIsDisplayed()
@@ -189,9 +210,7 @@ class LibraryTest {
 
         Gallery.locked = setOf(2)
         compose.onNodeWithContentDescription(text(R.string.delete)).performClick()
-        assertEquals("only after the question", 3, Gallery.rows.size)
-        compose.onNodeWithText(text(R.string.delete)).performClick()
-        until { vm.files.value!!.size == 2 }
+        until { vm.files.value!!.size == 2 && vm.files.value!!.any { it.name == "two.jpg" } }
         assertEquals("the locked one is still there and still counts as downloaded", listOf(2, 3), Gallery.rows.map { it.id })
         assertEquals(listOf("content://media/external/images/media/1"), gone)
         assertEquals(emptySet<Uri>(), vm.selected.value)
@@ -221,16 +240,20 @@ class LibraryTest {
         assertEquals("three.mp4" to 9_000L, saver.find(video)!!.let { it.name to it.size })
     }
 
-    class Row(val id: Int, val kind: String, val path: String, val addedAt: Long, val size: Long)
+    class Row(val id: Int, val kind: String, val path: String, val addedAt: Long, val size: Long, var trashed: Boolean = false)
 
     /** As much of Android's gallery as the app talks to. */
     class Gallery : ContentProvider() {
         override fun onCreate() = true
-        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor = list(uri, projection, trashed = false)
+        override fun query(uri: Uri, projection: Array<String>?, extras: Bundle?, signal: CancellationSignal?): Cursor =
+            list(uri, projection, extras?.getInt(MediaStore.QUERY_ARG_MATCH_TRASHED) == MediaStore.MATCH_ONLY)
+
+        private fun list(uri: Uri, projection: Array<String>?, trashed: Boolean): Cursor {
             val columns = projection!!
             val id = uri.lastPathSegment!!.toIntOrNull()
             return MatrixCursor(columns).apply {
-                rows.filter { it.kind == uri.pathSegments[1] && (id == null || it.id == id) }.forEach { row ->
+                rows.filter { it.kind == uri.pathSegments[1] && (id == null || it.id == id) && it.trashed == trashed }.forEach { row ->
                     addRow(
                         columns.map {
                             when (it) {
@@ -259,6 +282,11 @@ class LibraryTest {
             )
         override fun getType(uri: Uri) = "image/jpeg"
         override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 1
+        override fun update(uri: Uri, values: ContentValues?, extras: Bundle?): Int {
+            val id = uri.lastPathSegment!!.toInt()
+            if (id in locked) throw SecurityException("not yours")
+            return rows.filter { it.id == id }.onEach { it.trashed = values!!.getAsInteger(MediaStore.MediaColumns.IS_TRASHED) == 1 }.size
+        }
 
         companion object {
             var rows = mutableListOf<Row>()

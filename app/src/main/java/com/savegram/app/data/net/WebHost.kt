@@ -35,6 +35,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -67,7 +68,8 @@ class WebHost @Inject constructor(
     val needsUser: StateFlow<Boolean> = _needsUser
 
     // Touched on the main thread only.
-    private var container: ViewGroup? = null
+    private val containers = LinkedHashSet<ViewGroup>()
+    private val container: ViewGroup? get() = containers.lastOrNull()
     @Volatile private var feed: Feed? = null
     private var abandoned = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -76,15 +78,36 @@ class WebHost @Inject constructor(
     /** Pages whose browser process has died, mostly for lack of memory while the app was in the background. They never answer again. */
     private val dead: MutableSet<WebView> = Collections.newSetFromMap(WeakHashMap())
 
-    /** [view] lies under the app's own UI: a WebView that is not attached to a window never renders or scrolls. */
+    /** Answers of the pages are unpacked here, one after the other, so that their order is kept. */
+    private val reader = Dispatchers.Default.limitedParallelism(1)
+
+    /** Whether the browser engine has been loaded. The first time that keeps the main thread busy for a good while. */
+    private var started = false
+
+    /** Somebody is logging in. All pages share their cookies, so the others have to wait. */
+    private val login = MutableStateFlow(false)
+
+    fun beginLogin() {
+        login.value = true
+        closeFeed() // the login page starts without cookies, and an open list could not go on without its own
+    }
+
+    fun endLogin() {
+        login.value = false
+    }
+
+    /**
+     * [view] lies under the UI of a window: a WebView that is not attached to one never renders or scrolls. Of several windows the one that was
+     * attached last is in front.
+     */
     fun attach(view: ViewGroup) {
-        container = view
+        containers -= view
+        containers += view
     }
 
     fun detach(view: ViewGroup) {
-        if (container !== view) return
-        closeFeed()
-        container = null
+        if (feed?.web?.parent === view) closeFeed()
+        containers -= view
     }
 
     /** The person closed the verification page. */
@@ -261,7 +284,7 @@ class WebHost @Inject constructor(
                 runCatching {
                     CookieManager.getInstance().apply {
                         removeAllCookies {
-                            runCatching { flush() }
+                            this@WebHost.flush()
                             if (done.isActive) done.resume(Unit)
                         }
                     }
@@ -285,6 +308,7 @@ class WebHost @Inject constructor(
     private suspend fun <T> onMain(block: suspend () -> T): T {
         withContext(Dispatchers.IO) { accounts.accounts } // first read decrypts a file
         return mutex.withLock {
+            login.first { !it }
             withContext(Dispatchers.Main) {
                 idle?.cancel()
                 feed?.web?.onResume()
@@ -334,12 +358,9 @@ class WebHost @Inject constructor(
     /** Result of a script that returns text or null. */
     private suspend fun evaluate(web: WebView, script: String): String? {
         checkAlive(web)
-        return suspendCancellableCoroutine { done ->
-            web.evaluateJavascript(script) {
-                val text = runCatching { Json.parseToJsonElement(it).jsonPrimitive }.getOrNull()
-                if (done.isActive) done.resume(text?.takeIf { t -> t.isString }?.content)
-            }
-        }
+        val answer = suspendCancellableCoroutine<String?> { done -> web.evaluateJavascript(script) { if (done.isActive) done.resume(it) } }
+        if (answer == null || answer == "null") return null
+        return withContext(Dispatchers.Default) { runCatching { Json.parseToJsonElement(answer).jsonPrimitive }.getOrNull()?.takeIf { it.isString }?.content }
     }
 
     private fun checkAlive(web: WebView) {
@@ -369,6 +390,10 @@ class WebHost @Inject constructor(
         ) {
             throw AppException(ErrorKind.VERIFY, "Android System WebView is too old")
         }
+        if (!started) {
+            delay(ENGINE_MS) // the screen that asks for this is still sliding in, and would stop on its way
+            started = true
+        }
         // An open list goes on with the cookies its page was given, so another page opened meanwhile leaves them alone.
         if (feed == null) clearCookies()
         syncSession(platform)
@@ -392,14 +417,16 @@ class WebHost @Inject constructor(
         }
         val origins = setOf(platform.homeUrl.removeSuffix("/"))
         WebViewCompat.addWebMessageListener(web, "SaveGram", origins) { _, message, _, isMainFrame, _ ->
-            val json = parseJsonObject(message.data.orEmpty())
-            val body = json.str("b")
-            if (isMainFrame && platform == Platform.FACEBOOK) {
-                AppLog.d("web", "answer: ${body?.length ?: 0} characters, wanted: ${body != null && wanted("", body)}")
+            val text = message.data.orEmpty()
+            if (isMainFrame) scope.launch(reader) {
+                val json = parseJsonObject(text)
+                val body = json.str("b")
+                val wants = !body.isNullOrBlank() && wanted(json.str("u").orEmpty(), body)
+                if (platform == Platform.FACEBOOK) AppLog.d("web", "answer: ${body?.length ?: 0} characters, wanted: $wants")
+                if (tiktok) AppLog.d("web", "list ${json.str("u")?.substringBefore('?')}: ${body?.length ?: 0} characters")
+                // TikTok answers a visitor it takes for a robot with nothing at all. That is no list, so the wait goes on.
+                if (wants) bodies.trySend(body)
             }
-            if (isMainFrame && tiktok) AppLog.d("web", "list ${json.str("u")?.substringBefore('?')}: ${body?.length ?: 0} characters")
-            // TikTok answers a visitor it takes for a robot with nothing at all. That is no list, so the wait goes on.
-            if (isMainFrame && !body.isNullOrBlank() && wanted(json.str("u").orEmpty(), body)) bodies.trySend(body)
         }
         WebViewCompat.addDocumentStartJavaScript(web, WATCH_LISTS, origins)
         container?.addView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -410,12 +437,16 @@ class WebHost @Inject constructor(
     }
 
     private fun close(web: WebView) {
+        dead += web // whoever still waits for an answer would never get one
         (web.parent as? ViewGroup)?.removeView(web)
         web.stopLoading()
         web.destroy()
-        if (feed == null) {
-            runCatching { CookieManager.getInstance().apply { removeAllCookies(null); flush() } }
-        }
+        if (feed == null && !login.value) runCatching { CookieManager.getInstance().removeAllCookies { flush() } }
+    }
+
+    /** Waits until the cookies are stored, so not on the main thread. */
+    private fun flush() {
+        scope.launch(Dispatchers.IO) { runCatching { CookieManager.getInstance().flush() } }
     }
 
     private fun platformAllowedDomains(platform: Platform): Set<String> = when (platform) {
@@ -456,6 +487,7 @@ class WebHost @Inject constructor(
 
     private companion object {
         const val PAGE_TIMEOUT_MS = 20_000L
+        const val ENGINE_MS = 320L
         const val FEED_PAUSE_MS = 5_000L
         const val FEED_CLOSE_MS = 10 * 60_000L
         const val USER_TIMEOUT_MS = 5 * 60_000L

@@ -8,6 +8,7 @@ import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.domain.words
 import java.io.InputStream
 import java.io.OutputStream
 import javax.inject.Inject
@@ -44,7 +45,7 @@ class Backup @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     suspend fun write(to: OutputStream) = withContext(Dispatchers.IO) {
-        val files = downloads.finished().map { it.copy(url = "", audioUrl = null, thumbnailUrl = null, outputUri = null) }
+        val files = downloads.finished().map { it.copy(url = "", audioUrl = null, thumbnailUrl = null, outputUri = null, words = null) }
         json.encodeToStream(Content(1, settings.settings.first(), pages.all().first(), files), to)
     }
 
@@ -54,7 +55,7 @@ class Backup @Inject constructor(
      */
     suspend fun read(from: InputStream): Restored = withContext(Dispatchers.IO) {
         val content = json.decodeFromStream<Content>(from)
-        settings.update { now -> content.settings.copy(debugLog = now.debugLog, searches = now.searches).withSearches(content.settings.searches) }
+        settings.update { now -> content.settings.copy(debugLog = now.debugLog, searches = now.searches, newsSeen = now.newsSeen, earlierFolders = now.earlierFolders + now.folder).withSearches(content.settings.searches) }
 
         val free = PinnedPage.MAX - pages.count()
         // The name becomes part of an address that is opened with the person's account.
@@ -64,7 +65,8 @@ class Backup @Inject constructor(
         val known = downloads.knownKeys().toSet()
         val here = saver.library().associate { it.name to it.uri.toString() }
         val newFiles = content.files.filter { it.mediaKey !in known }.map {
-            it.copy(id = 0, status = DownloadStatus.DONE, error = null, url = "", audioUrl = null, thumbnailUrl = null, outputUri = here[it.fileName], ahead = false)
+            it.copy(id = 0, status = DownloadStatus.DONE, error = null, url = "", audioUrl = null, thumbnailUrl = null, outputUri = here[it.fileName], ahead = false,
+                thrown = it.thrown && it.fileName !in here, words = words(it.username, it.caption, it.fileName))
         }
         newFiles.chunked(200).forEach { downloads.insert(it) }
         Restored(newPages.size, newFiles.size)

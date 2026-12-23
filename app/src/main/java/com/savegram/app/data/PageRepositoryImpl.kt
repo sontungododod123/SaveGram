@@ -54,7 +54,9 @@ class PageRepositoryImpl @Inject constructor(private val dao: PageDao, private v
 
     override suspend fun news(onPage: (done: Int, of: Int) -> Unit): News {
         val waiting = pages.first().filter { it.fresh + it.freshStories > 0 }
-        val problem = look(waiting.filter { it.key !in looks }, stories = waiting.any { it.freshStories > 0 }, onPage)
+        // Looked at since without the stories, it has to be asked for them again.
+        val unknown = waiting.filter { page -> looks[page.key].let { it == null || (page.freshStories > 0 && it.stories == null) } }
+        val problem = look(unknown, stories = waiting.any { it.freshStories > 0 }, onPage)
         return News(pages.first().flatMap { page -> looks[page.key]?.run { page.newIn(posts) + page.newStories(stories.orEmpty()) }.orEmpty() }, problem)
     }
 
@@ -62,7 +64,8 @@ class PageRepositoryImpl @Inject constructor(private val dao: PageDao, private v
         val look = looks[page.key] ?: return@forEach
         // A page that was opened since has been seen in a later state than this.
         val seen = if (page.fresh > 0) page.visited(look.posts) else page
-        dao.update(if (page.freshStories > 0) seen.visitedStories(look.stories.orEmpty()) else seen)
+        // What could not be read has not been fetched either, so it stays new.
+        dao.update(if (page.freshStories > 0 && look.stories != null) seen.visitedStories(look.stories) else seen)
     }
 
     private suspend fun look(pages: List<PinnedPage>, stories: Boolean, onPage: (done: Int, of: Int) -> Unit): AppException? {

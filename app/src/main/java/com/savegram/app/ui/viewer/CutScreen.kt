@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
@@ -47,6 +49,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -188,30 +191,42 @@ fun CutScreen(go: Navigator, moving: Boolean, vm: CutViewModel = hiltViewModel()
             IconButton(go::back) { Icon(Icons.Default.Close, stringResource(R.string.close), tint = Color.White) }
             Text(stringResource(R.string.cut_title), Modifier.padding(start = 4.dp).semantics { heading() }, Color.White, style = MaterialTheme.typography.titleLarge)
         }
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (!moving) AndroidView(
-                { playerView(it).apply { this.player = player; useController = false; keepScreenOn = true } },
-                Modifier.fillMaxSize().clickable(onClickLabel = stringResource(R.string.play_pause)) { if (player.isPlaying) player.pause() else player.play() },
-            )
-            if (frames == null) CircularProgressIndicator(color = Color.White)
+        val picture = @Composable { modifier: Modifier ->
+            Box(modifier, contentAlignment = Alignment.Center) {
+                if (!moving) AndroidView(
+                    { playerView(it).apply { this.player = player } },
+                    Modifier.fillMaxSize().clickable(onClickLabel = stringResource(R.string.play_pause)) { if (player.isPlaying) player.pause() else player.play() },
+                )
+                if (frames == null) CircularProgressIndicator(color = Color.White)
+            }
         }
-        frames?.let { all ->
-            val range = maxOf(from, all.starts.first())..minOf(to, all.length)
-            CutControls(
-                all, strip, range, { position }, saving,
-                onRange = { new ->
-                    player.pause()
-                    player.isScrubbingModeEnabled = true
-                    player.seekTo((if (new.first != range.first) new.first else new.last - 1) / 1000)
-                    from = new.first
-                    to = new.last
-                },
-                onDone = {
-                    player.isScrubbingModeEnabled = false
-                    player.seekTo(from / 1000)
-                    player.play()
-                },
-            ) { vm.save(range) }
+        val controls = @Composable {
+            frames?.let { all ->
+                val range = maxOf(from, all.starts.first())..minOf(to, all.length)
+                CutControls(
+                    all, strip, range, { position }, saving,
+                    onRange = { new ->
+                        player.pause()
+                        player.isScrubbingModeEnabled = true
+                        player.seekTo((if (new.first != range.first) new.first else new.last - 1) / 1000)
+                        from = new.first
+                        to = new.last
+                    },
+                    onDone = {
+                        player.isScrubbingModeEnabled = false
+                        player.seekTo(from / 1000)
+                        player.play()
+                    },
+                ) { vm.save(range) }
+            }
+        }
+        // One below the other, nothing would be left for the video in a low window.
+        if (LocalConfiguration.current.screenHeightDp < 480) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            picture(Modifier.weight(1f).fillMaxHeight())
+            Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { controls() }
+        } else {
+            picture(Modifier.weight(1f).fillMaxWidth())
+            controls()
         }
     }
 }

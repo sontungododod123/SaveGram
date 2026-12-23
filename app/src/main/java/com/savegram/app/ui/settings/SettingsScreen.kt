@@ -7,8 +7,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,12 +24,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddBox
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HighQuality
@@ -41,6 +52,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
@@ -51,6 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,11 +76,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -87,6 +108,7 @@ import com.savegram.app.data.log.AppLog
 import com.savegram.app.data.update.AppUpdater
 import com.savegram.app.data.update.CheckResult
 import com.savegram.app.domain.FileNamer
+import com.savegram.app.domain.model.Accent
 import com.savegram.app.domain.model.Account
 import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.Platform
@@ -96,13 +118,17 @@ import com.savegram.app.domain.repository.AccountRepository
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.offerTile
+import com.savegram.app.ui.LocalDockRoom
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.BrandLogoBadge
+import com.savegram.app.ui.common.LocalFlood
 import com.savegram.app.ui.common.PartTitle
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.shareFile
 import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.theme.Brand
+import com.savegram.app.ui.theme.available
+import com.savegram.app.ui.theme.field
 import com.savegram.app.ui.theme.isDark
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -246,7 +272,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
         vm.message.value = null
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = LocalDockRoom.current)) {
         Text(
             stringResource(R.string.tab_settings),
             Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
@@ -264,7 +290,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
                         },
                         leadingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                RadioButton(account.active, { vm.activate(account) })
+                                RadioButton(account.active, { vm.activate(account) }, Modifier.semantics { contentDescription = account.username })
                                 RowIcon(platformIcon(platform), accent)
                             }
                         },
@@ -310,12 +336,14 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
         }
 
         Section(R.string.section_look) {
+            AccentSetting(s.accent) { v -> vm.update { it.copy(accent = v) } }
             ChoiceSetting(
                 R.string.theme,
                 s.theme,
                 listOf(ThemeMode.SYSTEM to R.string.theme_system, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark),
                 Icons.Default.Palette,
             ) { v -> vm.update { it.copy(theme = v) } }
+            Toggle(R.string.curtain, R.string.curtain_hint, s.curtain, Icons.Default.AutoAwesome) { v -> vm.update { it.copy(curtain = v) } }
             val language = if (AppCompatDelegate.getApplicationLocales().toLanguageTags().startsWith("en")) "en" else "vi"
             ChoiceSetting(R.string.language, language, listOf("vi" to R.string.lang_vi, "en" to R.string.lang_en), Icons.Default.Language) {
                 AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(it))
@@ -364,21 +392,82 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
     }
 }
 
+/** A symbol on a round ground, in the colour of the app or of the platform it stands for. */
 @Composable
-private fun RowIcon(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Icon(icon, null, Modifier.size(24.dp), tint)
+private fun RowIcon(icon: ImageVector, tint: Color = Color.Unspecified) {
+    val own = tint == Color.Unspecified
+    val ground = if (own) MaterialTheme.colorScheme.primaryContainer else tint.copy(alpha = 0.12f)
+    Box(Modifier.size(40.dp).background(ground, CircleShape), Alignment.Center) { Icon(icon, null, Modifier.size(21.dp), if (own) MaterialTheme.colorScheme.onPrimaryContainer else tint) }
+}
 
 @Composable
-private fun Section(title: Int, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(bottom = 8.dp)) {
+private fun Section(title: Int, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(bottom = 4.dp)) {
     PartTitle(stringResource(title))
-    Column(content = content)
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) { Column(Modifier.padding(vertical = 6.dp), content = content) }
 }
+
+/** Every colour as it will look: the block, and at its edges the two that belong to it. */
+@Composable
+private fun AccentSetting(value: Accent, onChange: (Accent) -> Unit) {
+    val context = LocalContext.current
+    val flood = LocalFlood.current
+    Column(Modifier.padding(top = 10.dp, bottom = 6.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            RowIcon(Icons.Default.Colorize)
+            Column {
+                Text(stringResource(R.string.accent), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(value.label), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(
+            Modifier.selectableGroup().horizontalScroll(rememberScrollState()).padding(start = 66.dp, end = 12.dp, top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Accent.entries.filter { it.available }.forEach { accent ->
+                val field = remember(accent, context) { accent.field(context) }
+                val name = stringResource(accent.label)
+                val on = accent == value
+                var place by remember { mutableStateOf(Offset.Zero) }
+                val size = animateDpAsState(if (on) 40.dp else 32.dp, label = "accent")
+                Box(
+                    Modifier.size(52.dp).onGloballyPositioned { place = it.boundsInRoot().center }.clip(CircleShape)
+                        .selectable(on, role = Role.RadioButton) { if (!on) flood.start(place, field) { onChange(accent) } }.semantics { contentDescription = name }
+                        .drawBehind {
+                            val radius = size.value.toPx() / 2
+                            val shift = Offset(3.dp.toPx(), 1.2.dp.toPx())
+                            drawCircle(field.first, radius, center - shift)
+                            drawCircle(field.second, radius, center + shift)
+                            drawCircle(field.base, radius)
+                        },
+                    Alignment.Center,
+                ) {
+                    if (on) Icon(Icons.Default.Check, null, Modifier.size(20.dp), Color.White)
+                    else if (accent == Accent.PHONE) Icon(Icons.Default.Wallpaper, null, Modifier.size(16.dp), Color.White)
+                }
+            }
+        }
+    }
+}
+
+private val Accent.label: Int
+    get() = when (this) {
+        Accent.VIOLET -> R.string.accent_violet
+        Accent.LAGOON -> R.string.accent_lagoon
+        Accent.FOREST -> R.string.accent_forest
+        Accent.EMBER -> R.string.accent_ember
+        Accent.PLUM -> R.string.accent_plum
+        Accent.NIGHT -> R.string.accent_night
+        Accent.PHONE -> R.string.accent_phone
+    }
 
 @Composable
 private fun Item(
     title: String,
     hint: String?,
     icon: ImageVector,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tint: Color = Color.Unspecified,
     onClick: () -> Unit,
 ) = ListItem(
     headlineContent = { Text(title) },
@@ -393,8 +482,8 @@ private fun Toggle(title: Int, hint: Int?, value: Boolean, icon: ImageVector, on
     headlineContent = { Text(stringResource(title)) },
     supportingContent = hint?.let { { Text(stringResource(it)) } },
     leadingContent = { RowIcon(icon) },
-    trailingContent = { Switch(value, onChange) },
-    modifier = Modifier.clickable { onChange(!value) },
+    trailingContent = { Switch(value, null) },
+    modifier = Modifier.toggleable(value, role = Role.Switch, onValueChange = onChange),
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 )
 
@@ -414,9 +503,10 @@ private fun SliderSetting(
         supportingContent = {
             Column {
                 if (hint != null) Text(stringResource(hint))
+                val name = stringResource(title, live.roundToInt())
                 // Saved on release only: every change of the parallel downloads restarts the download worker.
                 Slider(
-                    live, { live = it }, valueRange = range.first.toFloat()..range.last.toFloat(), steps = range.last - range.first - 1,
+                    live, { live = it }, Modifier.semantics { contentDescription = name }, valueRange = range.first.toFloat()..range.last.toFloat(), steps = range.last - range.first - 1,
                     onValueChangeFinished = { onChange(live.roundToInt()) },
                 )
             }
@@ -454,12 +544,12 @@ private fun <T> ChoiceSetting(title: Int, value: T, options: List<Pair<T, Int>>,
         onDismissRequest = { open = false },
         title = { Text(stringResource(title)) },
         text = {
-            Column {
+            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
                 options.forEach { (option, label) ->
                     ListItem(
                         headlineContent = { Text(stringResource(label)) },
                         leadingContent = { RadioButton(option == value, null) },
-                        modifier = Modifier.clickable { open = false; onChange(option) },
+                        modifier = Modifier.selectable(option == value, role = Role.RadioButton) { open = false; onChange(option) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }

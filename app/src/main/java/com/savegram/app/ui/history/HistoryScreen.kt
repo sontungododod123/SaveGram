@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import com.savegram.app.R
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.DownloadRepository
+import com.savegram.app.ui.LocalDockRoom
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.Motion
@@ -53,9 +55,11 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 
@@ -66,8 +70,9 @@ class HistoryViewModel @Inject constructor(downloads: DownloadRepository) : View
     val queue = downloads.queue
     val actions = TaskActions(viewModelScope, downloads)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val tasks = combine(query, platform, ::Pair)
+    // Every letter is a look through the whole list.
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    val tasks = combine(query.debounce { if (it.isEmpty()) 0L else 200L }, platform, ::Pair)
         .flatMapLatest { (q, p) -> downloads.history(q.trim().removePrefix("@"), p) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
@@ -88,7 +93,7 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
     val entrance = rememberEntrance()
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 20.dp),
+        contentPadding = PaddingValues(bottom = LocalDockRoom.current + 16.dp),
     ) {
         item {
             Column(Modifier.padding(top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -107,7 +112,9 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
                 }
             }
         }
-        if (tasks?.isEmpty() == true) item { EmptyView(R.string.history_empty, icon = Icons.Outlined.History) }
+        if (tasks?.isEmpty() == true) item {
+            if (query.isBlank() && platform == null) EmptyView(R.string.history_empty, icon = Icons.Outlined.History) else EmptyView(R.string.library_no_match, icon = Icons.Outlined.SearchOff)
+        }
         var before = 0
         days.forEach { (day, list) ->
             val first = before

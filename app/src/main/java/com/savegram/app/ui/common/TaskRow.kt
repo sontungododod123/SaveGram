@@ -39,11 +39,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -80,7 +83,11 @@ class TaskActions(private val scope: CoroutineScope, private val downloads: Down
 }
 
 @Composable
-fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, onOpen: (uri: String) -> Unit, modifier: Modifier = Modifier) {
+fun TaskRow(
+    task: DownloadTask, progress: Progress?, actions: TaskActions, onOpen: (uri: String) -> Unit, modifier: Modifier = Modifier,
+    /** Told where the picture is in the window. */
+    onPlace: ((Rect) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val done = task.status == DownloadStatus.DONE && task.outputUri != null
@@ -103,7 +110,7 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, onOpe
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TaskPicture(task, progress, Modifier.sharedMedia(task.outputUri.takeIf { done }))
+        TaskPicture(task, progress, Modifier.then(if (onPlace == null) Modifier else Modifier.onGloballyPositioned { onPlace(it.boundsInRoot()) }).sharedMedia(task.outputUri.takeIf { done }))
 
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("@${task.username}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -132,7 +139,8 @@ fun TaskRow(task: DownloadTask, progress: Progress?, actions: TaskActions, onOpe
                     Text(
                         text,
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
+                        // What went wrong ends with what can be done about it.
+                        maxLines = if (state == DownloadStatus.FAILED) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                         color = when (state) {
                             DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
@@ -226,7 +234,7 @@ private fun TaskMenu(task: DownloadTask, done: Boolean, actions: TaskActions) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    if (asking) ConfirmDelete(1, task.totalBytes, { asking = false }) { actions.remove(task, deleteFile = true) }
+    if (asking) ConfirmDelete(1, task.totalBytes, forgiving = false, { asking = false }) { actions.remove(task, deleteFile = true) }
     Box {
         IconButton({ open = true }) {
             Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -240,7 +248,7 @@ private fun TaskMenu(task: DownloadTask, done: Boolean, actions: TaskActions) {
             if (task.caption.isNotBlank()) item(R.string.copy_caption) { context.copy(task.caption) }
             if (task.status == DownloadStatus.DONE) item(R.string.download_again) { actions.resume(task) }
             item(R.string.remove_entry) { actions.remove(task, deleteFile = false) }
-            if (done) item(R.string.delete_file) { asking = true }
+            if (done) item(R.string.delete_file) { if (canTakeBack) actions.remove(task, deleteFile = true) else asking = true }
         }
     }
 }

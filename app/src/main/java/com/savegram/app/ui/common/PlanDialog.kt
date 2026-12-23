@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -32,10 +34,14 @@ import com.savegram.app.R
 import com.savegram.app.domain.Plan
 import com.savegram.app.domain.bytes
 import com.savegram.app.domain.files
+import com.savegram.app.domain.model.ErrorKind
 
-/** Asks before anything starts. [onConfirm] is told whether files that were deleted from the phone are wanted again. */
+/**
+ * Asks before anything starts. [onConfirm] is told whether files that were deleted from the phone are wanted again. [problem] is why there may be more than
+ * what was found.
+ */
 @Composable
-fun ConfirmPlan(plan: Plan, onClose: () -> Unit, onConfirm: (again: Boolean) -> Unit) {
+fun ConfirmPlan(plan: Plan, onClose: () -> Unit, problem: ErrorKind? = null, onConfirm: (again: Boolean) -> Unit) {
     val context = LocalContext.current
     var again by remember(plan) { mutableStateOf(false) }
     val chosen = remember(plan, again) { if (again) plan.requests + plan.again else plan.requests }
@@ -44,8 +50,9 @@ fun ConfirmPlan(plan: Plan, onClose: () -> Unit, onConfirm: (again: Boolean) -> 
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.confirm_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (problem != null) Text(stringResource(R.string.plan_incomplete) + " " + stringResource(problem.text), color = MaterialTheme.colorScheme.error)
+                if (count > 0 || problem == null) Text(
                     if (count == 0) stringResource(R.string.confirm_nothing)
                     else pluralStringResource(R.plurals.confirm_text, count, count, context.size(chosen.bytes)),
                 )

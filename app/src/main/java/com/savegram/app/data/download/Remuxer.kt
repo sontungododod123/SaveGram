@@ -47,6 +47,9 @@ object Remuxer {
     fun join(context: Context, video: File, sound: File, output: File) =
         copy(context, listOf(Input(Uri.fromFile(video), PICTURES), Input(Uri.fromFile(sound), SOUND)), output)
 
+    /** Only the pictures of [video]. */
+    fun silent(context: Context, video: Uri, output: File) = copy(context, listOf(Input(video, PICTURES)), output)
+
     /** Only the sound of [video]. */
     fun sound(context: Context, video: Uri, output: File) {
         if (!hasSound(context, video)) throw AppException(ErrorKind.NO_AUDIO)

@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.util.LruCache
 import com.savegram.app.data.db.DownloadDao
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.domain.link.LinkParser
@@ -16,12 +17,14 @@ import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Progress
 import com.savegram.app.domain.model.QueueSnapshot
 import com.savegram.app.domain.model.WHOLE_POST
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.domain.words
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -44,6 +47,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,11 +75,24 @@ class DownloadEngine @Inject constructor(
     private val _state = MutableStateFlow(QueueSnapshot())
     val state: StateFlow<QueueSnapshot> = _state
 
+    /** What a post consisted of when it was looked up, and when that was. */
+    private class Look(val posts: List<MediaPost>, val at: Long)
+
+    private val looks = LruCache<LinkTarget, Look>(8)
+    private val asking = Platform.entries.associateWith { Mutex() }
+
+    /** How much room the running files have been promised, by task. */
+    private val promised = HashMap<Long, Long>()
+    private val room = Mutex()
+
     private val finished = AtomicInteger()
     private val failed = AtomicInteger()
 
     /** How many files were saved and how many failed since the last call. */
-    fun takeResults(): Pair<Int, Int> = finished.getAndSet(0) to failed.getAndSet(0)
+    fun takeResults(): Pair<Int, Int> {
+        _state.update { it.copy(done = 0) }
+        return finished.getAndSet(0) to failed.getAndSet(0)
+    }
 
     val isRunning: Boolean get() = turn.isLocked
 
@@ -84,6 +101,12 @@ class DownloadEngine @Inject constructor(
      * until the old one has let go of its files.
      */
     suspend fun drain(): Boolean = turn.withLock { drainQueue() }
+
+    /** The platforms that still want to be left alone. */
+    private fun resting(): Set<Platform> {
+        val now = System.currentTimeMillis()
+        return _state.updateAndGet { state -> if (state.resting.values.all { it > now }) state else state.copy(resting = state.resting.filterValues { it > now }) }.resting.keys
+    }
 
     private suspend fun drainQueue(): Boolean {
         partials.mkdirs()
@@ -98,11 +121,13 @@ class DownloadEngine @Inject constructor(
                     launch {
                         while (!offline.get()) {
                             busy.incrementAndGet()
-                            val task = dao.claimNext()
+                            val resting = resting()
+                            val task = dao.claimNext(resting)
                             if (task == null) {
-                                // Stay around while others work: the user may add more in the meantime.
-                                if (busy.decrementAndGet() == 0) break
-                                delay(500)
+                                // Stay around while others work: the user may add more in the meantime. The same goes for files whose platform rests.
+                                val later = resting.isNotEmpty() && dao.queuedOf(resting) > 0
+                                if (busy.decrementAndGet() == 0 && !later) break
+                                delay(if (later) 2_000 else 500)
                                 continue
                             }
                             // Registered before it starts, so a pause always finds either the job or the changed status.
@@ -126,7 +151,7 @@ class DownloadEngine @Inject constructor(
             }
         } finally {
             jobs.clear()
-            _state.value = QueueSnapshot()
+            _state.update { QueueSnapshot(resting = it.resting, done = it.done) }
             // Stopped from outside, e.g. because the Wi-Fi is gone: what was running waits now, and should say so.
             withContext(NonCancellable) { dao.requeueRunning() }
         }
@@ -140,12 +165,12 @@ class DownloadEngine @Inject constructor(
 
     suspend fun stopAll() = jobs.values.toList().forEach { it.cancelAndJoin() }
 
-    fun discardPartial(id: Long) {
+    suspend fun discardPartial(id: Long): Unit = withContext(Dispatchers.IO) {
         partials.listFiles { _, name -> name.startsWith("$id.") }?.forEach { it.delete() }
     }
 
     /** Deletes the partial files of rows that are finished or gone. They can be as large as the files themselves. */
-    suspend fun removeLeftovers() {
+    suspend fun removeLeftovers(): Unit = withContext(Dispatchers.IO) {
         // Listed before the rows are read, so that a download starting right now is not mistaken for a leftover.
         val files = partials.listFiles().orEmpty()
         val open = dao.openIds().toSet()
@@ -175,6 +200,7 @@ class DownloadEngine @Inject constructor(
             // Once the file goes to the gallery the row must follow, or a late "pause" would save it twice.
             withContext(Dispatchers.IO + NonCancellable) { finish(task, part, sound) }
             finished.incrementAndGet()
+            _state.update { it.copy(done = it.done + 1) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -184,14 +210,43 @@ class DownloadEngine @Inject constructor(
                 dao.leaveRunning(task.id, DownloadStatus.QUEUED, null)
                 return
             }
+            val retryAt = (e as? AppException)?.retryAt ?: 0
+            if (kind == ErrorKind.RATE_LIMITED && retryAt > System.currentTimeMillis()) {
+                // The other files would only be refused as well. They go on when the platform has had its rest.
+                _state.update { it.copy(resting = it.resting + (task.platform to retryAt)) }
+                dao.leaveRunning(task.id, DownloadStatus.QUEUED, null)
+                return
+            }
             AppLog.d("download", "#${task.id} ${task.platform} failed: $kind", e)
             dao.leaveRunning(task.id, DownloadStatus.FAILED, kind)
             failed.incrementAndGet()
+            _state.update { it.copy(done = it.done + 1) }
+            // Only the person can end this, so asking for the others has to wait for them.
+            if (kind == ErrorKind.CHECKPOINT) dao.pauseAll(task.platform)
             // The next file would hit the same wall; keep the queue for when there is space again.
             if (kind == ErrorKind.NO_SPACE) {
                 dao.pauseAll()
                 jobs.forEach { (id, job) -> if (id != task.id) job.cancel() }
             }
+        } finally {
+            withContext(NonCancellable) { room.withLock { promised.remove(task.id) } }
+        }
+    }
+
+    /** Waits until there is room for [bytes] beside what the other running files were promised. */
+    private suspend fun reserve(id: Long, bytes: Long) {
+        while (true) {
+            room.withLock {
+                promised.remove(id)
+                val free = partials.usableSpace
+                // The others only make it less.
+                if (free < bytes) throw AppException(ErrorKind.NO_SPACE)
+                if (free >= promised.values.sum() + bytes) {
+                    promised[id] = bytes
+                    return
+                }
+            }
+            delay(500)
         }
     }
 
@@ -204,8 +259,15 @@ class DownloadEngine @Inject constructor(
         dao.expand(task.id, files)
     }
 
-    private suspend fun post(target: LinkTarget?, task: DownloadTask): MediaPost =
-        media.extract(target ?: throw AppException(ErrorKind.BAD_LINK)).find { it.id == task.postId } ?: throw AppException(ErrorKind.DELETED)
+    /** Looked up once for all files of a post: their links expire together. */
+    private suspend fun post(target: LinkTarget?, task: DownloadTask): MediaPost {
+        target ?: throw AppException(ErrorKind.BAD_LINK)
+        val posts = asking.getValue(task.platform).withLock {
+            looks[target]?.takeIf { System.currentTimeMillis() - it.at < LOOK_MS }?.posts
+                ?: media.extract(target).also { looks.put(target, Look(it, System.currentTimeMillis())) }
+        }
+        return posts.find { it.id == task.postId } ?: throw AppException(ErrorKind.DELETED)
+    }
 
     /** Fetches the file into [part]. Returns the file with the sound if that comes separately. */
     private suspend fun transfer(task: DownloadTask, part: File): File? {
@@ -232,7 +294,7 @@ class DownloadEngine @Inject constructor(
                         total = it
                         dao.setTotal(task.id, it)
                         // Twice the size: the file is copied into the gallery before the partial one goes away. Joining makes one more.
-                        if (partials.usableSpace < it * (if (sound == null) 2 else 3) + SPARE_BYTES) throw AppException(ErrorKind.NO_SPACE)
+                        reserve(task.id, it * (if (sound == null) 2 else 3) + SPARE_BYTES)
                     },
                     onBytes = { read, done, size ->
                         received.addAndGet(read.toLong())
@@ -299,7 +361,9 @@ class DownloadEngine @Inject constructor(
             } catch (e: Exception) {
                 throw if (isNoSpace(e)) e else AppException(ErrorKind.STORAGE, e.message, e)
             }
-            dao.setDone(task.id, saved.name, saved.mime, saved.uri.toString(), file.length(), System.currentTimeMillis())
+            dao.setDone(
+                task.id, saved.name, saved.mime, saved.uri.toString(), file.length(), System.currentTimeMillis(), words(task.username, task.caption, saved.name),
+            )
             discardPartial(task.id)
         } finally {
             made.delete()
@@ -324,5 +388,8 @@ class DownloadEngine @Inject constructor(
     private companion object {
         const val MAX_RETRIES = 4
         const val SPARE_BYTES = 20_000_000L
+
+        /** Signed links live for hours. */
+        const val LOOK_MS = 5 * 60_000L
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +25,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -76,9 +80,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.savegram.app.R
 import com.savegram.app.domain.link.LinkParser
@@ -106,11 +117,14 @@ import com.savegram.app.ui.common.duration
 import com.savegram.app.ui.common.openLink
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
+import com.savegram.app.ui.common.previews
 import com.savegram.app.ui.common.rememberDownloadGate
 import com.savegram.app.ui.common.rememberEntrance
+import com.savegram.app.ui.common.shareFiles
 import com.savegram.app.ui.common.sharedMedia
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.skeleton
+import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.common.toastQueued
 import com.savegram.app.ui.theme.Brand
 import com.savegram.app.ui.theme.isDark
@@ -127,8 +141,20 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
     val dark = MaterialTheme.colorScheme.isDark
 
     val activity = LocalActivity.current
+    val owner = LocalLifecycleOwner.current
+    LifecycleStartEffect(vm) {
+        vm.away = false
+        onStopOrDispose { vm.away = true }
+    }
+    LaunchedEffect(Unit) {
+        val platform = go.loggedIn ?: return@LaunchedEffect
+        if (vm.ui.value.failures.any { platformOf(it.input) == platform }) go.loggedIn = null
+        vm.afterLogin(platform)
+    }
     LaunchedEffect(event) {
         val e = event ?: return@LaunchedEffect
+        // Whoever comes back later would be sent away again.
+        if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
         vm.event.value = null // before anything else, as that can already lead to the next one
         when (e) {
             is ResultEvent.OpenProfile -> go.profile(e.platform, e.username, replace = true)
@@ -137,6 +163,11 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 context.toastQueued(e.count)
                 go.leave("result")
                 if (e.leave) activity?.moveTaskToBack(true)
+            }
+            ResultEvent.AlreadySaved -> {
+                context.toast(R.string.known_title)
+                go.leave("result")
+                activity?.moveTaskToBack(true)
             }
         }
     }
@@ -167,8 +198,9 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 val count = ui.selected.size
                 Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
                     HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    val saved = count == 0 && remember(ui.posts, done) { ui.posts.all { it.savedIn(done) } }
                     MainButton(
-                        if (count > 0 && bytes > 0) stringResource(R.string.download_selected_size, count, context.size(bytes)) else stringResource(R.string.download_selected, count),
+                        if (saved) stringResource(R.string.already_saved) else if (count > 0 && bytes > 0) stringResource(R.string.download_selected_size, count, context.size(bytes)) else stringResource(R.string.download_selected, count),
                         Icons.Default.Download, { gate { vm.download() } }, Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), enabled = count > 0,
                     )
                 }
@@ -188,6 +220,9 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
                 ui.posts.forEach { post ->
                     post(post, ui, done, vm, go, dark, previews, entrance, before)
                     before += post.items.size
+                }
+                items(ui.known, key = { "k${it.target.id}" }, span = { GridItemSpan(maxLineSpan) }) { known ->
+                    KnownCard(known, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) { vm.again(known) }
                 }
                 items(ui.profiles, key = { "p${it.platform}${it.username}" }, span = { GridItemSpan(maxLineSpan) }) { profile ->
                     Surface(
@@ -241,7 +276,36 @@ fun ResultScreen(go: Navigator, vm: ResultViewModel = hiltViewModel()) {
     }
 }
 
-private fun platformOf(input: String) = when {
+/** What is on the phone already, without a question to the site. */
+@Composable
+private fun KnownCard(known: Known, go: Navigator, modifier: Modifier, onAgain: () -> Unit) {
+    val context = LocalContext.current
+    val previews = remember(known) { known.files.previews() }
+    Surface(modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+        Column(Modifier.padding(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Text(stringResource(R.string.known_title), style = MaterialTheme.typography.titleLarge)
+                val first = known.files.first()
+                Text(listOfNotNull("@${first.username}", pluralStringResource(R.plurals.files, known.files.size, known.files.size), date(first.finishedAt / 1000)).joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+            }
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(previews, key = { it.uri }) { file ->
+                    MediaThumb(
+                        file.uri, file.type,
+                        Modifier.sharedMedia(file.uri).size(96.dp, 132.dp).clip(RoundedCornerShape(ThumbCorner)).pressable { go.viewer(previews, file.uri) }.semantics { contentDescription = "@${known.files.first().username}" },
+                    )
+                }
+            }
+            FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ go.viewer(previews, previews[0].uri) }) { Text(stringResource(R.string.view)) }
+                TextButton({ context.shareFiles(previews.map { it.uri.toUri() to (it.mime ?: "*/*") }) }) { Text(stringResource(R.string.share)) }
+                TextButton(onAgain) { Text(stringResource(R.string.known_more)) }
+            }
+        }
+    }
+}
+
+internal fun platformOf(input: String) = when {
     "tiktok" in input -> Platform.TIKTOK
     "facebook" in input || "fb." in input -> Platform.FACEBOOK
     else -> Platform.INSTAGRAM
@@ -295,11 +359,12 @@ private fun LazyGridScope.post(
                     }
                     post.sounds.forEach { choice ->
                         val label = if (choice.extractAudio) R.string.audio_only else R.string.audio_music
+                        val on = choice.key in ui.selected
                         Row(
-                            Modifier.fillMaxWidth().clickable { vm.toggle(choice.key) }.padding(horizontal = 8.dp, vertical = 2.dp),
+                            Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { vm.toggle(choice.key) }.padding(horizontal = 8.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(choice.key in ui.selected, { vm.toggle(choice.key) })
+                            Checkbox(on, null, Modifier.padding(12.dp))
                             Icon(Icons.Default.MusicNote, null, Modifier.size(16.dp).padding(end = 2.dp), tint = MaterialTheme.colorScheme.primary)
                             Text(
                                 stringResource(label) + if (choice.extractAudio && post.items.size > 1) " #${choice.item.index + 1}" else "",
@@ -341,9 +406,9 @@ private fun PostHeader(post: MediaPost, go: Navigator, dark: Boolean) {
             Column(Modifier.weight(1f)) {
                 Text("@${post.username}", color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val about = listOfNotNull(post.displayName.ifBlank { null }, date(post.takenAt)).joinToString(", ")
-                if (about.isNotEmpty()) Text(about, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (about.isNotEmpty()) Text(about, color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Button({ go.profile(post.platform, post.username) }, colors = ButtonDefaults.buttonColors(Color.White.copy(alpha = 0.2f), Color.White), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            Button({ go.profile(post.platform, post.username) }, colors = ButtonDefaults.buttonColors(Brand.field(post.platform, dark).quiet, Color.White), contentPadding = PaddingValues(horizontal = 16.dp)) {
                 Text(stringResource(R.string.whole_page))
             }
         }
@@ -380,6 +445,7 @@ private fun MediaCell(
     val scale by animateFloatAsState(if (selected) 0.94f else 1f, Motion.touch, label = "pickScale")
     val corner = ThumbCorner
     val shape = RoundedCornerShape(corner)
+    val name = item.words()
 
     Box(
         modifier
@@ -390,20 +456,23 @@ private fun MediaCell(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .then(if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .semantics { contentDescription = name }
             .pressable(onClick = onOpen),
     ) {
         MediaThumb(picture ?: item.thumbnail, item.type, Modifier.fillMaxSize(), duration(item.durationSec))
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                .padding(6.dp)
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(if (selected) MaterialTheme.colorScheme.surface else Color.Black.copy(alpha = 0.35f))
-                .clickable {
+                // Larger than what is seen of it, so that a finger finds it.
+                .size(48.dp)
+                .toggleable(selected, remember { MutableInteractionSource() }, null, role = Role.Checkbox) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggle()
-                },
+                }
+                .semantics { contentDescription = name }
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 14.dp)
+                .clip(CircleShape)
+                .background(if (selected) MaterialTheme.colorScheme.surface else Color.Black.copy(alpha = 0.35f)),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(selected, transitionSpec = { Motion.iconIn togetherWith Motion.iconOut }, label = "pick") { on ->
@@ -418,6 +487,17 @@ private fun MediaCell(
         if (done) DoneBadge(Modifier.align(Alignment.TopStart))
     }
 }
+
+/** "Photo 2", for whoever cannot see it. */
+@Composable
+internal fun MediaItem.words(): String = stringResource(
+    when (type) {
+        MediaType.IMAGE -> R.string.post_photo
+        MediaType.VIDEO -> R.string.post_video
+        MediaType.AUDIO -> R.string.post_sound
+    },
+    index + 1,
+)
 
 @Composable
 fun DoneBadge(modifier: Modifier = Modifier) {

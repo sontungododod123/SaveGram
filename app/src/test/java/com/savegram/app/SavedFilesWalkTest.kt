@@ -85,14 +85,13 @@ class SavedFilesWalkTest {
             there(hasContentDescription("@demo"))
             tap(named(R.string.more))
             tap(named(R.string.delete))
-            tap(hasText(text(R.string.delete)) and hasAnyAncestor(isDialog()))
 
             // Nothing is left to be watched and nothing of that page, so it goes all the way back to the albums.
             there(hasText(text(R.string.liked_empty)))
             tap(hasText(text(R.string.filter_liked)))
             there(hasText("@nasa"))
             compose.onNode(hasText("@nasa")).assertIsDisplayed()
-            assertEquals(listOf(1), Gallery.rows.map { row -> row.id })
+            assertEquals(listOf(1), Gallery.rows.filterNot { row -> row.trashed }.map { row -> row.id })
         }
     }
 }

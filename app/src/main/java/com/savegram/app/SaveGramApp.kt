@@ -20,6 +20,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -36,7 +37,15 @@ class SaveGramApp : Application(), Configuration.Provider, SingletonImageLoader.
         super.onCreate()
         AppLog.init(File(filesDir, "logs"))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope.launch(Dispatchers.IO) { client.get() } // takes a while, and the first screen needs it
         scope.launch(Dispatchers.IO) { YtDlpFallbackExtractor.cleanupOrphanedCookieFiles(cacheDir) }
+        scope.launch {
+            // Whoever has just installed the app has nothing to compare it with, so there is no news.
+            if (settings.settings.first().newsSeen == 0) {
+                val app = packageManager.getPackageInfo(packageName, 0)
+                settings.update { it.copy(newsSeen = if (app.firstInstallTime == app.lastUpdateTime) BuildConfig.VERSION_CODE else 1) }
+            }
+        }
         scope.launch {
             settings.settings.collect {
                 AppLog.enabled = it.debugLog

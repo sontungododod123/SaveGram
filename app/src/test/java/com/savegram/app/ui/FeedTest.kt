@@ -18,6 +18,7 @@ import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.Origin
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.repository.DownloadRepository
@@ -27,6 +28,7 @@ import com.savegram.app.ui.theme.SaveGramTheme
 import com.savegram.app.ui.viewer.FeedScreen
 import com.savegram.app.ui.viewer.Preview
 import com.savegram.app.ui.viewer.ViewerViewModel
+import com.savegram.app.ui.viewer.posts
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -50,11 +52,21 @@ class FeedTest {
         override val downloadedKeys = flowOf(emptySet<String>())
         override val favourites = liked
         override suspend fun favour(uri: String, on: Boolean) { liked.value = if (on) liked.value + uri else liked.value - uri }
+        override suspend fun origins() = emptyMap<String, Origin>()
         override suspend fun find(uri: String) = DownloadTask(
             1, "k", Platform.TIKTOK, "user${uri.last()}", "p", 0, MediaType.VIDEO, false, "", "s", null, "Caption ${uri.last()}", 0, 0, DownloadStatus.DONE, outputUri = uri,
         )
     }
     private val settings = object : SettingsRepository by unused() { override val settings = flowOf(AppSettings()) }
+    private fun origin(uri: String, post: String, index: Int, type: MediaType = MediaType.IMAGE) = Origin(uri, Platform.TIKTOK, "demo", post, index, type, 0)
+
+    @Test fun theFilesOfAPostStandBesideEachOther() {
+        val files = listOf("b2", "x", "b1", "cut").map { Preview(it, MediaType.IMAGE) }
+        val origins = listOf(origin("b1", "b", 0), origin("b2", "b", 1), origin("song", "b", 0, MediaType.AUDIO), origin("x", "x", 0)).associateBy { it.outputUri }
+        val posts = posts(files, origins)
+        assertEquals("in their own order, where the first of them was", listOf(listOf("b1", "b2"), listOf("x"), listOf("cut")), posts.map { post -> post.files.map { it.uri } })
+        assertEquals("with the sound that was saved with them", listOf("song", null, null), posts.map { it.sound })
+    }
 
     @Test fun aSwipeLeadsToTheNextVideoAndADoubleTapLikesIt() {
         fakeImages()

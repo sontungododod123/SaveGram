@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -20,13 +19,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +45,7 @@ import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.colorField
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.theme.Brand
-import com.savegram.app.ui.theme.isDark
+import com.savegram.app.ui.theme.fieldOf
 import java.io.File
 
 /** Takes the place of the whole app until the new version is installed. */
@@ -59,7 +57,7 @@ fun UpdateScreen(update: PendingUpdate, onDownload: () -> Unit, onSkip: () -> Un
     val low = LocalConfiguration.current.screenHeightDp < 480
     BarSymbols(top = false, bottom = false)
     val failed = update.step == UpdateStep.BROKEN || update.step == UpdateStep.NO_NETWORK
-    val field = if (failed) Brand.failure else Brand.field(null, MaterialTheme.colorScheme.isDark)
+    val field = if (failed) Brand.failure else fieldOf(null)
     val faint = Color.White.copy(alpha = 0.88f)
     Column(
         Modifier.fillMaxSize().colorField(field, caught = update.step == UpdateStep.READY, place = 0.92f).then(if (low) Modifier.verticalScroll(rememberScrollState()) else Modifier)
@@ -91,10 +89,10 @@ fun UpdateScreen(update: PendingUpdate, onDownload: () -> Unit, onSkip: () -> Un
         when (update.step) {
             UpdateStep.WAITING -> MainButton(stringResource(R.string.update_download, context.size(update.manifest.size)), Icons.Default.Download, onDownload, color = Color.White, onColor = field.base)
             UpdateStep.DOWNLOADING -> {
-                val smooth by animateFloatAsState(update.fraction, Motion.progress, label = "updateProgress")
+                val smooth = animateFloatAsState(update.fraction, Motion.progress, label = "updateProgress")
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${(smooth * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                    LinearProgressIndicator({ smooth }, Modifier.fillMaxWidth().height(8.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.25f), drawStopIndicator = {})
+                    Text("${(update.fraction * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                    LinearWavyProgressIndicator({ smooth.value }, Modifier.fillMaxWidth(), color = Color.White, trackColor = Color.White.copy(alpha = 0.3f))
                 }
             }
             UpdateStep.READY -> MainButton(stringResource(R.string.update_install), Icons.Default.SystemUpdate, { context.install(update.apk) }, color = Color.White, onColor = field.base)

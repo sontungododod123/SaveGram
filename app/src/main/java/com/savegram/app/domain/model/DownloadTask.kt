@@ -10,7 +10,7 @@ enum class DownloadStatus { QUEUED, RUNNING, PAUSED, DONE, FAILED, CANCELED }
 
 /** A row of the download queue. Finished rows double as the history, so there is no second table to keep in sync. */
 @Serializable
-@Entity(tableName = "downloads", indices = [Index("status"), Index("mediaKey")])
+@Entity(tableName = "downloads", indices = [Index("status", "finishedAt"), Index("status", "mediaKey"), Index("mediaKey")])
 data class DownloadTask(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val mediaKey: String,
@@ -40,7 +40,16 @@ data class DownloadTask(
     val variant: String? = null,
     /** Goes before what is waiting already. */
     @ColumnInfo(defaultValue = "0") val ahead: Boolean = false,
+    /** The history was cleared since. The row still knows what the file is, and that it was saved. */
+    @ColumnInfo(defaultValue = "0") val hidden: Boolean = false,
+    /** The person deleted the file in the app. It still counts as saved, or the next look at the whole page would bring it back. */
+    @ColumnInfo(defaultValue = "0") val thrown: Boolean = false,
+    /** What a search goes through: name, caption and file name without accents and capitals. Null until that was worked out. */
+    val words: String? = null,
 )
+
+/** What its download tells about a saved file: which post it belongs to, and which place it has there. */
+data class Origin(val outputUri: String, val platform: Platform, val username: String, val postId: String, val itemIndex: Int, val type: MediaType, val takenAt: Long)
 
 /** A saved file the person likes, by its address in the gallery. */
 @Entity(tableName = "favourites")
@@ -57,4 +66,11 @@ enum class Waiting { NETWORK, WIFI }
 data class QueueSnapshot(
     val progress: Map<Long, Progress> = emptyMap(),
     val bytesPerSecond: Long = 0,
-)
+    /** Platforms that asked to slow down, and when their files go on, in epoch milliseconds. */
+    val resting: Map<Platform, Long> = emptyMap(),
+    /** How many files were saved or given up since the queue was empty the last time. */
+    val done: Int = 0,
+) {
+    /** How much of the queue is done, 0 to 1, with [left] files still to come. Null when there are none. */
+    fun share(left: Int): Float? = if (left == 0) null else ((done + progress.values.sumOf { (it.fraction ?: 0f).toDouble() }) / (done + left)).toFloat().coerceIn(0f, 1f)
+}

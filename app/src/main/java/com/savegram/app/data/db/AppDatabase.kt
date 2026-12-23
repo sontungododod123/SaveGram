@@ -13,13 +13,14 @@ import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Favourite
+import com.savegram.app.domain.model.Origin
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [DownloadTask::class, PinnedPage::class, Favourite::class], version = 5,
-    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4), AutoMigration(4, 5)],
+    entities = [DownloadTask::class, PinnedPage::class, Favourite::class], version = 6,
+    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4), AutoMigration(4, 5), AutoMigration(5, 6)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
@@ -48,8 +49,11 @@ interface PageDao {
     suspend fun delete(platform: Platform, username: String)
 }
 
-/** Where a saved file is. */
+/** Where a saved file is. Null when it was deleted, or when it was only read from a backup. */
 data class SavedAt(val mediaKey: String, val outputUri: String?)
+
+/** A row whose [DownloadTask.words] are still missing. */
+data class Unworded(val id: Long, val username: String, val caption: String, val fileName: String?)
 
 @Dao
 interface DownloadDao {
@@ -83,20 +87,57 @@ interface DownloadDao {
         if (status(id) != DownloadStatus.RUNNING) return
         delete(id)
         val known = knownKeys().toSet()
-        insert(files.filter { it.mediaKey !in known })
+        val new = files.filter { it.mediaKey !in known }
+        deleteFailed(new.map { it.mediaKey })
+        insert(new)
     }
 
-    @Query("SELECT DISTINCT mediaKey FROM downloads WHERE status = 'DONE'")
+    /** Of the files that are on the phone, as far as the app knows. */
+    @Query("SELECT DISTINCT mediaKey FROM downloads WHERE status = 'DONE' AND thrown = 0 AND outputUri IS NOT NULL")
     fun doneKeys(): Flow<List<String>>
+
+    /** The same with those that have been deleted since. */
+    @Query("SELECT DISTINCT mediaKey FROM downloads WHERE status = 'DONE'")
+    suspend fun savedKeys(): List<String>
 
     @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY id")
     suspend fun finished(): List<DownloadTask>
 
-    @Query("SELECT mediaKey, outputUri FROM downloads WHERE status = 'DONE'")
+    @Query("SELECT mediaKey, CASE WHEN thrown THEN NULL ELSE outputUri END AS outputUri FROM downloads WHERE status = 'DONE'")
     suspend fun savedAt(): List<SavedAt>
 
     @Query("DELETE FROM downloads WHERE mediaKey IN (:keys) AND status = 'DONE'")
     suspend fun deleteSaved(keys: List<String>)
+
+    /** The files of one post, the way they were saved. */
+    @Query("SELECT * FROM downloads WHERE platform = :platform AND postId = :postId AND status = 'DONE' AND thrown = 0 AND outputUri IS NOT NULL ORDER BY itemIndex, id")
+    suspend fun ofPost(platform: Platform, postId: String): List<DownloadTask>
+
+    @Query("SELECT outputUri, platform, username, postId, itemIndex, type, takenAt FROM downloads WHERE status = 'DONE' AND thrown = 0 AND outputUri IS NOT NULL")
+    suspend fun origins(): List<Origin>
+
+    @Query("SELECT * FROM downloads WHERE mediaKey IN (:keys) ORDER BY id")
+    fun watch(keys: List<String>): Flow<List<DownloadTask>>
+
+    /** Finished from [from] until before [to], both in milliseconds. */
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND thrown = 0 AND outputUri IS NOT NULL AND finishedAt >= :from AND finishedAt < :to ORDER BY finishedAt")
+    suspend fun savedBetween(from: Long, to: Long): List<DownloadTask>
+
+    @Query("SELECT caption FROM downloads WHERE status = 'DONE' AND thrown = 0 AND outputUri IS NOT NULL AND caption LIKE '%#%'")
+    suspend fun taggedCaptions(): List<String>
+
+    /** [words] as in [DownloadTask.words], ready for LIKE. */
+    @Query("SELECT outputUri FROM downloads WHERE status = 'DONE' AND thrown = 0 AND outputUri IS NOT NULL AND words LIKE '%' || :words || '%' ESCAPE '\\'")
+    suspend fun filesWith(words: String): List<String>
+
+    @Query("SELECT id, username, caption, fileName FROM downloads WHERE words IS NULL LIMIT 500")
+    suspend fun unworded(): List<Unworded>
+
+    @Query("UPDATE downloads SET words = :words WHERE id = :id")
+    suspend fun setWords(id: Long, words: String)
+
+    @Transaction
+    suspend fun setWords(all: List<Pair<Long, String>>) = all.forEach { (id, words) -> setWords(id, words) }
 
     @Query("SELECT uri FROM favourites")
     fun favourites(): Flow<List<String>>
@@ -107,25 +148,37 @@ interface DownloadDao {
     @Query("DELETE FROM favourites WHERE uri IN (:uris)")
     suspend fun unfavour(uris: List<String>)
 
+    /** What is not finished, and for a week what has failed. */
     @Query(
-        """SELECT * FROM downloads ORDER BY
+        """SELECT * FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED')
+           OR (status = 'FAILED' AND createdAt > (CAST(strftime('%s', 'now') AS INTEGER) - 604800) * 1000) ORDER BY
            CASE status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 1 ELSE 2 END,
            CASE WHEN status IN ('QUEUED','PAUSED') THEN -ahead ELSE 0 END,
            CASE WHEN status IN ('QUEUED','PAUSED') THEN id ELSE -id END LIMIT 30""",
     )
     fun recent(): Flow<List<DownloadTask>>
 
-    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND outputUri IS NOT NULL ORDER BY finishedAt DESC, id DESC LIMIT 12")
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND hidden = 0 AND thrown = 0 AND outputUri IS NOT NULL ORDER BY finishedAt DESC, id DESC LIMIT 12")
     fun saved(): Flow<List<DownloadTask>>
 
     @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED','RUNNING')")
     fun left(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM downloads WHERE status = 'DONE' AND thrown = 0 AND finishedAt >= :millis")
+    suspend fun savedSince(millis: Long): Int
+
+    @Query("SELECT COUNT(*) FROM downloads WHERE status = 'QUEUED' AND platform IN (:platforms)")
+    suspend fun queuedOf(platforms: Set<Platform>): Int
+
     @Query("SELECT * FROM downloads WHERE outputUri = :uri AND status = 'DONE' ORDER BY id DESC LIMIT 1")
     suspend fun byFile(uri: String): DownloadTask?
 
-    @Query("SELECT * FROM downloads WHERE (:platform IS NULL OR platform = :platform) ORDER BY id DESC LIMIT :limit")
-    fun history(platform: Platform?, limit: Int): Flow<List<DownloadTask>>
+    /** [words] as in [filesWith]; empty for everything. */
+    @Query(
+        """SELECT * FROM downloads WHERE hidden = 0 AND thrown = 0 AND (:platform IS NULL OR platform = :platform)
+           AND (:words = '' OR words LIKE '%' || :words || '%' ESCAPE '\') ORDER BY id DESC LIMIT :limit""",
+    )
+    fun history(words: String, platform: Platform?, limit: Int): Flow<List<DownloadTask>>
 
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun get(id: Long): DownloadTask?
@@ -136,13 +189,15 @@ interface DownloadDao {
     @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED','RUNNING')")
     suspend fun pending(): Int
 
-    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' ORDER BY ahead DESC, id LIMIT 1")
-    suspend fun nextQueued(): DownloadTask?
+    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' AND platform NOT IN (:resting) ORDER BY ahead DESC, id LIMIT 1")
+    suspend fun nextQueued(resting: Set<Platform>): DownloadTask?
 
+    /** Files of the platforms that are [resting] stay where they are. */
     @Transaction
-    suspend fun claimNext(): DownloadTask? = nextQueued()?.also { setStatus(it.id, DownloadStatus.RUNNING) }
+    suspend fun claimNext(resting: Set<Platform> = emptySet()): DownloadTask? = nextQueued(resting)?.also { setStatus(it.id, DownloadStatus.RUNNING) }
 
-    @Query("UPDATE downloads SET status = :status, error = NULL WHERE id = :id")
+    /** What is saved stays saved: the row on screen is a moment behind this table. */
+    @Query("UPDATE downloads SET status = :status, error = NULL WHERE id = :id AND status != 'DONE'")
     suspend fun setStatus(id: Long, status: DownloadStatus)
 
     /** Somebody wants this one now. */
@@ -155,9 +210,9 @@ interface DownloadDao {
 
     @Query(
         """UPDATE downloads SET status = 'DONE', error = NULL, fileName = :fileName, mime = :mime, outputUri = :uri,
-           totalBytes = :bytes, finishedAt = :now WHERE id = :id""",
+           totalBytes = :bytes, finishedAt = :now, words = :words WHERE id = :id""",
     )
-    suspend fun setDone(id: Long, fileName: String, mime: String, uri: String, bytes: Long, now: Long)
+    suspend fun setDone(id: Long, fileName: String, mime: String, uri: String, bytes: Long, now: Long, words: String)
 
     @Query("UPDATE downloads SET totalBytes = :total WHERE id = :id")
     suspend fun setTotal(id: Long, total: Long)
@@ -172,6 +227,9 @@ interface DownloadDao {
     @Query("UPDATE downloads SET status = 'PAUSED' WHERE status IN ('QUEUED','RUNNING')")
     suspend fun pauseAll()
 
+    @Query("UPDATE downloads SET status = 'PAUSED' WHERE status = 'QUEUED' AND platform = :platform")
+    suspend fun pauseAll(platform: Platform)
+
     @Query("UPDATE downloads SET status = 'QUEUED' WHERE status = 'PAUSED'")
     suspend fun resumeAll()
 
@@ -181,9 +239,35 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: Long)
 
-    @Query("DELETE FROM downloads WHERE outputUri IN (:uris) AND status = 'DONE'")
-    suspend fun deleteFiles(uris: List<String>)
+    /** Takes a saved file out of the history. */
+    @Query("UPDATE downloads SET hidden = 1 WHERE id = :id")
+    suspend fun hide(id: Long)
 
-    @Query("DELETE FROM downloads WHERE status IN ('DONE','FAILED','CANCELED')")
-    suspend fun deleteFinished()
+    /** The files at [uris] were deleted, or are back again. */
+    @Query("UPDATE downloads SET thrown = :thrown WHERE outputUri IN (:uris) AND status = 'DONE'")
+    suspend fun setThrown(uris: List<String>, thrown: Boolean)
+
+    /** Those that are to be downloaded once more. */
+    @Query("DELETE FROM downloads WHERE mediaKey IN (:keys) AND status = 'DONE' AND (thrown = 1 OR outputUri IS NULL)")
+    suspend fun deleteThrown(keys: List<String>)
+
+    @Query("DELETE FROM downloads WHERE status IN ('PAUSED','CANCELED')")
+    suspend fun deletePaused()
+
+    @Query("DELETE FROM downloads WHERE status IN ('FAILED','CANCELED')")
+    suspend fun deleteFailed()
+
+    @Query("UPDATE downloads SET hidden = 1 WHERE status = 'DONE'")
+    suspend fun hideFinished()
+
+    /** Of a file that is gone nothing has to be known any more but that it was here. */
+    @Query("UPDATE downloads SET caption = '', words = '', sourceUrl = '', thumbnailUrl = NULL WHERE status = 'DONE' AND thrown = 1")
+    suspend fun forgetThrown()
+
+    @Transaction
+    suspend fun clearHistory() {
+        deleteFailed()
+        hideFinished()
+        forgetThrown()
+    }
 }

@@ -3,6 +3,7 @@ package com.savegram.app.ui.home
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,11 +33,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Clear
@@ -44,13 +47,19 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HistoryToggleOff
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,19 +69,28 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -93,6 +111,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.savegram.app.BuildConfig
 import com.savegram.app.R
 import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.link.LinkTarget
@@ -104,11 +123,14 @@ import com.savegram.app.domain.model.HOPELESS
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Waiting
+import com.savegram.app.ui.LocalDockRoom
+import com.savegram.app.ui.LocalFlights
 import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.Avatar
 import com.savegram.app.ui.common.ClipReader
 import com.savegram.app.ui.common.ConfirmPlan
 import com.savegram.app.ui.common.EmptyView
+import com.savegram.app.ui.common.LocalCurtain
 import com.savegram.app.ui.common.MainButton
 import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
@@ -119,6 +141,7 @@ import com.savegram.app.ui.common.TaskRow
 import com.savegram.app.ui.common.ThumbCorner
 import com.savegram.app.ui.common.arriving
 import com.savegram.app.ui.common.clipText
+import com.savegram.app.ui.common.clock
 import com.savegram.app.ui.common.colorField
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
@@ -131,7 +154,10 @@ import com.savegram.app.ui.common.text
 import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.common.toastQueued
 import com.savegram.app.ui.theme.Brand
+import com.savegram.app.ui.theme.Field
+import com.savegram.app.ui.theme.fieldOf
 import com.savegram.app.ui.theme.isDark
+import kotlinx.coroutines.delay
 
 private fun link(platform: Platform, name: String) = when (platform) {
     Platform.TIKTOK -> "https://www.tiktok.com/@$name"
@@ -169,9 +195,7 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
 
     fun open(links: List<String>) {
         vm.remember(links)
-        // A profile needs no analysing, so the screen in between is skipped.
-        val only = links.singleOrNull()?.let(LinkParser::parse)
-        if (only is LinkTarget.Profile) go.profile(only.platform, only.username) else go.result(links.joinToString("\n"))
+        go.open(links)
     }
 
     fun submit() {
@@ -194,36 +218,52 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
         invalid = false
     }
 
-    // A finished file leaves the list and joins the pictures. That is felt as well, but not when the screen opens.
-    val finishedAt = saved?.firstOrNull()?.finishedAt ?: 0
+    // A finished file leaves the list, joins the pictures and flies into the library. That is felt as well, but not when the screen opens.
+    val flights = LocalFlights.current
+    val places = remember { HashMap<Long, Rect>() }
     var felt by remember { mutableLongStateOf(Long.MAX_VALUE) }
-    LaunchedEffect(finishedAt, saved == null) {
-        if (finishedAt > felt) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        if (saved != null) felt = finishedAt
+    LaunchedEffect(saved) {
+        val files = saved ?: return@LaunchedEffect
+        val new = files.filter { it.finishedAt > felt }
+        if (new.isNotEmpty()) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        new.forEach { task -> places.remove(task.id)?.let { flights?.start(task.id, task.thumbnailUrl ?: task.outputUri, it) } }
+        felt = maxOf(files.firstOrNull()?.finishedAt ?: 0, felt.takeIf { it != Long.MAX_VALUE } ?: 0)
     }
 
     CheckOutcome(vm)
     val plan by vm.plan.collectAsStateWithLifecycle()
-    plan?.let { ConfirmPlan(it, vm::dismissPlan) { again -> gate { vm.confirmPlan(again) } } }
+    val incomplete by vm.incomplete.collectAsStateWithLifecycle()
+    plan?.let { ConfirmPlan(it, vm::dismissPlan, incomplete) { again -> gate { vm.confirmPlan(again) } } }
     val queued by vm.queued.collectAsStateWithLifecycle()
     LaunchedEffect(queued) {
         queued?.let { context.toastQueued(it) }
         vm.queued.value = null
     }
     val found = remember(text) { find(text) }
-    val field = Brand.field(found?.platform, dark)
+    val field = fieldOf(found?.platform)
+    val curtain = LocalCurtain.current
+    SideEffect {
+        curtain.field = field
+        curtain.caught = found != null
+    }
     val list = rememberLazyListState()
     val entrance = rememberEntrance()
     // The finished ones have their own place, as pictures.
-    val open = remember(recent) { recent.orEmpty().filter { it.status != DownloadStatus.DONE } }
+    val open = recent.orEmpty()
+    val left by vm.filesLeft.collectAsStateWithLifecycle()
+    val news by vm.news.collectAsStateWithLifecycle()
+    val resting by vm.resting.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = LocalDockRoom.current + 16.dp)) {
             item("hero") {
+                // Scrolled away or left, there is nothing for the colour to fold into.
+                DisposableEffect(curtain) { onDispose { curtain.bottom = 0f } }
                 Hero(
-                    text, { vm.text = it; vm.fromClip = false; invalid = false }, found, invalid, vm.fromClip, accounts, go,
-                    Modifier.clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).colorField(field, caught = found != null),
-                    field.base,
+                    text, { vm.text = it; vm.fromClip = false; invalid = false }, found, invalid, vm.fromClip, accounts, resting, go,
+                    Modifier.onGloballyPositioned { curtain.bottom = curtain.place(it).y + it.size.height }
+                        .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).colorField(field, caught = found != null, share = queue.share(left)),
+                    field,
                     onPaste = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val copied = context.clipText().trim()
@@ -236,12 +276,14 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
                 )
             }
 
+            if (news) item("news") { News(vm::newsRead, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
             if (open.isNotEmpty()) {
                 item("open") { OpenTitle(open, vm, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
                 itemsIndexed(open, key = { _, task -> task.id }) { index, task ->
                     TaskRow(
                         task, queue.progress[task.id], vm.actions, {},
                         Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index),
+                        onPlace = { places[task.id] = it },
                     )
                 }
             }
@@ -275,19 +317,24 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
 
 @Composable
 private fun Hero(
-    text: String, onText: (String) -> Unit, found: Found?, invalid: Boolean, fromClip: Boolean, accounts: List<Account>, go: Navigator,
-    modifier: Modifier, ink: Color, onPaste: () -> Unit, onSubmit: () -> Unit,
+    text: String, onText: (String) -> Unit, found: Found?, invalid: Boolean, fromClip: Boolean, accounts: List<Account>, resting: Map<Platform, Long>, go: Navigator,
+    modifier: Modifier, field: Field, onPaste: () -> Unit, onSubmit: () -> Unit,
 ) {
     val low = LocalConfiguration.current.screenHeightDp < LOW
-    // Not see-through: the lines of the mark would run through what is written there.
-    val pane by animateColorAsState(lerp(ink, Color.White, 0.2f), Motion.light, label = "pane")
+    // Not see-through: the lines of the mark would run through what is written there. Read while drawing only, as it changes with every frame.
+    val pane = animateColorAsState(field.quiet, Motion.light, label = "pane")
+    val ink = field.base
     Column(
         modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.app_name), Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleLarge)
-            Platform.entries.forEach { AccountButton(it, accounts.find { account -> account.platform == it && account.active }, pane, go) }
+            val curtain = LocalCurtain.current
+            Text(
+                stringResource(R.string.app_name), Modifier.weight(1f).onGloballyPositioned { curtain.name = curtain.place(it) },
+                color = Color.White, style = MaterialTheme.typography.titleLarge,
+            )
+            Platform.entries.forEach { AccountButton(it, accounts.find { account -> account.platform == it && account.active }, resting[it] ?: 0, { pane.value }, go) }
         }
         val words: @Composable (Modifier) -> Unit = {
             Column(it, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -304,13 +351,13 @@ private fun Hero(
                 }
                 Text(
                     stringResource(if (found == null) R.string.home_intro else if (fromClip) R.string.home_from_clip else R.string.home_ready),
-                    color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall, minLines = if (low) 1 else 2,
+                    color = Color.White, style = MaterialTheme.typography.bodySmall, minLines = if (low) 1 else 2,
                 )
             }
         }
         val entry: @Composable (Modifier) -> Unit = {
             Column(it, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LinkField(text, onText, invalid, pane, onSubmit)
+                LinkField(text, onText, invalid, field.quiet, onSubmit)
                 if (text.isBlank()) MainButton(stringResource(R.string.paste), Icons.Default.ContentPaste, onPaste, color = Color.White, onColor = ink)
                 else MainButton(stringResource(R.string.download), Icons.Default.Download, onSubmit, color = Color.White, onColor = ink)
             }
@@ -362,18 +409,47 @@ private fun LinkField(text: String, onText: (String) -> Unit, invalid: Boolean, 
     )
 }
 
-/** Leads to the login, or to the settings once somebody is logged in. A dot tells the two apart, and its colour whether the login still counts. */
+/**
+ * Leads to the login, or to the settings once somebody is logged in. A dot tells the two apart, and its colour whether the login still counts. While the
+ * platform wants to be left alone until [rest], a ring runs out around it.
+ */
 @Composable
-private fun AccountButton(platform: Platform, account: Account?, pane: Color, go: Navigator) {
+private fun AccountButton(platform: Platform, account: Account?, rest: Long, pane: () -> Color, go: Navigator) {
+    val context = LocalContext.current
+    val now by produceState(System.currentTimeMillis(), rest) {
+        while (value < rest) {
+            delay(5_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    val resting = rest > now
     val label = when {
+        resting -> stringResource(R.string.account_resting, platform.label, context.clock(rest))
         account == null -> stringResource(R.string.login_to, platform.label)
         account.expired -> stringResource(R.string.logged_out_of, platform.label)
         else -> stringResource(R.string.logged_in_as, platform.label, account.username)
     }
-    IconButton({ if (account == null || account.expired) go.login(platform) else go.settings() }) {
-        Box(Modifier.size(38.dp).background(pane, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(platformIcon(platform), label, Modifier.size(19.dp), tint = Color.White)
-            if (account != null) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp).background(pane, CircleShape).padding(1.5.dp).background(if (account.expired) Brand.expired else Brand.online, CircleShape))
+    IconButton({
+        if (resting) context.toast(label)
+        if (account == null || account.expired) go.login(platform) else if (!resting) go.settings()
+    }) {
+        Box(Modifier.size(38.dp).drawBehind {
+            drawCircle(pane())
+            if (!resting) return@drawBehind
+            // Half an hour is the longest rest there is.
+            val line = 2.5.dp.toPx()
+            drawArc(
+                Brand.expired, -90f, 360f * ((rest - now) / 1_800_000f).coerceIn(0.03f, 1f), false, Offset(line / 2, line / 2), Size(size.width - line, size.height - line),
+                style = Stroke(line, cap = StrokeCap.Round),
+            )
+        }, contentAlignment = Alignment.Center) {
+            Icon(platformIcon(platform), label, Modifier.size(19.dp), tint = Color.White.copy(alpha = if (resting) 0.7f else 1f))
+            if (account != null && !resting) Box(
+                Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp).drawBehind {
+                    drawCircle(pane())
+                    drawCircle(if (account.expired) Brand.expired else Brand.online, size.minDimension / 2 - 1.5.dp.toPx())
+                },
+            )
         }
     }
 }
@@ -384,28 +460,82 @@ private fun OpenTitle(open: List<DownloadTask>, vm: HomeViewModel, modifier: Mod
     val left by vm.filesLeft.collectAsStateWithLifecycle()
     val waiting by vm.waiting.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
+    var asking by remember { mutableStateOf(false) }
     val going = open.any { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
     val speed = queue.bytesPerSecond
     val reason = waiting.takeIf { going && speed == 0L }
+    // Only while nothing else is loading either: files of other platforms go on.
+    val rest = queue.resting.entries.firstOrNull { going && queue.progress.isEmpty() && it.value > System.currentTimeMillis() }
     val count = left.coerceAtLeast(1)
-    PartTitle(
-        stringResource(if (going) R.string.part_running else R.string.part_stopped), modifier,
-        note = when {
-            reason == Waiting.WIFI -> stringResource(R.string.waiting_wifi)
-            reason == Waiting.NETWORK -> stringResource(R.string.waiting_network)
-            !going -> null
-            speed > 0 -> pluralStringResource(R.plurals.files_left_speed, count, count, context.size(speed))
-            else -> pluralStringResource(R.plurals.files_left, count, count)
-        },
-        noteColor = if (reason == null) MaterialTheme.colorScheme.onSurfaceVariant else Brand.warningColor(MaterialTheme.colorScheme.isDark),
-    ) {
-        when {
-            going -> TextButton({ vm.pauseAll() }) { Text(stringResource(R.string.pause_all)) }
-            open.any { it.status == DownloadStatus.PAUSED } -> TextButton({ vm.resumeAll() }) { Text(stringResource(R.string.resume_all)) }
-            open.any { it.status == DownloadStatus.FAILED && it.error !in HOPELESS } -> TextButton({ vm.retryFailed() }) { Text(stringResource(R.string.retry_failed)) }
+    Column(modifier) {
+        PartTitle(
+            stringResource(if (going) R.string.part_running else R.string.part_stopped),
+            note = when {
+                reason == Waiting.WIFI -> stringResource(R.string.waiting_wifi)
+                reason == Waiting.NETWORK -> stringResource(R.string.waiting_network)
+                rest != null -> stringResource(R.string.waiting_rest, rest.key.label, context.clock(rest.value))
+                !going -> null
+                speed > 0 -> pluralStringResource(R.plurals.files_left_speed, count, count, context.size(speed))
+                else -> pluralStringResource(R.plurals.files_left, count, count)
+            },
+            noteColor = if (reason == null && rest == null) MaterialTheme.colorScheme.onSurfaceVariant else Brand.warningColor(MaterialTheme.colorScheme.isDark),
+        ) {
+            val paused = open.any { it.status == DownloadStatus.PAUSED }
+            when {
+                going -> TextButton({ vm.pauseAll() }) { Text(stringResource(R.string.pause_all)) }
+                paused -> {
+                    TextButton({ asking = true }) { Text(stringResource(R.string.cancel_all), color = MaterialTheme.colorScheme.error) }
+                    TextButton({ vm.resumeAll() }) { Text(stringResource(R.string.resume_all)) }
+                }
+                open.any { it.status == DownloadStatus.FAILED && it.error !in HOPELESS } -> TextButton({ vm.retryFailed() }) { Text(stringResource(R.string.retry_failed)) }
+            }
+        }
+        if (going) QueueBar(queue.share(left) ?: 0f, moving = speed > 0, Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp))
+    }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text(stringResource(R.string.cancel_all_title)) }, text = { Text(stringResource(R.string.cancel_all_text)) },
+        confirmButton = { TextButton({ asking = false; vm.cancelPaused() }) { Text(stringResource(R.string.cancel_all), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ asking = false }) { Text(stringResource(R.string.close)) } },
+    )
+}
+
+/** How far the whole queue is. It makes waves while something comes in, and lies flat while it waits. */
+@Composable
+private fun QueueBar(share: Float, moving: Boolean, modifier: Modifier) {
+    val shown = animateFloatAsState(share, Motion.progress, label = "queue")
+    val wave = animateFloatAsState(if (moving) 1f else 0f, Motion.gentle, label = "wave")
+    LinearWavyProgressIndicator(
+        { shown.value }, modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, amplitude = { wave.value },
+    )
+}
+
+/** What this version brought, until somebody has read it. */
+@Composable
+private fun News(onClose: () -> Unit, modifier: Modifier) = Surface(
+    modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+) {
+    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.news_title, BuildConfig.VERSION_NAME), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        NEWS.forEach { (icon, text) ->
+            Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(icon, null, Modifier.size(22.dp))
+                Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        TextButton(onClose, Modifier.align(Alignment.End), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+            Text(stringResource(R.string.news_ok), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
+
+private val NEWS = listOf(
+    Icons.Default.IosShare to R.string.news_1,
+    Icons.Default.Search to R.string.news_2,
+    Icons.Default.RestoreFromTrash to R.string.news_3,
+    Icons.Default.Palette to R.string.news_4,
+)
 
 @Composable
 private fun Saved(saved: List<DownloadTask>, go: Navigator, modifier: Modifier) = Column(modifier) {
@@ -427,10 +557,13 @@ private fun Saved(saved: List<DownloadTask>, go: Navigator, modifier: Modifier) 
 @Composable
 private fun Pages(pages: List<PinnedPage>, vm: HomeViewModel, go: Navigator, modifier: Modifier) = Column(modifier) {
     val checking by vm.checking.collectAsStateWithLifecycle()
+    val checked by vm.checked.collectAsStateWithLifecycle()
     val stories by vm.checkStories.collectAsStateWithLifecycle()
+    val problem = checked?.problem?.takeIf { checked?.minor == false }
     PartTitle(
         stringResource(R.string.pages),
-        note = checking?.let { (page, of) -> stringResource(R.string.pages_checking, page, of) },
+        note = checking?.let { (page, of) -> stringResource(R.string.pages_checking, page, of) } ?: problem?.let { stringResource(it.text) },
+        noteColor = if (checking == null && problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         TextButton(vm::toggleCheck) { Text(stringResource(if (checking == null) R.string.pages_check else R.string.stop)) }
     }
@@ -493,10 +626,8 @@ private fun CheckOutcome(vm: HomeViewModel) {
     val checked by vm.checked.collectAsStateWithLifecycle()
     LaunchedEffect(checked) {
         val result = checked ?: return@LaunchedEffect
-        // Without a login only the stories are missing. What was found matters more then.
-        val minor = result.pages > 0 && (result.problem == ErrorKind.LOGIN_REQUIRED || result.problem == ErrorKind.LOGGED_OUT)
+        if (result.problem != null && !result.minor) return@LaunchedEffect // stands beside the pages, as it is long and says what to do
         when {
-            result.problem != null && !minor -> context.toast(result.problem.text)
             result.pages == 0 -> context.toast(R.string.pages_none_new)
             else -> context.toast(resources.getQuantityString(R.plurals.pages_new, result.pages, result.pages))
         }
@@ -545,7 +676,7 @@ private fun AskPlatform(links: List<String>, onClose: () -> Unit, onChoose: (Pla
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.which_platform)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     links.filter { LinkParser.parse(it) is LinkTarget.Handle }.joinToString(", ") { "@" + it.removePrefix("@") },
                     style = MaterialTheme.typography.bodyMedium,

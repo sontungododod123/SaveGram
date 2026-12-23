@@ -14,10 +14,13 @@ Khi có bản mới, app tự báo và tải. Muốn kiểm tra ngay thì vào *
 
 ## App làm được gì
 
-- **Tải:** dán link, chia sẻ từ app khác, hoặc bấm nút trong Cài đặt nhanh. Bài lẻ, story, highlight, ảnh đại diện, cả trang hay chỉ 30 bài mới nhất. File chọn riêng được tải trước cả trang đang chờ.
+- **Tải:** dán link, chia sẻ từ app khác, hoặc bấm nút trong Cài đặt nhanh. Bài lẻ, story, highlight, ảnh đại diện, cả trang hay chỉ 30 bài mới nhất. File chọn riêng được tải trước cả trang đang chờ. Chia sẻ từ app khác thì thẻ tải hiện ngay trên app đó, không phải chuyển sang SaveGram.
 - **Trang đã ghim:** tìm bài và story mới của tối đa 20 trang, rồi tải hết trong một lần bấm. Chỉ chạy khi bấm, vì mỗi lần tìm là một lượt request bằng tài khoản của bạn.
-- **Thư viện:** mỗi trang một album, lướt xem toàn màn hình, yêu thích, tìm, chọn nhiều để chia sẻ hoặc xoá.
-- **Công cụ:** cắt video và tách âm thanh không nén lại, lưu một khung hình thành ảnh, đặt hình nền.
+- **Thư viện:** mỗi trang một album, lướt xem toàn màn hình, yêu thích, tìm theo tên, caption và hashtag, kéo tay để chọn nhiều file. Xoá nhầm thì hoàn tác hoặc lấy lại trong Đã xoá gần đây (Android 11 trở lên).
+- **Dọn nhanh:** vuốt thẻ để giữ hoặc xoá, theo file nặng nhất, file trùng nhau hoặc file cũ nhất.
+- **Nhìn lại:** tổng kết tháng trước, và cả năm vào dịp cuối năm. Số liệu lấy từ danh sách tải trên máy, không gửi đi đâu.
+- **Công cụ:** cắt video và tách âm thanh không nén lại, bỏ tiếng, lưu một khung hình thành ảnh, đặt hình nền, đăng lại kèm caption.
+- **Giao diện:** sáng, tối, bảy màu để chọn, đoạn mở và tắt app có thể bỏ trong Cài đặt.
 - **Sao lưu:** cài đặt, trang ghim và lịch sử tải vào một file JSON. Không kèm phiên đăng nhập.
 
 ## Yêu cầu
@@ -146,6 +149,7 @@ app/src/main/java/com/savegram/app/
 │   ├── link/          LinkParser: nhận diện mọi dạng link
 │   ├── model/         Media, Profile, DownloadTask, ErrorKind, AppSettings
 │   ├── repository/    Interface mà UI sử dụng
+│   ├── Recap.kt       Tổng kết một tháng hoặc một năm từ danh sách tải
 │   ├── Plan.kt        Từ một danh sách bài ra những file cần tải, kể cả file đã xoá khỏi máy
 │   └── FileNamer.kt   Đặt tên file theo mẫu
 ├── data/
@@ -158,7 +162,7 @@ app/src/main/java/com/savegram/app/
 │   ├── Backup.kt                Ghi và đọc bản sao lưu
 │   ├── PageRepositoryImpl.kt    Trang đã ghim, nhận ra bài và story mới từ lần xem trước
 │   └── MediaRepositoryImpl.kt   Chọn extractor, tự chuyển sang yt-dlp khi lỗi
-├── ui/                Mỗi màn hình một package, ViewModel nằm cùng chỗ. Màu, cỡ chữ ở theme/, chuyển động ở common/Motion.kt
+├── ui/                Mỗi màn hình một package, ViewModel nằm cùng chỗ. Màu, cỡ chữ ở theme/, chuyển động ở common/Motion.kt, đoạn mở và tắt app ở common/Curtain.kt
 └── di/                Hilt
 ```
 
@@ -189,6 +193,8 @@ Cách làm: lưu JSON mới vào `app/src/test/resources/` (nhớ xoá thông ti
 - **Facebook:** khách xem được bài lẻ, video, Reels, 8 ảnh và 9 video mới nhất của một trang công khai. Cần đăng nhập để xem thêm, xem story và highlight. Video trên 720p có hình và tiếng tách riêng: app tải cả hai rồi ghép lại, không nén lại. Các bản này dùng AV1 hoặc VP9, nên app chỉ chọn khi điện thoại giải mã được.
 - **TikTok:** trang được mở trong WebView thật. Nếu TikTok hiện CAPTCHA, app đưa trang lên để bạn tự giải.
 - App giãn cách request và dừng 10 phút khi gặp lỗi 429 hoặc checkpoint, kể cả khi app bị tắt rồi mở lại. Quét profile rất lớn vẫn có rủi ro cho tài khoản, nên cân nhắc dùng tài khoản phụ.
+- Đoạn tắt app chỉ chạy khi bấm hoặc vuốt quay lại ở Trang chủ. Vuốt về màn hình chính thì Android tự vẽ, app không xen vào được.
+- "File trùng nhau" so dung lượng, đoạn đầu và đoạn cuối của file, không đọc cả file.
 - Cắt video không nén lại, nên điểm đầu chỉ dừng được ở khung hình gốc (keyframe), thường cách nhau vài giây.
 - Âm thanh tách từ video là M4A, không phải MP3: app chép nguyên luồng AAC gốc, không nén lại. Nhạc của bài ảnh TikTok giữ đúng định dạng gốc, thường là MP3.
 - Nội dung riêng tư chỉ mở được khi tài khoản đang đăng nhập vốn được phép xem, ví dụ bạn đang theo dõi tài khoản đó. App không vượt qua giới hạn này.

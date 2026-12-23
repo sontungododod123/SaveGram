@@ -66,7 +66,7 @@ class ShareTest {
             close()
         }
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN).putExtra(MainActivity.EXTRA_TASK, id)).use {
-            compose.waitUntil(30_000) { compose.onAllNodesWithText(context.getString(R.string.wallpaper)).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(30_000) { compose.onAllNodesWithText(context.getString(R.string.tools)).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 

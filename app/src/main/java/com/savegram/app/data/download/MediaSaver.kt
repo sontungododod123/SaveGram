@@ -3,11 +3,13 @@ package com.savegram.app.data.download
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
@@ -42,6 +44,8 @@ data class LibraryFile(
     val width: Int = 0, val height: Int = 0,
     /** Null when the folder does not tell, as after it was renamed. */
     val platform: Platform? = null,
+    /** For a file in the trash: when Android deletes it, in epoch seconds. */
+    val expiresAt: Long = 0,
 )
 
 /** Publishes finished files to the shared gallery and lists or deletes what the app put there. */
@@ -56,14 +60,24 @@ class MediaSaver @Inject constructor(
         val config = settings.settings.first()
         val base = FileNamer.name(config.nameTemplate, task.platform, task.username, task.takenAt, task.postId, task.itemIndex)
         val name = "$base.${kind.extension}"
-        if (kind == FileKind.JPEG && task.takenAt > 0) writeDate(file, task.takenAt)
+        // All files of a post are from the same second. One apart, gallery apps show them in their order.
+        val takenAt = if (task.takenAt > 0) task.takenAt - task.itemIndex.coerceAtLeast(0) else 0
+        if (kind == FileKind.JPEG && takenAt > 0) writeDate(file, takenAt)
         val folder = "${config.folder}/${task.platform.label}/${FileNamer.sanitize(task.username).ifEmpty { "unknown" }}"
-        SavedFile(store(file, name, kind.mime, task.type, folder, task.takenAt), name, kind.mime)
+        SavedFile(store(file, name, kind.mime, task.type, folder, takenAt), name, kind.mime)
     }
 
-    private suspend fun store(file: File, name: String, mime: String, type: MediaType, folder: String, takenAt: Long): Uri =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) insert(file, name, mime, type, "${root(type)}/$folder", takenAt)
-        else copyToPublicFolder(file, name, mime, "${root(type)}/$folder", takenAt)
+    private suspend fun store(file: File, name: String, mime: String, type: MediaType, folder: String, takenAt: Long): Uri {
+        val path = "${root(type)}/$folder"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return copyToPublicFolder(file, name, mime, path, takenAt)
+        return try {
+            insert(file, name, mime, type, path, takenAt)
+        } catch (e: IllegalStateException) {
+            // Android numbers files of the same name itself, but gives up after about 32.
+            AppLog.d("saver", "no name left for $name", e)
+            insert(file, "${name.substringBeforeLast('.')}_${System.currentTimeMillis()}.${name.substringAfterLast('.')}", mime, type, path, takenAt)
+        }
+    }
 
     /** Saves what the video at [uri] shows at [positionMs] as a photo. */
     suspend fun saveFrame(uri: Uri, positionMs: Long): SavedFile = derive(uri, "_${positionMs}ms", FileKind.JPEG, MediaType.IMAGE) { file ->
@@ -79,6 +93,9 @@ class MediaSaver @Inject constructor(
 
     /** Saves the sound of the video at [uri] on its own. */
     suspend fun saveSound(uri: Uri): SavedFile = derive(uri, "", FileKind.M4A, MediaType.AUDIO) { Remuxer.sound(context, uri, it) }
+
+    /** Saves the video at [uri] once more without its sound. */
+    suspend fun saveSilent(uri: Uri): SavedFile = derive(uri, "_muted", FileKind.MP4, MediaType.VIDEO) { Remuxer.silent(context, uri, it) }
 
     /** Saves the part between two times, in microseconds, as another video. See [Remuxer.cut]. */
     suspend fun saveCut(uri: Uri, frames: Frames, from: Long, to: Long): SavedFile =
@@ -196,15 +213,43 @@ class MediaSaver @Inject constructor(
 
     /** Newest first. Comes from the gallery itself, so it survives clearing the history. */
     suspend fun library(): List<LibraryFile> = withContext(Dispatchers.IO) {
-        val folder = settings.settings.first().folder
-        MediaType.entries.flatMap { query(it, folder) }.sortedByDescending { it.addedAt }
+        val folders = settings.settings.first().run { listOf(folder) + earlierFolders }.distinct()
+        MediaType.entries.flatMap { query(it, folders) }.sortedByDescending { it.addedAt }
+    }
+
+    /** Whether a deleted file can wait in Android's trash. */
+    val hasTrash: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+    /** What the app has put into Android's trash, what goes first at the top. */
+    suspend fun trash(): List<LibraryFile> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext emptyList()
+        MediaType.entries.flatMap { type -> read(collection(type), type, null, null, trash = true) { ContentUris.withAppendedId(collection(type), it) } }.sortedBy { it.expiresAt }
+    }
+
+    /**
+     * Puts a file of this app into Android's trash, or takes it [out] again. Android asks nobody about files an app made itself, and deletes
+     * them for good after 30 days. False when that did not work.
+     */
+    suspend fun trash(uri: Uri, out: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext false
+        runCatching {
+            val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, if (out) 0 else 1) }
+            resolver.update(uri, values, Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }) > 0
+        }.onFailure { AppLog.d("saver", "trash refused", it) }.getOrDefault(false)
+    }
+
+    /** Whether the gallery still has the file at [uri]. When it does not say, the file is taken to be there. */
+    fun isThere(uri: Uri): Boolean = try {
+        resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() } ?: true
+    } catch (_: SecurityException) {
+        true
     }
 
     /** The [place]s of all files that are on the phone and that the app may see. Null when the gallery does not answer. */
     suspend fun present(): Set<String>? = withContext(Dispatchers.IO) {
         MediaType.entries.flatMapTo(mutableSetOf()) { type ->
             val collection = collection(type)
-            resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { c ->
+            ask { resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), null, null, null) }?.use { c ->
                 buildList { while (c.moveToNext()) add(place(ContentUris.withAppendedId(collection, c.getLong(0)))) }
             } ?: return@withContext null
         }
@@ -224,29 +269,44 @@ class MediaSaver @Inject constructor(
         read(uri, type, null, null) { uri }.firstOrNull()
     }
 
-    private fun query(type: MediaType, folder: String): List<LibraryFile> {
+    private fun query(type: MediaType, folders: List<String>): List<LibraryFile> {
         // From Android 10 on, an app without storage permission is shown its own files only, which is the exact list wanted.
         val owned = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        val escaped = folder.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        val where = if (owned) null else "${MediaStore.MediaColumns.DATA} LIKE ? ESCAPE '\\'"
-        val args = if (owned) null else arrayOf("%/$escaped/%")
+        val where = if (owned) null else folders.joinToString(" OR ") { "${MediaStore.MediaColumns.DATA} LIKE ? ESCAPE '\\'" }
+        val args = if (owned) null else folders.map { "%/" + it.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%" }.toTypedArray()
         return read(collection(type), type, where, args) { ContentUris.withAppendedId(collection(type), it) }
     }
 
-    private fun read(from: Uri, type: MediaType, where: String?, args: Array<String>?, uri: (id: Long) -> Uri): List<LibraryFile> {
+    /** Before Android 10 the gallery only answers with the storage permission. Without it nothing can have been saved either. */
+    private fun ask(query: () -> Cursor?): Cursor? = try {
+        query()
+    } catch (e: SecurityException) {
+        AppLog.d("saver", "gallery refused", e)
+        null
+    }
+
+    private fun read(from: Uri, type: MediaType, where: String?, args: Array<String>?, trash: Boolean = false, uri: (id: Long) -> Uri): List<LibraryFile> {
         val columns = listOf(
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE,
             MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.SIZE,
         )
         // Older versions of Android refuse the whole question when sound is asked for its width.
         val shape = if (type == MediaType.AUDIO) emptyList() else listOf(MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT)
-        return resolver.query(from, (columns + shape).toTypedArray(), where, args, null)?.use { c ->
+        return ask {
+            if (trash && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val only = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY) }
+                resolver.query(from, (columns + shape + MediaStore.MediaColumns.DATE_EXPIRES).toTypedArray(), only, null)
+            } else {
+                resolver.query(from, (columns + shape).toTypedArray(), where, args, null)
+            }
+        }?.use { c ->
             buildList {
                 while (c.moveToNext()) {
                     val folder = File(c.getString(3).orEmpty()).parentFile
                     val platform = Platform.entries.find { it.label == folder?.parentFile?.name }
                     val (width, height) = if (shape.isEmpty()) 0 to 0 else c.getInt(6) to c.getInt(7)
-                    add(LibraryFile(uri(c.getLong(0)), c.getString(1).orEmpty(), type, c.getString(2).orEmpty(), folder?.name.orEmpty(), c.getLong(4), c.getLong(5), width, height, platform))
+                    val expires = if (trash) c.getLong(columns.size + shape.size) else 0
+                    add(LibraryFile(uri(c.getLong(0)), c.getString(1).orEmpty(), type, c.getString(2).orEmpty(), folder?.name.orEmpty(), c.getLong(4), c.getLong(5), width, height, platform, expires))
                 }
             }
         }.orEmpty()
@@ -254,6 +314,11 @@ class MediaSaver @Inject constructor(
 
     /** Deleting a file the user already removed elsewhere counts as success. */
     suspend fun delete(uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        runCatching { resolver.delete(uri, null, null) }.onFailure { AppLog.d("saver", "delete failed", it) }.isSuccess
+        runCatching {
+            // Android 9 and older take a sound off the list and leave the file.
+            val file = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) path(uri) else null
+            resolver.delete(uri, null, null)
+            file?.let { File(it).delete() }
+        }.onFailure { AppLog.d("saver", "delete failed", it) }.isSuccess
     }
 }

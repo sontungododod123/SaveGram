@@ -184,7 +184,7 @@ class PageRepositoryTest {
     }
 
     /** Every phone goes through this with the update, and a mistake would keep the app from starting. */
-    @Test fun databasesOfEarlierVersionsAreTakenOver() = (2..4).forEach(::takeOver)
+    @Test fun databasesOfEarlierVersionsAreTakenOver() = (2..5).forEach(::takeOver)
 
     private fun takeOver(version: Int) = runBlocking {
         val file = context.getDatabasePath("old$version.db").apply { parentFile!!.mkdirs() }

@@ -55,7 +55,7 @@
     <string name="invert">Đảo chọn</string>
     <string name="download_selected">Tải %1$d file</string>
     <string name="selected_count">Đã chọn %1$d mục</string>
-    <string name="scan_profile">Quét toàn bộ trang của @%1$s</string>
+    <string name="scan_profile">Xem trang của @%1$s</string>
     <string name="already_saved">Đã tải</string>
     <string name="audio_only">Tải riêng âm thanh (M4A)</string>
     <string name="audio_music">Nhạc nền</string>
@@ -128,7 +128,7 @@
     <string name="lang_en" translatable="false">English</string>
     <string name="clear_cache">Xoá bộ nhớ đệm</string>
     <string name="clear_history">Xoá lịch sử</string>
-    <string name="clear_history_hint">Các file đã tải vẫn còn, nhưng dấu “đã tải” sẽ mất</string>
+    <string name="clear_history_hint">Các file đã tải và dấu “đã tải” vẫn còn</string>
     <string name="update_ytdlp">Cập nhật yt-dlp</string>
     <string name="update_ytdlp_hint">Bộ tách link dự phòng, nên cập nhật khi tải hay lỗi</string>
     <string name="updating">Đang cập nhật…</string>
@@ -140,10 +140,10 @@
 
     <string name="error_bad_link">Link không hợp lệ hoặc chưa được hỗ trợ</string>
     <string name="error_deleted">Không tìm thấy nội dung. Có thể bài đã bị xoá, story đã hết hạn hoặc tài khoản không tồn tại.</string>
-    <string name="error_private">Tài khoản riêng tư – không thể tải</string>
+    <string name="error_private">Tài khoản riêng tư, không thể tải. Chỉ xem được khi đăng nhập bằng tài khoản đang theo dõi người này.</string>
     <string name="error_login">Nội dung này cần đăng nhập mới xem được</string>
-    <string name="error_account_off">Không xem được phần này nếu không dùng tài khoản, hoặc nội dung không còn tồn tại. Bạn đang tắt việc dùng tài khoản cho nội dung công khai, có thể bật lại trong Cài đặt.</string>
-    <string name="error_rate_limited">Nền tảng đang tạm giới hạn tài khoản này. App tạm ngừng dùng tài khoản một lúc để tránh bị khoá. Thời gian nghỉ chỉnh được trong Cài đặt.</string>
+    <string name="error_account_off">Không xem được phần này nếu không dùng tài khoản, hoặc nội dung không còn tồn tại. Bạn đang bật “Không dùng tài khoản cho nội dung công khai” trong Cài đặt. Tắt mục đó đi thì xem được nhiều hơn.</string>
+    <string name="error_rate_limited">Nền tảng đang tạm giới hạn tài khoản này. App tạm ngừng dùng tài khoản một lúc để tránh bị khoá. Chỉnh thời gian nghỉ ở mục Khoá an toàn trong Cài đặt.</string>
     <string name="error_checkpoint">Nền tảng yêu cầu xác minh tài khoản. Hãy mở ứng dụng chính thức để xác minh, rồi đăng nhập lại ở đây.</string>
     <string name="error_verify">Nền tảng chưa cho tải trang này. Hãy thử lại, hoàn tất bước xác minh nếu được hỏi, hoặc đăng nhập.</string>
     <string name="error_network">Lỗi kết nối. Hãy kiểm tra mạng và thử lại.</string>
@@ -248,13 +248,12 @@
         <item quantity="other">Không xoá được %1$d file</item>
     </plurals>
     <string name="deleted">Đã xoá</string>
-    <string name="search_library">Tìm theo tên trang hoặc tên file</string>
+    <string name="search_library">Tìm caption, #hashtag, @tên</string>
     <string name="library_no_match">Không có file nào khớp</string>
     <string name="library_empty_hint">Ảnh và video bạn tải sẽ nằm ở đây, và trong ứng dụng ảnh của máy.</string>
     <string name="order_page">Theo trang</string>
     <string name="order_month">Theo tháng</string>
     <string name="order_size">Nặng nhất</string>
-    <string name="selected_size">%1$d mục, %2$s</string>
     <string name="share_limit">Mỗi lần chỉ chia sẻ được tối đa %1$d file</string>
     <string name="search">Tìm</string>
     <string name="info">Thông tin</string>
@@ -282,7 +281,7 @@
     <string name="select_all_of">Chọn tất cả của %1$s</string>
     <string name="delete_failed_one">Không xoá được file này</string>
     <string name="open_page">Xem trang này</string>
-    <string name="whole_page">Cả trang</string>
+    <string name="whole_page">Xem trang</string>
     <string name="hashtags">Hashtag</string>
     <string name="source">Link gốc</string>
     <string name="shortcut_paste_short">Dán và tải</string>
@@ -339,11 +338,149 @@
     <string name="backup">Sao lưu</string>
     <string name="backup_hint">Lưu cài đặt, trang ghim và lịch sử tải thành một file. Không kèm tài khoản.</string>
     <string name="restore">Khôi phục từ bản sao lưu</string>
-    <string name="restore_hint">Thêm lại những gì chưa có. Ảnh và video không nằm trong bản sao lưu.</string>
+    <string name="restore_hint">Thêm lại trang ghim và lịch sử còn thiếu, thay cài đặt bằng bản đã lưu. Không có ảnh và video trong đó.</string>
     <string name="backup_done">Đã lưu bản sao lưu</string>
     <string name="backup_failed">Không lưu được bản sao lưu</string>
     <string name="restore_done">Đã khôi phục %1$d trang ghim và %2$d lượt tải</string>
     <string name="restore_failed">File này không phải bản sao lưu của SaveGram</string>
     <string name="session_over">Phiên đã hết hạn, bấm để đăng nhập lại</string>
     <string name="space_left">còn trống %1$s</string>
+    <string name="curtain">Hiệu ứng mở và đóng app</string>
+    <string name="curtain_hint">Chạm vào màn hình để bỏ qua. Tắt đi thì app mở và đóng như bình thường.</string>
+    <plurals name="bye_left">
+        <item quantity="other">Còn %1$d file, vẫn tải tiếp</item>
+    </plurals>
+    <plurals name="bye_today">
+        <item quantity="other">%1$d file hôm nay</item>
+    </plurals>
+    <string name="waiting_rest">%1$s cần nghỉ, tải tiếp lúc %2$s</string>
+    <string name="percent_done">Đã tải %1$d%%</string>
+    <string name="fetch_none">Chưa có link nào vừa sao chép. Hãy sao chép link trong TikTok, Instagram hoặc Facebook trước.</string>
+    <string name="cancel_all">Huỷ hết</string>
+    <string name="cancel_all_title">Huỷ mọi file đang dừng?</string>
+    <string name="cancel_all_text">Những file này sẽ không được tải nữa. File đã tải xong vẫn còn.</string>
+    <string name="account_resting">%1$s đang nghỉ, dùng lại được lúc %2$s</string>
+    <string name="news_title">Có gì mới trong %1$s</string>
+    <string name="news_ok">Đã hiểu</string>
+    <string name="news_1">Chia sẻ một bài vào SaveGram: thẻ tải hiện ngay trên TikTok, Instagram hoặc Facebook, không cần chuyển app.</string>
+    <string name="news_2">Thư viện tìm được theo caption và #hashtag, gõ không dấu cũng ra.</string>
+    <string name="news_3">Xoá nhầm thì bấm Hoàn tác, hoặc lấy lại trong Đã xoá gần đây.</string>
+    <string name="news_4">Cuối Thư viện có Dọn nhanh: vuốt thẻ để giữ hoặc xoá, tìm file trùng. Màu app đổi trong Cài đặt, Giao diện.</string>
+    <string name="accent">Màu của app</string>
+    <string name="accent_violet">Tím</string>
+    <string name="accent_lagoon">Ngọc</string>
+    <string name="accent_forest">Lá</string>
+    <string name="accent_ember">Cam đất</string>
+    <string name="accent_plum">Mận</string>
+    <string name="accent_night">Xanh đêm</string>
+    <string name="accent_phone">Theo hình nền</string>
+    <string name="undo">Hoàn tác</string>
+    <string name="restored">Đã đưa trở lại thư viện</string>
+    <string name="restore_refused">Không lấy lại được file này</string>
+    <plurals name="thrown">
+        <item quantity="other">Đã xoá %1$d file</item>
+    </plurals>
+    <string name="choose">Chọn</string>
+    <string name="chosen">%1$d mục</string>
+    <string name="trash">Đã xoá gần đây</string>
+    <string name="trash_empty">Không có gì ở đây</string>
+    <string name="trash_hint">Android giữ file đã xoá khoảng 30 ngày rồi xoá hẳn.</string>
+    <string name="delete_for_good">Xoá hẳn %1$d</string>
+    <string name="restore_files">Khôi phục %1$d</string>
+    <string name="delete_text_back">Giải phóng %1$s. File nằm trong “Đã xoá gần đây” khoảng 30 ngày, lúc đó vẫn lấy lại được.</string>
+    <plurals name="found_files">
+        <item quantity="other">%1$d file từ %2$d trang</item>
+    </plurals>
+    <plurals name="trash_files">
+        <item quantity="other">%1$d file, còn lấy lại được</item>
+    </plurals>
+    <plurals name="trash_refused">
+        <item quantity="other">%1$d file vẫn ở nguyên chỗ cũ, Android không cho đổi</item>
+    </plurals>
+    <plurals name="days_left">
+        <item quantity="other">còn %1$d ngày</item>
+    </plurals>
+    <string name="plan_incomplete">Chưa quét hết trang.</string>
+    <string name="filter_unsaved">Chưa tải</string>
+    <string name="sort_popular">Nổi bật nhất</string>
+    <string name="post_photo">Ảnh %1$d</string>
+    <string name="post_video">Video %1$d</string>
+    <string name="post_sound">Âm thanh %1$d</string>
+    <string name="known_title">Bài này đã lưu rồi</string>
+    <string name="known_more">Tải lại hoặc tải thêm</string>
+    <string name="view">Xem</string>
+    <string name="card_reading">Đang đọc link…</string>
+    <string name="card_details">Xem chi tiết</string>
+    <string name="card_loading">Đang tải %1$d/%2$d</string>
+    <string name="card_background">Chạy ngầm</string>
+    <string name="card_open">Mở SaveGram</string>
+    <string name="card_page">Mở trang @%1$s</string>
+    <string name="card_failed">Không tải được %1$d file</string>
+    <string name="process_text">Tải bằng SaveGram</string>
+    <plurals name="card_done">
+        <item quantity="other">Đã lưu %1$d file</item>
+    </plurals>
+    <string name="seek">Vị trí trong video</string>
+    <string name="seek_cancel">Thả để huỷ</string>
+    <string name="play">Phát</string>
+    <string name="skip_back">Lùi 5 giây</string>
+    <string name="skip_on">Tới 5 giây</string>
+    <string name="skipped">%1$+d giây</string>
+    <string name="mute">Tắt tiếng</string>
+    <string name="unmute">Bật tiếng</string>
+    <string name="speed">Tốc độ %1$s</string>
+    <string name="repost">Đăng lại</string>
+    <string name="repost_about">Chép sẵn caption và tên tác giả, rồi chọn app để đăng</string>
+    <string name="repost_done">Đã chép caption, dán vào ô nội dung</string>
+    <string name="repost_credit">Nguồn: @%1$s</string>
+    <string name="edit_other">Sửa bằng app khác</string>
+    <string name="edit_other_about">Mở file trong trình sửa ảnh hoặc video của máy</string>
+    <string name="wallpaper_about">Đặt ảnh này làm hình nền của máy</string>
+    <string name="silent_title">Bỏ tiếng</string>
+    <string name="silent_about">Lưu thêm một bản không có tiếng, chất lượng không đổi</string>
+    <string name="silent_saving">Đang bỏ tiếng…</string>
+    <string name="silent_saved">Đã lưu bản không tiếng vào thư viện</string>
+    <string name="silent_failed">Không bỏ được tiếng của video này</string>
+    <string name="feed_options">Tuỳ chọn khi lướt</string>
+    <string name="feed_auto">Tự chuyển bài</string>
+    <string name="feed_shuffle">Trộn ngẫu nhiên</string>
+    <string name="feed_hide">Ẩn các nút</string>
+    <string name="feed_place">%1$d/%2$d</string>
+    <string name="clean">Dọn nhanh</string>
+    <string name="clean_row">Vuốt thẻ để giữ hoặc xoá, tìm file trùng và file nặng</string>
+    <string name="clean_about">Vuốt phải để giữ, vuốt trái để xoá. Chỉ xoá khi bạn xác nhận ở cuối, và vẫn lấy lại được trong 30 ngày.</string>
+    <string name="clean_about_old">Vuốt phải để giữ, vuốt trái để xoá. Chỉ xoá khi bạn xác nhận ở cuối.</string>
+    <string name="clean_heavy">File nặng nhất</string>
+    <string name="clean_heavy_about">Xoá vài file là trống được nhiều nhất.</string>
+    <string name="clean_twins">File trùng nhau</string>
+    <string name="clean_twins_about">Giống hệt một file khác. Bản cũ nhất không nằm ở đây.</string>
+    <string name="clean_old">File cũ nhất</string>
+    <string name="clean_old_about">Những thứ lưu từ lâu, có thể không còn cần.</string>
+    <string name="clean_none">Không có file nào</string>
+    <string name="clean_finish">Xong</string>
+    <string name="clean_nothing">Bạn giữ lại tất cả</string>
+    <string name="clean_review">Những file sẽ bị xoá. Chạm vào file nào muốn giữ lại.</string>
+    <string name="clean_done">Đã dọn được %1$s</string>
+    <string name="keep">Giữ</string>
+    <string name="recap">Nhìn lại %1$s</string>
+    <string name="recap_card">Bạn đã lưu %1$s file</string>
+    <string name="recap_hello">SaveGram của bạn</string>
+    <string name="recap_private">Mọi con số lấy từ danh sách tải trên máy này, không gửi đi đâu.</string>
+    <string name="recap_saved">Bạn đã lưu</string>
+    <string name="recap_amount">file, %1$s, từ %2$d trang</string>
+    <string name="recap_top">Trang bạn lưu nhiều nhất</string>
+    <string name="recap_best_month">Tháng bận rộn nhất</string>
+    <string name="recap_best_day">Ngày bận rộn nhất</string>
+    <string name="recap_tags">Hashtag gặp nhiều nhất</string>
+    <string name="recap_files">file</string>
+    <string name="recap_pages">trang</string>
+    <string name="recap_share">Chia sẻ ảnh tổng kết</string>
+    <string name="recap_next">Trang sau</string>
+    <string name="recap_back">Trang trước</string>
+    <plurals name="clean_left">
+        <item quantity="other">còn %1$d file</item>
+    </plurals>
+    <plurals name="clean_delete">
+        <item quantity="other">Xoá %1$d file, %2$s</item>
+    </plurals>
 </resources>

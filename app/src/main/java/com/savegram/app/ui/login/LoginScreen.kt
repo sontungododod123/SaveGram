@@ -44,10 +44,12 @@ import kotlinx.coroutines.delay
 import javax.inject.Inject
 
 @HiltViewModel
-class LoginViewModel @Inject constructor(private val accounts: AccountRepository, web: WebHost) : ViewModel() {
+class LoginViewModel @Inject constructor(private val accounts: AccountRepository, private val web: WebHost) : ViewModel() {
     init {
-        web.closeFeed() // the login page starts without cookies, and an open list could not go on without its own
+        web.beginLogin()
     }
+
+    override fun onCleared() = web.endLogin()
 
     suspend fun capture(platform: Platform) = accounts.captureLogin(platform)
 }
@@ -99,6 +101,7 @@ fun LoginScreen(platform: Platform, go: Navigator, vm: LoginViewModel = hiltView
         delay(2_000) // the old session is being wiped from the WebView meanwhile
         while (!vm.capture(platform)) delay(1_000)
         context.toast(R.string.login_done)
+        go.loggedIn = platform
         go.leave("login")
     }
     Scaffold(

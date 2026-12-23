@@ -73,7 +73,7 @@ class HomeScreenTest {
         override fun recent() = flowOf(emptyList<DownloadTask>())
         override fun saved() = flowOf(emptyList<DownloadTask>())
         override fun left() = flowOf(0)
-        override val downloadedKeys = flowOf(setOf(mediaKey(Platform.TIKTOK, "saved", 0, MediaType.VIDEO), mediaKey(Platform.TIKTOK, "deleted", 0, MediaType.VIDEO)))
+        override suspend fun savedKeys() = setOf(mediaKey(Platform.TIKTOK, "saved", 0, MediaType.VIDEO), mediaKey(Platform.TIKTOK, "deleted", 0, MediaType.VIDEO))
         override suspend fun missing(keys: Set<String>) = keys.filterTo(mutableSetOf()) { "deleted" in it }
         override suspend fun forget(keys: Set<String>) { forgotten += keys }
         override suspend fun enqueue(requests: List<DownloadRequest>, skipExisting: Boolean): Int = requests.size.also { queued += requests.map { it.item.postId } }
@@ -85,7 +85,10 @@ class HomeScreenTest {
         override val settings = stored
         override suspend fun update(change: (AppSettings) -> AppSettings) { stored.value = change(stored.value) }
     }
-    private val accounts = object : AccountRepository by unused() { override val accounts = flowOf(emptyList<Account>()) }
+    private val accounts = object : AccountRepository by unused() {
+        override val accounts = flowOf(emptyList<Account>())
+        override val resting = flowOf(emptyMap<Platform, Long>())
+    }
     private val checks = mutableListOf<CompletableDeferred<AppException?>>()
     private val pages = object : PageRepository by unused() {
         override val pages = MutableStateFlow(listOf(PinnedPage(Platform.TIKTOK, "demo", "Demo", null, 1, fresh = 2)))
@@ -172,9 +175,10 @@ class HomeScreenTest {
         compose.onNodeWithText(text(R.string.pages_check)).performClick()
         checks.last().complete(AppException(ErrorKind.RATE_LIMITED))
         compose.waitForIdle()
-        assertEquals(text(R.string.error_rate_limited), ShadowToast.getTextOfLatestToast())
-        assertNull("said once", vm.checked.value)
-        compose.onNode(hasText(text(R.string.pages_check))).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.error_rate_limited)).assertIsDisplayed() // and stays, as it says when to try again
+        compose.onNode(hasText(text(R.string.pages_check))).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.error_rate_limited)).assertDoesNotExist()
     }
 
     @Test fun everythingNewIsDownloadedAfterAQuestion() {

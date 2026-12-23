@@ -1,5 +1,6 @@
 package com.savegram.app.domain.model
 
+import com.savegram.app.domain.hashtags
 import com.savegram.app.domain.plain
 
 enum class Platform(val label: String) { TIKTOK("TikTok"), INSTAGRAM("Instagram"), FACEBOOK("Facebook") }
@@ -82,6 +83,8 @@ data class MediaPost(
     val items: List<MediaItem>,
     /** Separate soundtrack, e.g. the music of a TikTok photo post. */
     val audio: MediaItem? = null,
+    /** How often it was played or liked, whichever the platform tells for all of its posts. 0 when it does not. */
+    val popularity: Long = 0,
 ) {
     val thumbnailUrl: String? get() = items.firstOrNull()?.let { it.thumbnailUrl ?: it.variants.firstOrNull()?.url }
     val fileCount: Int get() = items.sumOf { it.files }
@@ -103,11 +106,7 @@ data class MediaPost(
     /** Kept, because a search goes through thousands of posts with every letter. */
     val plainCaption: String by lazy { caption.plain() }
 
-    val hashtags: List<String> get() = HASHTAG.findAll(caption).map { it.value }.distinct().toList()
-
-    private companion object {
-        val HASHTAG = Regex("#[\\p{L}\\p{N}\\p{M}_]+")
-    }
+    val hashtags: List<String> get() = hashtags(caption)
 }
 
 data class Profile(

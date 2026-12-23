@@ -13,6 +13,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.LocaleList
+import android.text.format.DateFormat
 import android.text.format.Formatter
 import android.util.Size
 import androidx.appcompat.app.AppCompatDelegate
@@ -30,9 +31,11 @@ import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.QueueSnapshot
 import com.savegram.app.domain.repository.DownloadRepository
+import com.savegram.app.ui.common.shareIntent
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.AndroidEntryPoint
+import java.util.Date
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,14 +96,20 @@ class DownloadWorker @AssistedInject constructor(
         )
         // A single file is shown and opened itself, several are found in the library.
         val file = if (results.first == 1) dao.saved().first().firstOrNull() else null
-        val intent = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN).putExtra(MainActivity.EXTRA_TASK, file?.id ?: 0)
+        // The reason and another try are on the home screen.
+        val goal = if (results.second > 0) MainActivity.TASK_QUEUE else file?.id ?: MainActivity.TASK_LIBRARY
+        val intent = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN).putExtra(MainActivity.EXTRA_TASK, goal)
         val open = PendingIntent.getActivity(context, 3, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val picture = file?.let(::picture)
+        val share = file?.outputUri?.toUri()?.takeIf { it.scheme == "content" }?.let { uri ->
+            val chooser = Intent.createChooser(shareIntent(uri, file.mime ?: "*/*"), null)
+            PendingIntent.getActivity(context, 4, chooser, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
         notifications.notify(
             DONE_ID,
             NotificationCompat.Builder(context, CHANNEL_DONE).setSmallIcon(R.drawable.ic_download).setContentTitle(title).setContentText(text ?: file?.let { "@${it.username}" })
                 .setLargeIcon(picture).setStyle(picture?.let { NotificationCompat.BigPictureStyle().bigPicture(it).bigLargeIcon(null as Bitmap?) })
-                .setContentIntent(open).setAutoCancel(true).build(),
+                .setContentIntent(open).setAutoCancel(true).apply { if (share != null) addAction(0, strings.getString(R.string.share), share) }.build(),
         )
     }
 
@@ -122,20 +131,25 @@ class DownloadWorker @AssistedInject constructor(
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, strings.getString(R.string.channel_downloads), NotificationManager.IMPORTANCE_LOW),
         )
-        val known = state.progress.values.filter { it.total > 0 }
-        val percent = if (known.isEmpty()) null else (known.sumOf { it.bytes } * 100 / known.sumOf { it.total }).toInt()
+        val percent = state.share(left)?.takeIf { it > 0f }?.let { (it * 100).toInt() }
         val speed = Formatter.formatShortFileSize(context, state.bytesPerSecond)
+        // Nothing moves then, and it should not look as if something was wrong.
+        val rest = state.resting.entries.firstOrNull { it.value > System.currentTimeMillis() && state.progress.isEmpty() }
+            ?.let { (platform, until) -> strings.getString(R.string.waiting_rest, platform.label, DateFormat.getTimeFormat(context).format(Date(until))) }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val pause = PendingIntent.getBroadcast(context, 1, Intent(context, PauseReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_download)
             .setContentTitle(strings.resources.getQuantityString(R.plurals.notif_left, left, left))
-            .setContentText(if (percent == null) "$speed/s" else "$percent% · $speed/s")
+            .setContentText(rest ?: if (percent == null) "$speed/s" else "$percent%, $speed/s")
             .setProgress(100, percent ?: 0, percent == null)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(0, strings.getString(R.string.pause_all), pause)
+            // From Android 16 on it can stand beside the clock, as long as the person has nothing against it.
+            .setRequestPromotedOngoing(true)
+            .setShortCriticalText(percent?.let { "$it%" })
             .build()
     }
 

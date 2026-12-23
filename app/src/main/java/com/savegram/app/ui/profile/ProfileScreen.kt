@@ -1,5 +1,7 @@
 package com.savegram.app.ui.profile
 
+import android.icu.text.CompactDecimalFormat
+import android.icu.util.ULocale
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -44,6 +46,8 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
@@ -99,7 +103,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,16 +133,20 @@ import com.savegram.app.ui.common.MediaThumb
 import com.savegram.app.ui.common.Motion
 import com.savegram.app.ui.common.NewsBar
 import com.savegram.app.ui.common.Pick
+import com.savegram.app.ui.common.Press
 import com.savegram.app.ui.common.SearchField
 import com.savegram.app.ui.common.ThumbCorner
 import com.savegram.app.ui.common.arriving
+import com.savegram.app.ui.common.date
 import com.savegram.app.ui.common.duration
 import com.savegram.app.ui.common.platformIcon
 import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.rememberDownloadGate
 import com.savegram.app.ui.common.rememberEntrance
+import com.savegram.app.ui.common.rememberGridView
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.skeleton
+import com.savegram.app.ui.common.strokeToChoose
 import com.savegram.app.ui.common.toast
 import com.savegram.app.ui.common.toastQueued
 import com.savegram.app.ui.result.DoneBadge
@@ -167,14 +177,22 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
         queued?.let { context.toastQueued(it) }
         vm.queued.value = null
     }
+    // What was found so far would be lost without a word.
+    BackHandler(ui.scanning) { vm.stopAndOffer() }
     BackHandler(ui.selecting) { vm.stopSelecting() }
+    LaunchedEffect(Unit) {
+        if (go.loggedIn != vm.platform) return@LaunchedEffect
+        go.loggedIn = null
+        vm.afterLogin()
+    }
 
     // Asks for the next page while the last loaded rows come into view, but only once the person scrolls: older posts are
     // fetched with their account, and a short first page alone must not trigger that.
     val nearEnd by remember {
         derivedStateOf { grid.canScrollBackward && grid.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) >= totalItemsCount - 9 } }
     }
-    LaunchedEffect(nearEnd, ui.list.loading, ui.tab) {
+    // A page with nothing that passes the filters changes nothing here. Going on by itself, the app would then ask for all that are left.
+    LaunchedEffect(nearEnd, ui.visible.size, ui.tab) {
         if (nearEnd && ui.list.cursor != null && !ui.list.loading && ui.list.error == null && !ui.scanning) vm.loadMore()
     }
 
@@ -195,7 +213,7 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
     var asking by rememberSaveable { mutableStateOf(false) }
     // The number is that of the posts, not of the reels.
     if (asking) AllSheet(ui.profile?.posts?.takeIf { ui.tab == ProfileTab.POSTS } ?: -1, ui.filter.on, { asking = false }) { asking = false; vm.planAll(it) }
-    ui.plan?.let { ConfirmPlan(it, vm::dismissPlan) { again -> gate { vm.confirmPlan(again) } } }
+    ui.plan?.let { ConfirmPlan(it, vm::dismissPlan, ui.list.error.takeIf { !ui.selecting }) { again -> gate { vm.confirmPlan(again) } } }
 
     Scaffold(
         topBar = {
@@ -230,6 +248,9 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
                         navigationIcon = { BackButton(go::back) },
                         actions = {
                             val some = if (ui.tab == ProfileTab.HIGHLIGHTS) ui.highlights.isNotEmpty() else ui.visible.isNotEmpty()
+                            if (ui.tab != ProfileTab.HIGHLIGHTS && some && !ui.scanning) {
+                                TextButton(vm::pick, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(stringResource(R.string.choose)) }
+                            }
                             if (some && !ui.scanning) {
                                 // Nothing has to be decided where everything is here already.
                                 TextButton({ if (ui.list.cursor == null) vm.planAll() else asking = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
@@ -247,7 +268,7 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
                 ExtendedFloatingActionButton(
                     onClick = { vm.planSelected() },
                     icon = { Icon(Icons.Default.Download, null) },
-                    text = { Text(stringResource(R.string.download_selected, ui.selected.size), style = MaterialTheme.typography.titleMedium) },
+                    text = { Text(stringResource(R.string.download_selected, ui.files), style = MaterialTheme.typography.titleMedium) },
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -255,7 +276,8 @@ fun ProfileScreen(go: Navigator, vm: ProfileViewModel = hiltViewModel()) {
             }
         },
     ) { padding ->
-        PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
+        // Everything found and ticked would be gone.
+        PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize(), enabled = !ui.selecting && !ui.scanning) {
             PostGrid(ui, done, pinned, grid, vm, go)
             AnimatedVisibility(
                 visible = ui.scanning,
@@ -302,9 +324,10 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: L
     val selecting = ui.selecting
     val press = remember { Press() }
     val entrance = rememberEntrance()
+    val keys = remember(ui.visible, ui.tab) { if (ui.tab == ProfileTab.HIGHLIGHTS) emptyList() else ui.visible.map { it.id } }
     LazyVerticalGrid(
         GridCells.Adaptive(112.dp), // three on a phone
-        Modifier.fillMaxSize().dragToSelect(grid, ui, vm, press),
+        Modifier.fillMaxSize().strokeToChoose(rememberGridView(grid), keys, ui.selected, press) { ids -> vm.select(ids.mapTo(LinkedHashSet()) { it as String }) },
         grid,
         contentPadding = PaddingValues(bottom = 84.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -366,7 +389,8 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: L
                     }
                 }
             } else {
-                if (ui.tab == ProfileTab.POSTS && ui.fresh.isNotEmpty() && !selecting) {
+                // Stays while posts are chosen: without it the list would jump under the finger.
+                if (ui.tab == ProfileTab.POSTS && ui.fresh.isNotEmpty()) {
                     item("fresh", full) {
                         NewsBar(
                             pluralStringResource(R.plurals.new_posts, ui.fresh.size, ui.fresh.size), stringResource(R.string.new_posts_pick), vm::selectFresh,
@@ -375,10 +399,15 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: L
                     }
                 }
                 // Facebook lists its posts without dates and captions, and all stories are from today and have none.
-                item("filters", full) { Filters(ui.filter, detailed = vm.platform != Platform.FACEBOOK && ui.tab != ProfileTab.STORY, ui.list.posts.size, vm::setFilter) }
+                item("filters", full) {
+                    Filters(
+                        ui.filter, detailed = vm.platform != Platform.FACEBOOK && ui.tab != ProfileTab.STORY, ui.list.posts.size,
+                        ranked = remember(ui.list.posts) { ui.list.posts.any { it.popularity > 0 } }, { done }, vm::setFilter,
+                    )
+                }
                 itemsIndexed(ui.visible, key = { _, it -> it.id }) { index, post ->
                     PostCell(
-                        post, selecting, post.id in ui.selected, post.savedIn(done), post.id in ui.fresh || post.id in ui.freshStories,
+                        post, selecting, post.id in ui.selected, post.savedIn(done), post.id in ui.fresh || post.id in ui.freshStories, ui.filter.popular,
                         Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut).arriving(entrance, index).pressable {
                             when {
                                 press.long -> Unit
@@ -408,54 +437,13 @@ private fun PostGrid(ui: ProfileUi, done: Set<String>, pinned: Boolean?, grid: L
     }
 }
 
-/** Set while a long press is held: the cell below still sees the finger lift as a tap and must not undo the selection. */
-private class Press(var long: Boolean = false)
-
-/** Long press starts selecting; dragging on from there selects everything between the first and the current cell. */
-@Composable
-private fun Modifier.dragToSelect(grid: LazyGridState, ui: ProfileUi, vm: ProfileViewModel, press: Press): Modifier {
-    val current by rememberUpdatedState(ui)
-    val haptics = LocalHapticFeedback.current
-    return pointerInput(grid) {
-        var first: Int? = null
-        var before = emptySet<String>()
-        fun indexAt(at: Offset): Int? {
-            val key = grid.layoutInfo.visibleItemsInfo.find { it.size.toIntRect().contains(at.round() - it.offset) }?.key ?: return null
-            return current.visible.indexOfFirst { it.id == key }.takeIf { it >= 0 }
-        }
-        detectDragGesturesAfterLongPress(
-            onDragStart = { at ->
-                if (current.tab != ProfileTab.HIGHLIGHTS) {
-                    first = indexAt(at)
-                    before = current.selected
-                    first?.let {
-                        press.long = true
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        vm.startSelecting(current.visible[it].id)
-                    }
-                }
-            },
-            onDragEnd = { first = null; press.long = false },
-            onDragCancel = { first = null; press.long = false },
-            onDrag = { change, _ ->
-                val start = first
-                val end = indexAt(change.position)
-                if (start != null && end != null) {
-                    change.consume()
-                    vm.select(before + current.visible.subList(minOf(start, end), maxOf(start, end) + 1).map { it.id })
-                }
-            },
-        )
-    }
-}
-
 /** Everything that belongs to the page as a whole, on the colour of its platform. */
 @Composable
 private fun Header(
     profile: Profile?, platform: Platform, username: String, loading: Boolean, pinned: Boolean?, onPin: () -> Unit, onAvatar: () -> Unit,
 ) {
     val field = Brand.field(platform, MaterialTheme.colorScheme.isDark)
-    val faint = Color.White.copy(alpha = 0.88f)
+    val faint = Color.White
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(field.base)
             .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
@@ -492,9 +480,9 @@ private fun Header(
             val on = pinned == true
             Pill(
                 stringResource(if (on) R.string.pinned else R.string.pin), if (on) Icons.Default.Check else Icons.Default.PushPin,
-                if (on) Color.White.copy(alpha = 0.2f) else Color.White, if (on) Color.White else field.base, enabled = pinned != null, onPin,
+                if (on) field.quiet else Color.White, if (on) Color.White else field.base, enabled = pinned != null, onPin,
             )
-            Pill(stringResource(R.string.download_avatar), Icons.Default.AccountCircle, Color.White.copy(alpha = 0.2f), Color.White, enabled = true, onAvatar)
+            Pill(stringResource(R.string.download_avatar), Icons.Default.AccountCircle, field.quiet, Color.White, enabled = true, onAvatar)
         }
     }
 }
@@ -512,13 +500,16 @@ private fun Pill(text: String, icon: ImageVector, color: Color, onColor: Color, 
 private fun Stat(value: Long?, label: Int) = Column {
     val number = if (value == null || value < 0) "–" else NumberFormat.getInstance().format(value)
     Text(number, color = Color.White, style = MaterialTheme.typography.titleLarge)
-    Text(stringResource(label), color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(label), color = Color.White, style = MaterialTheme.typography.bodySmall)
 }
 
-/** Without [detailed] posts there is nothing to search and no date. [loaded] is how many posts there are so far. */
+/**
+ * Without [detailed] posts there is nothing to search and no date, and only for [ranked] ones is known which most people like. [loaded] is how many posts
+ * there are so far, [saved] the keys of the files that are on the phone.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Filters(filter: Filter, detailed: Boolean, loaded: Int, onChange: (Filter) -> Unit) {
+private fun Filters(filter: Filter, detailed: Boolean, loaded: Int, ranked: Boolean, saved: () -> Set<String>, onChange: (Filter) -> Unit) {
     var dates by remember { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(filter.text.isNotEmpty()) }
     // Kept here, as in the history. It also has to notice when the filters are reset elsewhere.
@@ -554,8 +545,10 @@ private fun Filters(filter: Filter, detailed: Boolean, loaded: Int, onChange: (F
             if (detailed) Pick(filter.from != null, stringResource(R.string.filter_date), Icons.Default.DateRange) {
                 if (filter.from != null) onChange(filter.copy(from = null, to = null)) else dates = true
             }
-            Pick(filter.oldestFirst, stringResource(if (filter.oldestFirst) R.string.sort_oldest else R.string.sort_newest), Icons.Default.SwapVert) {
-                onChange(filter.copy(oldestFirst = !filter.oldestFirst))
+            Pick(filter.saved != null, stringResource(R.string.filter_unsaved), Icons.Default.NewReleases) { onChange(filter.copy(saved = if (filter.saved == null) saved() else null)) }
+            if (ranked) Pick(filter.popular, stringResource(R.string.sort_popular), Icons.Default.LocalFireDepartment) { onChange(filter.copy(popular = !filter.popular)) }
+            Pick(filter.oldestFirst && !filter.popular, stringResource(if (filter.oldestFirst) R.string.sort_oldest else R.string.sort_newest), Icons.Default.SwapVert) {
+                onChange(filter.copy(oldestFirst = !filter.oldestFirst, popular = false))
             }
         }
     }
@@ -584,11 +577,13 @@ private fun Filters(filter: Filter, detailed: Boolean, loaded: Int, onChange: (F
 private const val DAY_MS = 86_400_000L
 
 @Composable
-private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, done: Boolean, fresh: Boolean, modifier: Modifier) {
+private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, done: Boolean, fresh: Boolean, ranked: Boolean, modifier: Modifier) {
     val first = post.items.first()
+    val kind = stringResource(if (first.type == MediaType.VIDEO) R.string.filter_videos else R.string.filter_photos)
+    val name = remember(post) { listOfNotNull(kind, post.caption.take(80).ifBlank { null }, date(post.takenAt)).joinToString(", ") }
     val picked = animateFloatAsState(if (selected) 1f else 0f, Motion.touch, label = "picked")
     val shape = RoundedCornerShape(ThumbCorner)
-    Box(modifier.aspectRatio(1f)) {
+    Box(modifier.aspectRatio(1f).semantics { contentDescription = name; if (selecting) this.selected = selected }) {
         val shrink = Modifier
             .graphicsLayer {
                 scaleX = 1f - 0.12f * picked.value
@@ -617,6 +612,11 @@ private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, don
             }
         }
         if (done) DoneBadge(Modifier.align(Alignment.TopStart))
+        if (ranked && post.popularity > 0 && !fresh) Text(
+            remember(post) { short(post.popularity) }, Modifier.align(Alignment.BottomStart).padding(5.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.7f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            Color.White, style = MaterialTheme.typography.labelMedium,
+        )
         if (fresh) {
             Text(
                 stringResource(R.string.new_badge),
@@ -627,6 +627,10 @@ private fun PostCell(post: MediaPost, selecting: Boolean, selected: Boolean, don
         }
     }
 }
+
+/** "1,2 Tr" or "1.2M". */
+private fun short(count: Long): String =
+    CompactDecimalFormat.getInstance(ULocale.getDefault(), CompactDecimalFormat.CompactStyle.SHORT).apply { maximumFractionDigits = 1 }.format(count)
 
 @Composable
 private fun ScanBar(words: String, onStop: () -> Unit, modifier: Modifier = Modifier) {

@@ -1,6 +1,7 @@
 package com.savegram.app.ui
 
 import androidx.lifecycle.SavedStateHandle
+import com.savegram.app.domain.Plan
 import com.savegram.app.domain.files
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
@@ -76,6 +77,7 @@ class ProfileViewModelTest {
         object : DownloadRepository by unused() {
             override val downloadedKeys = flowOf(emptySet<String>())
             override suspend fun missing(keys: Set<String>) = emptySet<String>()
+            override suspend fun savedKeys() = emptySet<String>()
         },
         object : SettingsRepository by unused() { override val settings = flowOf(AppSettings()) }, pages,
     )
@@ -122,13 +124,22 @@ class ProfileViewModelTest {
         vm.stopAndOffer()
         idle()
         assertFalse(vm.ui.value.list.loading)
-        assertEquals(1, vm.ui.value.plan!!.requests.files)
+        assertEquals(1, plan().requests.files)
         vm.loadMore()
         idle()
         assertEquals(listOf(null, "2", "2"), asked.map { it.first })
     }
 
-    private val planned get() = vm.ui.value.plan!!.requests.map { it.item.postId }
+    /** Worked out on another thread. */
+    private fun plan(): Plan {
+        val end = System.currentTimeMillis() + 10_000
+        while (vm.ui.value.plan == null && System.currentTimeMillis() < end) {
+            Thread.sleep(5)
+            idle()
+        }
+        return vm.ui.value.plan!!
+    }
+    private val planned get() = plan().requests.map { it.item.postId }
 
     /** Every page is a request with the person's account. */
     @Test fun noMorePagesAreAskedForThanWanted() {
@@ -142,10 +153,12 @@ class ProfileViewModelTest {
         idle()
         answer(1, "3", "c", "d")
         assertEquals(2 to listOf("a", "b", "c"), asked.size to planned)
+        vm.dismissPlan()
         vm.setFilter(Filter(oldestFirst = true))
         vm.planAll(1)
         idle()
         assertEquals("the latest, even if the oldest is shown first", listOf("a"), planned)
+        vm.dismissPlan()
         vm.planAll()
         idle()
         answer(2, null, "e")
@@ -181,6 +194,7 @@ class ProfileViewModelTest {
         assertEquals("what could be read is offered", listOf("s1", "s2"), planned)
         assertEquals(ErrorKind.RATE_LIMITED, vm.ui.value.list.error)
         insides["333333"] = { listOf(post("s2"), post("s3")) }
+        vm.dismissPlan()
         vm.planAll()
         idle()
         assertEquals("no request is repeated", listOf("111111", "222222", "333333", "333333"), opened)

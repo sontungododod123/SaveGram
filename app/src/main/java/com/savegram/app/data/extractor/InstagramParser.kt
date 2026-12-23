@@ -224,7 +224,7 @@ internal object InstagramParser {
             )
         }
         if (items.isEmpty()) return null
-        return MediaPost(Platform.INSTAGRAM, id, user, json.str("user", "full_name").orEmpty(), caption, takenAt, url, items)
+        return MediaPost(Platform.INSTAGRAM, id, user, json.str("user", "full_name").orEmpty(), caption, takenAt, url, items, popularity = json.long("like_count").coerceAtLeast(0))
     }
 
     /**

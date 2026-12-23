@@ -39,6 +39,8 @@ internal class AccountRepositoryImpl @Inject constructor(
         emitAll(store.accounts.map { list -> list.map { Account(it.platform, it.userId, it.username, it.active, it.expired) } })
     }.flowOn(Dispatchers.IO)
 
+    override val resting = gate.resting.flowOn(Dispatchers.IO)
+
     override suspend fun captureLogin(platform: Platform): Boolean = withContext(Dispatchers.IO) {
         val header = CookieManager.getInstance().getCookie(platform.homeUrl).orEmpty()
         val cookies = parseCookieHeader(header)
@@ -103,6 +105,7 @@ internal class AccountRepositoryImpl @Inject constructor(
         jar.reset(platform)
         gate.reset(platform)
         withContext(Dispatchers.Main) {
+            web.endLogin() // its cookies have been read, and the name of the account is looked up on a page
             web.closeFeed()
             web.clearCookies()
         }

@@ -106,7 +106,7 @@ internal object TikTokParser {
                 durationSec = item.int("music", "duration"), takenAt = takenAt, caption = caption,
             )
         }
-        return MediaPost(Platform.TIKTOK, id, user, item.str("author", "nickname").orEmpty(), caption, takenAt, url, items, music)
+        return MediaPost(Platform.TIKTOK, id, user, item.str("author", "nickname").orEmpty(), caption, takenAt, url, items, music, maxOf(item.long("statsV2", "playCount"), item.long("stats", "playCount")))
     }
 
     /** May be empty: the download then reads the URL from the video page. */

@@ -12,7 +12,13 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -45,6 +51,14 @@ class RequestGate @Inject constructor(private val settings: SettingsRepository, 
         }
     }
 
+    /** Changes whenever a pause begins or is lifted. */
+    private val changes = MutableStateFlow(0)
+
+    /** The platforms whose account rests, and until when, in epoch milliseconds. The end may have passed already. */
+    val resting: Flow<Map<Platform, Long>> = combine(changes, settings.settings.map { it.coolDownMinutes }.distinctUntilChanged()) { _, minutes ->
+        lanes.mapNotNull { (platform, lane) -> lane.pauses[Area.ACCOUNT]?.let { platform to it.since + minutes * 60_000L } }.toMap()
+    }
+
     /** [guest] requests carry no account, so a pause that protects the account does not hold them back. */
     suspend fun await(
         platform: Platform, gapMs: LongRange = NORMAL, guest: Boolean = false, area: Area = Area.ACCOUNT,
@@ -70,12 +84,14 @@ class RequestGate @Inject constructor(private val settings: SettingsRepository, 
         val pause = Pause(System.currentTimeMillis(), reason)
         lanes.getValue(platform).pauses[covered] = pause
         stored.edit { putString(name(platform, covered), "${pause.since} ${pause.reason}") }
+        changes.update { it + 1 }
         return paused(pause)
     }
 
     fun reset(platform: Platform) {
         lanes.getValue(platform).pauses.clear()
         stored.edit { Area.entries.forEach { remove(name(platform, it)) } }
+        changes.update { it + 1 }
     }
 
     companion object {

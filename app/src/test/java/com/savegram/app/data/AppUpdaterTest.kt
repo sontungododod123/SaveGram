@@ -136,6 +136,12 @@ class AppUpdaterTest {
         metered(true)
         updater().run {
             assertEquals(CheckResult.NEWER, checkNow())
+            // Everything is here already, so mobile data is not needed for it.
+            withTimeout(10_000) { pending.first { it?.step == UpdateStep.READY } }
+        }
+        apkFile.delete()
+        updater().run {
+            assertEquals(CheckResult.NEWER, checkNow())
             assertEquals(UpdateStep.WAITING, pending.value?.step)
         }
         assertEquals(CheckResult.OFF, AppUpdater(context, OkHttpClient(), "", 1).checkNow())

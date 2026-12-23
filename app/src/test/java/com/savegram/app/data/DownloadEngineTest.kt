@@ -200,9 +200,9 @@ class DownloadEngineTest {
         )
         assertEquals(1, downloads.enqueue(listOf(request("Once1111111")), skipExisting = false))
         assertEquals("a second tap", 0, downloads.enqueue(listOf(request("Once1111111")), skipExisting = false))
-        dao.setDone(1, "a.jpg", "image/jpeg", "content://media/1", 5, 6)
+        dao.setDone(1, "a.jpg", "image/jpeg", "content://media/1", 5, 6, "")
         assertEquals("saved before, but wanted again", 1, downloads.enqueue(listOf(request("Once1111111")), skipExisting = false))
-        downloads.forgetFiles(listOf("content://media/1"))
+        dao.setThrown(listOf("content://media/1"), thrown = true)
         assertEquals("the deleted file does not count as saved", emptyList<String>(), dao.doneKeys().first())
         assertEquals(DownloadStatus.QUEUED, dao.status(2))
     }
@@ -254,7 +254,7 @@ class DownloadEngineTest {
             ),
         )
         withTimeout(10_000) { assertTrue(engine.drain()) }
-        val rows = dao.history(null, 100).first()
+        val rows = dao.history("", null, 100).first()
         assertEquals("one look-up per post", 2, lookUps)
         assertEquals(
             "the saved file is not repeated, and only photos of the second post",

@@ -12,6 +12,8 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.savegram.app.data.db.DownloadDao
+import com.savegram.app.data.log.AppLog
+import com.savegram.app.domain.hashtags as hashtagsIn
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.Favourite
@@ -25,15 +27,19 @@ import com.savegram.app.domain.plain
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.domain.words
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
@@ -42,7 +48,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Singleton
 class DownloadRepositoryImpl @Inject constructor(
@@ -60,31 +68,54 @@ class DownloadRepositoryImpl @Inject constructor(
             else -> null
         }
     }.distinctUntilChanged()
-    override val downloadedKeys: Flow<Set<String>> = dao.doneKeys().map { it.toSet() }.distinctUntilChanged()
+    // Thousands of keys, and they change with every file: not on the main thread.
+    override val downloadedKeys: Flow<Set<String>> = dao.doneKeys().map { it.toSet() }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    override suspend fun savedKeys() = withContext(Dispatchers.Default) { dao.savedKeys().toSet() }
 
     init {
+        // Neither is worth taking the app down for, should the phone refuse to read or write.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> AppLog.d("downloads", "left undone", e) })
         // A changed limit or Wi-Fi rule restarts the worker; running files carry on from their partial data.
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+        scope.launch {
             settings.settings.map { it.parallel to it.wifiOnly }.distinctUntilChanged().drop(1).collect {
                 if (dao.pending() > 0) start(restart = true)
+            }
+        }
+        // Files from before version 1.0.18 have not been read for the search yet.
+        scope.launch {
+            generateSequence { 0 }.forEach { _ ->
+                val rows = dao.unworded().ifEmpty { return@launch }
+                dao.setWords(rows.map { it.id to words(it.username, it.caption, it.fileName) })
             }
         }
     }
 
     override fun recent() = dao.recent()
-    override fun saved() = dao.saved()
+
+    /** Without what was deleted in another app meanwhile. */
+    override fun saved() = dao.saved().distinctUntilChanged().map { rows ->
+        rows.filter { row -> row.outputUri?.toUri()?.takeIf { it.scheme == "content" }?.let { saver.isThere(it) } ?: true }
+    }.flowOn(Dispatchers.IO)
     override fun left() = dao.left().distinctUntilChanged()
+    override suspend fun savedSince(millis: Long) = dao.savedSince(millis)
     override suspend fun find(uri: String) = dao.byFile(uri)
     override suspend fun get(id: Long) = dao.get(id)
+    override suspend fun ofPost(platform: Platform, postId: String) = dao.ofPost(platform, postId)
+    override suspend fun origins() = withContext(Dispatchers.Default) { dao.origins().associateBy { it.outputUri } }
+    override fun watch(keys: Collection<String>) = dao.watch(keys.take(SQL_VALUES))
+    override suspend fun savedBetween(from: Long, to: Long) = dao.savedBetween(from, to)
 
     // shortcut: the list stops at 1000 rows, older ones are reachable through search; use Paging if that is not enough.
-    override fun history(query: String, platform: Platform?): Flow<List<DownloadTask>> {
-        val words = query.plain()
-        if (words.isEmpty()) return dao.history(platform, MAX_ROWS)
-        // SQLite only knows the capitals of plain letters, and nothing of accents.
-        return dao.history(platform, Int.MAX_VALUE).map { rows ->
-            rows.filter { words in it.username.lowercase() || words in it.caption.plain() || words in it.fileName.orEmpty().lowercase() }.take(MAX_ROWS)
-        }.flowOn(Dispatchers.Default)
+    override fun history(query: String, platform: Platform?) = dao.history(query.like(), platform, MAX_ROWS)
+    override suspend fun filesWith(query: String) = dao.filesWith(query.like()).toSet()
+
+    /** As it stands in [DownloadTask.words], and nothing in it means anything to SQLite. */
+    private fun String.like() = trim().plain().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    override suspend fun hashtags(): List<Pair<String, Int>> = withContext(Dispatchers.Default) {
+        // The same word is written with and without capitals. The way most people write it is shown.
+        dao.taggedCaptions().flatMap { caption -> hashtagsIn(caption).distinctBy { it.lowercase() } }.groupBy { it.lowercase() }.values
+            .map { same -> same.groupingBy { it }.eachCount().maxBy { it.value }.key to same.size }.sortedByDescending { it.second }
     }
 
     override val favourites: Flow<Set<String>> = dao.favourites().map { it.toSet() }
@@ -97,7 +128,9 @@ class DownloadRepositoryImpl @Inject constructor(
         val (waiting, new) = requests.map { it.item.files to it.toTask(now).copy(ahead = !skipExisting) }.distinctBy { (_, task) -> task.mediaKey }
             .partition { (_, task) -> task.mediaKey in known }
         new.chunked(200).forEach { rows ->
-            dao.deleteFailed(rows.map { (_, task) -> task.mediaKey })
+            val keys = rows.map { (_, task) -> task.mediaKey }
+            dao.deleteFailed(keys)
+            dao.deleteThrown(keys)
             dao.insert(rows.map { (_, task) -> task })
         }
         val resumed = if (skipExisting) 0 else waiting.map { (_, task) -> task.mediaKey }.chunked(SQL_VALUES).sumOf { keys ->
@@ -108,10 +141,10 @@ class DownloadRepositoryImpl @Inject constructor(
         return new.sumOf { (files) -> files } + resumed
     }
 
-    override suspend fun missing(keys: Set<String>): Set<String> {
-        if (keys.isEmpty()) return emptySet()
-        val there = saver.present() ?: return emptySet()
-        return dao.savedAt().filter { it.mediaKey in keys }.groupBy { it.mediaKey }
+    override suspend fun missing(keys: Set<String>): Set<String> = withContext(Dispatchers.Default) {
+        if (keys.isEmpty()) return@withContext emptySet()
+        val there = saver.present() ?: return@withContext emptySet()
+        dao.savedAt().filter { it.mediaKey in keys }.groupBy { it.mediaKey }
             .filterValues { files -> files.none { it.outputUri?.toUri()?.let(saver::place) in there } }.keys
     }
 
@@ -129,8 +162,22 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun resume(id: Long) {
-        dao.queueFirst(id)
+        val row = dao.get(id) ?: return
+        // A file that is saved already keeps its row until, and even if never, the new one is here.
+        if (row.status == DownloadStatus.DONE) dao.insert(
+            listOf(
+                row.copy(
+                    id = 0, status = DownloadStatus.QUEUED, ahead = true, createdAt = System.currentTimeMillis(), totalBytes = 0,
+                    fileName = null, mime = null, outputUri = null, finishedAt = 0,
+                ),
+            ),
+        ) else dao.queueFirst(id)
         start()
+    }
+
+    override suspend fun cancelPaused() {
+        dao.deletePaused()
+        engine.removeLeftovers()
     }
 
     override suspend fun pauseAll() {
@@ -151,20 +198,50 @@ class DownloadRepositoryImpl @Inject constructor(
     override suspend fun remove(task: DownloadTask, deleteFile: Boolean) {
         engine.stop(task.id)
         engine.discardPartial(task.id)
-        if (deleteFile) task.outputUri?.let {
-            saver.delete(it.toUri())
-            dao.unfavour(listOf(it))
-        }
-        dao.delete(task.id)
+        val uri = task.outputUri
+        if (uri == null) dao.delete(task.id) else if (deleteFile) throwAway(listOf(uri)) else dao.hide(task.id)
     }
 
-    override suspend fun forgetFiles(uris: List<String>) = uris.chunked(SQL_VALUES).forEach {
-        dao.deleteFiles(it)
-        dao.unfavour(it)
+    override val thrown = MutableStateFlow(emptySet<String>())
+    override val galleryChanges = MutableStateFlow(0)
+
+    override fun settle() {
+        thrown.value = emptySet()
+    }
+
+    /** Leaving in the middle must not separate a file from what is written about it. */
+    override suspend fun throwAway(uris: Collection<String>): Set<String> = withContext(NonCancellable) {
+        val gone = uris.filterTo(mutableSetOf()) { if (saver.hasTrash) saver.trash(it.toUri()) else saver.delete(it.toUri()) }
+        gone.chunked(SQL_VALUES).forEach {
+            dao.setThrown(it, thrown = true)
+            if (!saver.hasTrash) dao.unfavour(it) // otherwise it is liked again when it comes back
+        }
+        if (saver.hasTrash && gone.isNotEmpty()) thrown.value = gone
+        galleryChanges.update { it + 1 }
+        uris.toSet() - gone
+    }
+
+    override suspend fun restore(uris: Collection<String>): Set<String> = withContext(NonCancellable) {
+        val back = uris.filterTo(mutableSetOf()) { saver.trash(it.toUri(), out = true) }
+        back.chunked(SQL_VALUES).forEach { dao.setThrown(it, thrown = false) }
+        thrown.update { it - back }
+        galleryChanges.update { it + 1 }
+        uris.toSet() - back
+    }
+
+    override suspend fun deleteForGood(uris: Collection<String>): Set<String> = withContext(NonCancellable) {
+        val gone = uris.filterTo(mutableSetOf()) { saver.delete(it.toUri()) }
+        gone.chunked(SQL_VALUES).forEach {
+            dao.setThrown(it, thrown = true)
+            dao.unfavour(it)
+        }
+        thrown.update { it - gone }
+        galleryChanges.update { it + 1 }
+        uris.toSet() - gone
     }
 
     override suspend fun clearHistory() {
-        dao.deleteFinished()
+        dao.clearHistory()
         engine.removeLeftovers()
     }
 
@@ -191,7 +268,8 @@ class DownloadRepositoryImpl @Inject constructor(
         val network = if (settings.settings.first().wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         val work = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            // The rule above does the real waiting. A pause that doubles every time would grow to hours on a train.
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, work)
     }
@@ -213,6 +291,6 @@ internal fun DownloadRequest.toTask(now: Long): DownloadTask {
         platform = item.platform, username = item.username, postId = item.postId, itemIndex = item.index,
         type = type, extractAudio = extractAudio,
         url = sound?.takeIf { extractAudio } ?: variant?.url.orEmpty(), audioUrl = sound?.takeIf { !extractAudio }, sourceUrl = item.sourceUrl, thumbnailUrl = item.thumbnailUrl,
-        caption = item.caption, takenAt = item.takenAt, createdAt = now, variant = variant?.name,
+        caption = item.caption, takenAt = item.takenAt, createdAt = now, variant = variant?.name, words = words(item.username, item.caption, null),
     )
 }

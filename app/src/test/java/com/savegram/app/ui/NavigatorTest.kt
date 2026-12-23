@@ -109,6 +109,7 @@ class NavigatorTest {
         assertEquals("what was deleted does not come back", emptyList<String>(), shown("a"))
         repeat(9) { n -> atOnce { go.viewer(listOf(video("$n")), "$n") } }
         assertEquals("not kept for ever", listOf("first"), go.files("unknown", video("first")).map { it.uri })
+        assertEquals("what was only looked at has to be looked up again", emptyList<String>(), go.files("unknown", video("https://signed")).map { it.uri })
         atOnce { go.viewer(listOf(video("x")), "not there") }
         assertEquals("8", nav.currentBackStackEntry?.arguments?.getString("uri"))
     }
