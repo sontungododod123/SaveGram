@@ -59,6 +59,7 @@ class HomeViewModel @Inject constructor(
     val saved = downloads.saved().shown(null)
     val filesLeft = downloads.left().shown(0)
     val pages = pinned.pages.shown(emptyList())
+    val changes = pinned.changes.map { list -> list.filterNot { it.seen } }.shown(emptyList())
     val queue = downloads.queue
     val waiting = downloads.waiting.shown(null)
     val actions = TaskActions(viewModelScope, downloads)
@@ -108,9 +109,36 @@ class HomeViewModel @Inject constructor(
         // Cancelled, it still waits for the answer that is on its way.
         if (check?.isCompleted == false) check?.cancel()
         else look { onPage ->
-            val problem = pinned.check(settings.settings.first().checkStories, onPage)
+            val problem = pinned.check(settings.settings.first().checkStories, onPage = onPage)
             checked.value = CheckResult(problem?.kind, pinned.pages.first().count { it.fresh + it.freshStories > 0 })
         }
+    }
+
+    private var rest = 0L
+
+    /** Looks at the pages by itself for as long as the home screen is in front, unless that was done a moment ago. */
+    suspend fun watch() {
+        val config = settings.settings.first()
+        if (config.watchHours == 0 || check?.isCompleted == false || System.currentTimeMillis() < rest) return
+        val round = viewModelScope.launch {
+            try {
+                val problem = pinned.check(config.checkStories, System.currentTimeMillis() - AGAIN_MS) { done, of -> checking.value = done + 1 to of }
+                // Coming back to this screen must not ask a platform that has just refused, again and again.
+                if (problem != null && problem.kind != ErrorKind.NETWORK) rest = System.currentTimeMillis() + REST_MS
+                // Nobody has asked for it, so only what the person has to do something about is said.
+                if (problem?.kind == ErrorKind.RATE_LIMITED || problem?.kind == ErrorKind.CHECKPOINT) checked.value = CheckResult(problem.kind, 0)
+            } finally {
+                checking.value = null
+            }
+        }
+        check = round
+        // Whatever is opened now comes first.
+        try { round.join() } finally { round.cancel() }
+    }
+
+    private companion object {
+        const val AGAIN_MS = 60 * 60_000L
+        const val REST_MS = 15 * 60_000L
     }
 
     /** What kept the [plan] from holding everything that is new. */

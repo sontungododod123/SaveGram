@@ -15,7 +15,9 @@ Khi có bản mới, app tự báo và tải. Muốn kiểm tra ngay thì vào *
 ## App làm được gì
 
 - **Tải:** dán link, chia sẻ từ app khác, hoặc bấm nút trong Cài đặt nhanh. Bài lẻ, story, highlight, ảnh đại diện, cả trang hay chỉ 30 bài mới nhất. File chọn riêng được tải trước cả trang đang chờ. Chia sẻ từ app khác thì thẻ tải hiện ngay trên app đó, không phải chuyển sang SaveGram.
-- **Trang đã ghim:** tìm bài và story mới của tối đa 20 trang, rồi tải hết trong một lần bấm. Chỉ chạy khi bấm, vì mỗi lần tìm là một lượt request bằng tài khoản của bạn.
+- **Trang đã ghim:** tối đa 20 trang, app tự kiểm tra khi mở và mỗi 3 giờ trong nền (đổi hoặc tắt trong Cài đặt). Avatar có dấu +N khi có bài, story hay thay đổi mới, và tải hết được trong một lần bấm.
+- **Thông báo:** trang ghim có bài, story, highlight mới, hoặc đổi tên, tiểu sử, ảnh đại diện, caption, tên highlight. Chữ bị đổi được tô màu. Khi bật khoá ứng dụng, thông báo của hệ thống không nêu tên trang.
+- **Lướt Instagram:** story và bài viết của những người bạn theo dõi, tải ngay tại chỗ; danh sách đang theo dõi và người theo dõi, ghim được từng người. Cần đăng nhập.
 - **Thư viện:** mỗi trang một album, lướt xem toàn màn hình, yêu thích, tìm theo tên, caption và hashtag, kéo tay để chọn nhiều file. Xoá nhầm thì hoàn tác hoặc lấy lại trong Đã xoá gần đây (Android 11 trở lên).
 - **Dọn nhanh:** vuốt thẻ để giữ hoặc xoá, theo file nặng nhất, file trùng nhau hoặc file cũ nhất.
 - **Nhìn lại:** tổng kết tháng trước, và cả năm vào dịp cuối năm. Số liệu lấy từ danh sách tải trên máy, không gửi đi đâu.
@@ -193,6 +195,8 @@ Cách làm: lưu JSON mới vào `app/src/test/resources/` (nhớ xoá thông ti
 - **Instagram:** khách xem được 12 bài mới nhất, các Reels đầu tiên và bài lẻ. Cần đăng nhập để xem bài cũ hơn, story và highlight.
 - **Facebook:** khách xem được bài lẻ, video, Reels, 8 ảnh và 9 video mới nhất của một trang công khai. Cần đăng nhập để xem thêm, xem story và highlight. Video trên 720p có hình và tiếng tách riêng: app tải cả hai rồi ghép lại, không nén lại. Các bản này dùng AV1 hoặc VP9, nên app chỉ chọn khi điện thoại giải mã được.
 - **TikTok:** trang được mở trong WebView thật. Nếu TikTok hiện CAPTCHA, app đưa trang lên để bạn tự giải.
+- **Tự kiểm tra trang ghim** dùng khách trước, tài khoản sau. Story của người bạn theo dõi được dò bằng một request chung; trang bạn không theo dõi chỉ có story khi bật "Tìm cả story", mỗi trang tốn thêm một request bằng tài khoản. Android có thể hoãn lượt chạy nền khi máy yếu pin hoặc hãng máy chặn chạy nền.
+- App không báo "bài đã bị xoá" hay "highlight đã bị xoá", vì một câu trả lời thiếu của nền tảng trông giống hệt như vậy.
 - App giãn cách request và dừng 10 phút khi gặp lỗi 429 hoặc checkpoint, kể cả khi app bị tắt rồi mở lại. Quét profile rất lớn vẫn có rủi ro cho tài khoản, nên cân nhắc dùng tài khoản phụ.
 - Đoạn tắt app chỉ chạy khi bấm hoặc vuốt quay lại ở Trang chủ. Vuốt về màn hình chính thì Android tự vẽ, app không xen vào được.
 - "File trùng nhau" so dung lượng, đoạn đầu và đoạn cuối của file, không đọc cả file.

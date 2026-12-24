@@ -49,6 +49,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             prefs[GUEST_ONLY] = s.guestOnly
             prefs[COOL_DOWN] = s.coolDownMinutes.coerceIn(1, 30)
             prefs[CHECK_STORIES] = s.checkStories
+            prefs[WATCH_HOURS] = s.watchHours
             prefs[CURTAIN] = s.curtain
             prefs[LOCKED] = s.locked
             prefs[CELLS] = s.cells
@@ -76,6 +77,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
             guestOnly = p[GUEST_ONLY] ?: d.guestOnly,
             coolDownMinutes = p[COOL_DOWN] ?: d.coolDownMinutes,
             checkStories = p[CHECK_STORIES] ?: d.checkStories,
+            watchHours = p[WATCH_HOURS]?.takeIf { it in AppSettings.WATCH_HOURS } ?: d.watchHours,
             curtain = p[CURTAIN] ?: d.curtain,
             locked = p[LOCKED] ?: d.locked,
             cells = p[CELLS] ?: d.cells,
@@ -102,6 +104,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
         val GUEST_ONLY = booleanPreferencesKey("instagram_guest_only")
         val COOL_DOWN = intPreferencesKey("cool_down")
         val CHECK_STORIES = booleanPreferencesKey("check_stories")
+        val WATCH_HOURS = intPreferencesKey("watch_hours")
         val CURTAIN = booleanPreferencesKey("curtain")
         val LOCKED = booleanPreferencesKey("locked")
         val CELLS = intPreferencesKey("cells")

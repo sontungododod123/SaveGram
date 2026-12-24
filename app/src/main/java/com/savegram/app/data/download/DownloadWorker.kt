@@ -47,6 +47,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Before Android 13 only activities know the language that was chosen in the app. */
+internal fun Context.inChosenLanguage(): Context {
+    val chosen = AppCompatDelegate.getApplicationLocales()
+    if (chosen.isEmpty) return this
+    return createConfigurationContext(Configuration(resources.configuration).apply { setLocales(LocaleList.forLanguageTags(chosen.toLanguageTags())) })
+}
+
 /** Keeps the process alive while [DownloadEngine] empties the queue, and shows how far it is. */
 @HiltWorker
 class DownloadWorker @AssistedInject constructor(
@@ -57,12 +64,7 @@ class DownloadWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
-    /** Before Android 13 only activities know the language that was chosen in the app. */
-    private val strings: Context get() {
-        val chosen = AppCompatDelegate.getApplicationLocales()
-        if (chosen.isEmpty) return context
-        return context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocales(LocaleList.forLanguageTags(chosen.toLanguageTags())) })
-    }
+    private val strings: Context get() = context.inChosenLanguage()
 
     override suspend fun doWork(): Result = coroutineScope {
         if (dao.pending() == 0) return@coroutineScope Result.success()

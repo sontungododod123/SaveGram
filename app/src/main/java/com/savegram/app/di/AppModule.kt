@@ -23,6 +23,7 @@ import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.domain.repository.SocialRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -67,6 +68,7 @@ internal object ProvideModule {
 @InstallIn(SingletonComponent::class)
 internal interface BindModule {
     @Binds fun media(impl: MediaRepositoryImpl): MediaRepository
+    @Binds fun social(impl: MediaRepositoryImpl): SocialRepository
     @Binds fun downloads(impl: DownloadRepositoryImpl): DownloadRepository
     @Binds fun settings(impl: SettingsStore): SettingsRepository
     @Binds fun pages(impl: PageRepositoryImpl): PageRepository

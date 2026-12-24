@@ -85,6 +85,8 @@ data class MediaPost(
     val audio: MediaItem? = null,
     /** How often it was played or liked, whichever the platform tells for all of its posts. 0 when it does not. */
     val popularity: Long = 0,
+    /** The picture of whoever published it, where a list has posts of many. */
+    val avatarUrl: String? = null,
 ) {
     val thumbnailUrl: String? get() = items.firstOrNull()?.let { it.thumbnailUrl ?: it.variants.firstOrNull()?.url }
     val fileCount: Int get() = items.sumOf { it.files }

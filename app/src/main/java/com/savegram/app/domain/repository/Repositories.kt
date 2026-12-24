@@ -11,6 +11,9 @@ import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaVariant
 import com.savegram.app.domain.model.Origin
+import com.savegram.app.domain.model.PageChange
+import com.savegram.app.domain.model.PeoplePage
+import com.savegram.app.domain.model.Person
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
@@ -36,7 +39,25 @@ interface MediaRepository {
 
     suspend fun highlights(profile: Profile): List<Highlight>
 
+    /** Those that came along with the [profile] that was just looked up. Null when seeing them would take another request. */
+    suspend fun highlightsAtHand(profile: Profile): List<Highlight>? = null
+
     suspend fun avatar(profile: Profile): MediaItem?
+}
+
+/** What the logged-in person sees on Instagram itself. Nearly everything here is a request with their account. */
+interface SocialRepository {
+    /** Those they follow who have a story now, in Instagram's order. An answer from a moment ago is given again unless [fresh]. */
+    suspend fun tray(fresh: Boolean = false): List<Person>
+
+    /** The stories of somebody from the [tray]. They are merely read, so nobody is reported as a viewer. */
+    suspend fun stories(username: String): List<MediaPost>
+
+    /** Posts of those they follow, from the top or, with [more], those further down. */
+    suspend fun feed(more: Boolean): MediaPage
+
+    /** Whom they follow, or who follows them, only those with [query] in their name if it is not empty. */
+    suspend fun people(followers: Boolean, query: String, cursor: String?): PeoplePage
 }
 
 data class DownloadRequest(val item: MediaItem, val variant: MediaVariant?, val extractAudio: Boolean = false)
@@ -154,11 +175,15 @@ interface PageRepository {
     suspend fun visitStories(platform: Platform, username: String, stories: List<MediaPost>): Set<String>
 
     /**
-     * Looks for new posts on every page, one after the other, and for [stories] too if wanted. A platform that refuses is left
-     * alone for the rest of the round; the first such refusal is returned. Only ever started by the person: every look is a
-     * request with their account.
+     * Looks what is different on every page that was looked at last before [before], one after the other. Whose stories Instagram names in a single
+     * answer are always among it; the others are asked for one by one with [stories]. A platform that refuses is left alone for the rest of the
+     * round; the first such refusal is returned.
      */
-    suspend fun check(stories: Boolean, onPage: (done: Int, of: Int) -> Unit): AppException?
+    suspend fun check(stories: Boolean, before: Long = Long.MAX_VALUE, onPage: (done: Int, of: Int) -> Unit): AppException?
+
+    /** What was different, latest first. */
+    val changes: Flow<List<PageChange>>
+    suspend fun seeChanges()
 
     /** Everything the checks found that nobody has looked at yet. What was found before the app was started has to be looked up again. */
     suspend fun news(onPage: (done: Int, of: Int) -> Unit): News

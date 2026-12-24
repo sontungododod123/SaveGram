@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -20,11 +21,13 @@ import com.savegram.app.R
 import com.savegram.app.domain.model.Account
 import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.AppSettings
+import com.savegram.app.domain.model.ChangeKind
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.MediaItem
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.PageChange
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.QueueSnapshot
@@ -88,10 +91,13 @@ class HomeScreenTest {
         override val accounts = flowOf(emptyList<Account>())
         override val resting = flowOf(emptyMap<Platform, Long>())
     }
+    private val told = MutableStateFlow(emptyList<PageChange>())
     private val checks = mutableListOf<CompletableDeferred<AppException?>>()
     private val pages = object : PageRepository by unused() {
         override val pages = MutableStateFlow(listOf(PinnedPage(Platform.TIKTOK, "demo", "Demo", null, 1, fresh = 2)))
-        override suspend fun check(stories: Boolean, onPage: (done: Int, of: Int) -> Unit): AppException? {
+        override val changes = told
+        override suspend fun check(stories: Boolean, before: Long, onPage: (done: Int, of: Int) -> Unit): AppException? {
+            if (before != Long.MAX_VALUE) return null.also { unasked++ }
             withStories = stories
             onPage(0, 1)
             return CompletableDeferred<AppException?>().also { checks += it }.await()
@@ -100,6 +106,7 @@ class HomeScreenTest {
         override suspend fun visitAll() { pages.value = pages.value.map { it.copy(fresh = 0, freshStories = 0) } }
     }
     private var withStories = false
+    private var unasked = 0
     private fun post(id: String) = MediaPost(
         Platform.TIKTOK, id, "demo", "", "", 0, "s", listOf(MediaItem(Platform.TIKTOK, id, 0, "demo", MediaType.VIDEO, emptyList(), "s")),
     )
@@ -149,6 +156,18 @@ class HomeScreenTest {
         compose.waitForIdle()
         compose.seen(hasText(text(R.string.home_title))).assertIsDisplayed()
         compose.seen(hasText(text(R.string.paste))).assertIsDisplayed()
+    }
+
+    @Test fun whatIsNewIsCountedOnThePageAndOnTheBell() {
+        show()
+        compose.waitUntil(10_000) { compose.waitForIdle(); unasked == 1 } // looked for by itself
+        compose.seen(hasContentDescription(text(R.string.changes))).assertIsDisplayed()
+        val page = compose.activity.resources.getQuantityString(R.plurals.page_fresh, 2, "@demo", 2)
+        compose.seen(hasContentDescription(page)).assertIsDisplayed()
+        fun change(kind: ChangeKind, seen: Boolean = false) = PageChange(Platform.TIKTOK, "Demo", kind, "x", 1, seen = seen)
+        told.value = listOf(change(ChangeKind.POST), change(ChangeKind.BIO), change(ChangeKind.NAME, seen = true))
+        compose.seen(hasContentDescription(text(R.string.changes_new, 2))).assertIsDisplayed()
+        compose.seen(hasContentDescription(compose.activity.resources.getQuantityString(R.plurals.page_fresh, 3, "@demo", 3))).assertIsDisplayed()
     }
 
     @Test fun pastingSomethingElseSaysSo() {

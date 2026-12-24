@@ -3,6 +3,7 @@ package com.savegram.app.ui.home
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -11,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -41,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
@@ -49,10 +53,14 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.HistoryToggleOff
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -83,9 +91,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -96,9 +107,12 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -108,16 +122,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.savegram.app.BuildConfig
 import com.savegram.app.R
 import com.savegram.app.domain.link.LinkParser
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.Account
+import com.savegram.app.domain.model.ChangeKind
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.HOPELESS
+import com.savegram.app.domain.model.PageChange
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Waiting
@@ -127,6 +146,7 @@ import com.savegram.app.ui.Navigator
 import com.savegram.app.ui.common.Avatar
 import com.savegram.app.ui.common.ClipReader
 import com.savegram.app.ui.common.ConfirmPlan
+import com.savegram.app.ui.common.CountBadge
 import com.savegram.app.ui.common.EmptyView
 import com.savegram.app.ui.common.LocalCurtain
 import com.savegram.app.ui.common.MainButton
@@ -146,6 +166,7 @@ import com.savegram.app.ui.common.pressable
 import com.savegram.app.ui.common.previews
 import com.savegram.app.ui.common.rememberDownloadGate
 import com.savegram.app.ui.common.rememberEntrance
+import com.savegram.app.ui.common.ring
 import com.savegram.app.ui.common.sharedMedia
 import com.savegram.app.ui.common.size
 import com.savegram.app.ui.common.text
@@ -177,6 +198,7 @@ private const val LOW = 480
 @Composable
 fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
     val context = LocalContext.current
+    val curtain = LocalCurtain.current
     val haptics = LocalHapticFeedback.current
     val gate = rememberDownloadGate()
     val dark = MaterialTheme.colorScheme.isDark
@@ -229,6 +251,12 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
     }
 
     CheckOutcome(vm)
+    val changes by vm.changes.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm) {
+        curtain.opened()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.watch() }
+    }
     val plan by vm.plan.collectAsStateWithLifecycle()
     val incomplete by vm.incomplete.collectAsStateWithLifecycle()
     plan?.let { ConfirmPlan(it, vm::dismissPlan, incomplete) { again -> gate { vm.confirmPlan(again) } } }
@@ -239,7 +267,6 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
     }
     val found = remember(text) { find(text) }
     val field = fieldOf(found?.platform)
-    val curtain = LocalCurtain.current
     SideEffect {
         curtain.field = field
         curtain.caught = found != null
@@ -258,7 +285,7 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
                 // Scrolled away or left, there is nothing for the colour to fold into.
                 DisposableEffect(curtain) { onDispose { curtain.bottom = 0f } }
                 Hero(
-                    text, { vm.text = it; vm.fromClip = false; invalid = false }, found, invalid, vm.fromClip, accounts, resting, go,
+                    text, { vm.text = it; vm.fromClip = false; invalid = false }, found, invalid, vm.fromClip, accounts, resting, changes.size, go,
                     Modifier.onGloballyPositioned { curtain.bottom = curtain.place(it).y + it.size.height }
                         .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).colorField(field, caught = found != null, share = queue.share(left)),
                     field,
@@ -285,8 +312,11 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
                     )
                 }
             }
+            if (accounts.any { it.platform == Platform.INSTAGRAM && it.active && !it.expired }) {
+                item("instagram") { Instagram(go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
+            }
             if (pages.isNotEmpty()) {
-                item("pages") { Pages(pages, vm, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
+                item("pages") { Pages(pages, changes, vm, go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
             }
             if (!saved.isNullOrEmpty()) {
                 item("saved") { Saved(saved.orEmpty(), go, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) }
@@ -315,7 +345,7 @@ fun HomeScreen(go: Navigator, vm: HomeViewModel = hiltViewModel()) {
 
 @Composable
 private fun Hero(
-    text: String, onText: (String) -> Unit, found: Found?, invalid: Boolean, fromClip: Boolean, accounts: List<Account>, resting: Map<Platform, Long>, go: Navigator,
+    text: String, onText: (String) -> Unit, found: Found?, invalid: Boolean, fromClip: Boolean, accounts: List<Account>, resting: Map<Platform, Long>, news: Int, go: Navigator,
     modifier: Modifier, field: Field, onPaste: () -> Unit, onSubmit: () -> Unit,
 ) {
     val low = LocalConfiguration.current.screenHeightDp < LOW
@@ -330,8 +360,10 @@ private fun Hero(
             val curtain = LocalCurtain.current
             Text(
                 stringResource(R.string.app_name), Modifier.weight(1f).onGloballyPositioned { curtain.name = curtain.place(it) },
-                color = Color.White, style = MaterialTheme.typography.titleLarge,
+                color = Color.White, autoSize = TextAutoSize.StepBased(12.sp, MaterialTheme.typography.titleLarge.fontSize, 1.sp), maxLines = 1, softWrap = false,
+                style = MaterialTheme.typography.titleLarge,
             )
+            Bell(news, { pane.value }, go::changes)
             Platform.entries.forEach { AccountButton(it, accounts.find { account -> account.platform == it && account.active }, resting[it] ?: 0, { pane.value }, go) }
         }
         val words: @Composable (Modifier) -> Unit = {
@@ -452,6 +484,54 @@ private fun AccountButton(platform: Platform, account: Account?, rest: Long, pan
     }
 }
 
+/** What is different on the pinned pages. It swings when there is more of it. */
+@Composable
+private fun Bell(count: Int, pane: () -> Color, onClick: () -> Unit) {
+    val curtain = LocalCurtain.current
+    val swing = remember { Animatable(0f) }
+    LaunchedEffect(count) {
+        if (count == 0) return@LaunchedEffect
+        curtain.opened()
+        swing.animateTo(0f, Motion.swing)
+    }
+    val label = if (count > 0) stringResource(R.string.changes_new, count) else stringResource(R.string.changes)
+    Box(Modifier.clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { onClick(); true } }) {
+        IconButton(onClick) {
+            Box(Modifier.size(38.dp).drawBehind { drawCircle(pane()) }, Alignment.Center) {
+                Icon(
+                    if (count > 0) Icons.Default.NotificationsActive else Icons.Default.Notifications, null,
+                    Modifier.size(19.dp).graphicsLayer { rotationZ = swing.value; transformOrigin = TransformOrigin(0.5f, 0f) }, tint = Color.White,
+                )
+            }
+        }
+        CountBadge(count, Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp))
+    }
+}
+
+/** The way to what the logged-in person sees on Instagram itself. */
+@Composable
+private fun Instagram(go: Navigator, modifier: Modifier) {
+    val field = Brand.field(Platform.INSTAGRAM, MaterialTheme.colorScheme.isDark)
+    Column(
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp).clip(MaterialTheme.shapes.large)
+            .background(Brush.linearGradient(listOf(field.base, field.second))).pressable(onClick = go::instagram).padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 12.dp),
+        Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.insta), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.insta_hint), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to R.string.stat_following, true to R.string.stat_followers).forEach { (followers, label) ->
+                FilledTonalButton({ go.people(followers) }, colors = ButtonDefaults.filledTonalButtonColors(Color.White.copy(alpha = 0.2f), Color.White)) { Text(stringResource(label)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun OpenTitle(open: List<DownloadTask>, vm: HomeViewModel, modifier: Modifier) {
     val context = LocalContext.current
@@ -529,8 +609,8 @@ private fun News(onClose: () -> Unit, modifier: Modifier) = Surface(
 }
 
 private val NEWS = listOf(
-    Icons.Default.Fingerprint to R.string.news_1,
-    Icons.Default.Speed to R.string.news_2,
+    Icons.Default.NotificationsActive to R.string.news_1,
+    Icons.Default.PhotoCamera to R.string.news_2,
 )
 
 @Composable
@@ -551,7 +631,7 @@ private fun Saved(saved: List<DownloadTask>, go: Navigator, modifier: Modifier) 
 }
 
 @Composable
-private fun Pages(pages: List<PinnedPage>, vm: HomeViewModel, go: Navigator, modifier: Modifier) = Column(modifier) {
+private fun Pages(pages: List<PinnedPage>, changes: List<PageChange>, vm: HomeViewModel, go: Navigator, modifier: Modifier) = Column(modifier) {
     val checking by vm.checking.collectAsStateWithLifecycle()
     val checked by vm.checked.collectAsStateWithLifecycle()
     val stories by vm.checkStories.collectAsStateWithLifecycle()
@@ -563,9 +643,13 @@ private fun Pages(pages: List<PinnedPage>, vm: HomeViewModel, go: Navigator, mod
     ) {
         TextButton(vm::toggleCheck) { Text(stringResource(if (checking == null) R.string.pages_check else R.string.stop)) }
     }
+    // Posts and stories are counted with the page, until it is opened.
+    val others = remember(changes) {
+        changes.filter { it.kind != ChangeKind.POST && it.kind != ChangeKind.STORY }.groupingBy { it.platform to it.username.lowercase() }.eachCount()
+    }
     LazyRow(contentPadding = PaddingValues(horizontal = 14.dp)) {
         items(pages, key = { "${it.platform}${it.username}" }) { page ->
-            PageButton(page, Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) { go.profile(page.platform, page.username) }
+            PageButton(page, page.fresh + page.freshStories + (others[page.platform to page.username.lowercase()] ?: 0), Modifier.animateItem(Motion.rowIn, Motion.rowMove, Motion.rowOut)) { go.profile(page.platform, page.username) }
         }
     }
     val news = news(pages.sumOf { it.fresh }, pages.sumOf { it.freshStories })
@@ -586,10 +670,10 @@ private fun news(posts: Int, stories: Int): String = listOfNotNull(
 ).joinToString(", ")
 
 @Composable
-private fun PageButton(page: PinnedPage, modifier: Modifier, onOpen: () -> Unit) {
+private fun PageButton(page: PinnedPage, fresh: Int, modifier: Modifier, onOpen: () -> Unit) {
+    val dark = MaterialTheme.colorScheme.isDark
     // Some pages on Facebook only have a number.
     val name = if (page.username.all(Char::isDigit) && page.name.isNotBlank()) page.name else "@${page.username}"
-    val fresh = page.fresh + page.freshStories
     val label = if (fresh > 0) pluralStringResource(R.plurals.page_fresh, fresh, name, fresh) else "$name, ${page.platform.label}"
     Column(
         modifier.pressable(onClick = onOpen).padding(horizontal = 6.dp, vertical = 4.dp).width(76.dp).clearAndSetSemantics { contentDescription = label },
@@ -598,17 +682,9 @@ private fun PageButton(page: PinnedPage, modifier: Modifier, onOpen: () -> Unit)
         Box {
             Avatar(
                 page.avatarUrl, page.username,
-                Modifier.size(72.dp).border(2.5.dp, Brand.platformColor(page.platform, MaterialTheme.colorScheme.isDark), CircleShape).padding(5.dp),
+                Modifier.size(72.dp).ring(Brand.field(page.platform, dark), Brand.platformColor(page.platform, dark), page.freshStories > 0, page.freshStories).padding(5.dp),
             )
-            if (fresh > 0) {
-                // The check only reads the first page of a list, so large numbers would not be true.
-                Text(
-                    if (fresh > 9) "9+" else "$fresh",
-                    Modifier.align(Alignment.TopEnd).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.tertiaryContainer).widthIn(min = 22.dp).padding(horizontal = 5.dp, vertical = 3.dp),
-                    MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                )
-            }
+            CountBadge(fresh, Modifier.align(Alignment.TopEnd))
         }
         Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
     }

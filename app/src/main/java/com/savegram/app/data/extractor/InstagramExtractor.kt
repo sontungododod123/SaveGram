@@ -17,10 +17,13 @@ import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.MediaVariant
+import com.savegram.app.domain.model.PeoplePage
+import com.savegram.app.domain.model.Person
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.domain.repository.SocialRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
@@ -60,6 +63,21 @@ internal interface InstagramApi {
         @Query("count") count: Int,
         @Query("max_id") maxId: String?,
     ): Response<ResponseBody>
+
+    @GET("api/v1/feed/reels_tray/")
+    suspend fun tray(@HeaderMap headers: Map<String, String>): Response<ResponseBody>
+
+    /** [list] is "following" or "followers". */
+    @GET("api/v1/friendships/{id}/{list}/")
+    suspend fun people(
+        @HeaderMap headers: Map<String, String>,
+        @Path("id") userId: String,
+        @Path("list") list: String,
+        @Query("count") count: Int,
+        @Query("max_id") maxId: String?,
+        @Query("query") query: String?,
+        @Query("search_surface") surface: String?,
+    ): Response<ResponseBody>
 }
 
 @Singleton
@@ -71,7 +89,7 @@ internal class InstagramExtractor @Inject constructor(
     private val web: WebHost,
     private val settings: SettingsRepository,
     client: OkHttpClient,
-) : ProfileExtractor {
+) : ProfileExtractor, SocialRepository {
     private val guest = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
     override val platform = Platform.INSTAGRAM
 
@@ -83,6 +101,13 @@ internal class InstagramExtractor @Inject constructor(
 
     /** The address for lists answers 404 to everybody by now. Once it has done so it is left alone, as each try is a request in vain. */
     @Volatile private var feedClosed = false
+    @Volatile private var trayClosed = false
+
+    /** Whose tray it was, when it was read, and who was in it. */
+    @Volatile private var lastTray: Triple<String, Long, List<Person>>? = null
+
+    /** Stories that came along with those of somebody else, and when. */
+    private val neighbours = LruCache<String, Pair<Long, List<MediaPost>>>(30)
 
     private val loggedIn get() = accounts.active(platform) != null
 
@@ -254,6 +279,64 @@ internal class InstagramExtractor @Inject constructor(
             ?: throw AppException(ErrorKind.PARSE, "no highlights")
     }
 
+    override suspend fun highlightsAtHand(profile: Profile): List<Highlight>? {
+        seen[profile.id]?.highlights?.let { return it }
+        if (!web.holds("${platform.homeUrl}${profile.username}/", InstagramParser.HIGHLIGHT_LISTS)) return null
+        return try {
+            highlights(profile)
+        } catch (e: AppException) {
+            if (e.kind != ErrorKind.PARSE) throw e
+            null
+        }
+    }
+
+    /** One answer names everybody with a story, which spares looking at each of them. */
+    override suspend fun tray(fresh: Boolean): List<Person> {
+        requireLogin()
+        val me = accounts.active(platform)?.userId.orEmpty()
+        lastTray?.takeIf { (whose, at, _) -> !fresh && whose == me && System.currentTimeMillis() - at in 0..TRAY_MS }?.let { return it.third }
+        val short = if (trayClosed) null else try {
+            InstagramParser.tray(fetch { api.tray(it) }.text)
+        } catch (e: AppException) {
+            // An address that was closed answers with anything, even that the server is broken. These would be true for every other one as well.
+            if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT || e.kind == ErrorKind.LOGGED_OUT) throw e
+            null
+        }
+        if (short == null) trayClosed = true
+        // The home page brings the posts along, so it stays open for them.
+        val people = short ?: InstagramParser.tray(watch("", InstagramParser.TRAY, scroll = false, keep = InstagramParser.HOME_LISTS)) ?: throw AppException(ErrorKind.PARSE, "no tray")
+        lastTray = Triple(me, System.currentTimeMillis(), people)
+        return people
+    }
+
+    override suspend fun stories(username: String): List<MediaPost> {
+        neighbours[username.lowercase()]?.takeIf { System.currentTimeMillis() - it.first in 0..TRAY_MS }?.let { return it.second }
+        return reels("stories/$username/") { page ->
+            InstagramParser.reelsByUser(page).forEach { (name, posts) -> neighbours.put(name.lowercase(), System.currentTimeMillis() to posts) }
+            InstagramParser.reels(page, username = username)
+        }
+    }
+
+    override suspend fun feed(more: Boolean): MediaPage {
+        requireLogin()
+        repeat(FEED_TRIES) { round ->
+            val body = watch("", InstagramParser.HOME_LISTS, scroll = more || round > 0, keep = InstagramParser.TRAY)
+            val posts = InstagramParser.timeline(body)
+            // An answer may hold nothing but advertisements.
+            if (posts.isNotEmpty()) return MediaPage(posts, InstagramParser.SCROLL)
+        }
+        return MediaPage(emptyList(), null)
+    }
+
+    override suspend fun people(followers: Boolean, query: String, cursor: String?): PeoplePage {
+        requireLogin()
+        val me = accounts.active(platform)?.userId ?: throw AppException(ErrorKind.LOGIN_REQUIRED)
+        val answer = call(RequestGate.PROFILE_PAGE, Area.LISTS) {
+            api.people(it, me, if (followers) "followers" else "following", 50, cursor, query.ifBlank { null }, "follow_list_page".takeIf { followers })
+        }
+        return InstagramParser.people(answer) ?: throw AppException(ErrorKind.PARSE, "no list of people")
+    }
+
     override suspend fun avatar(profile: Profile): MediaItem? {
         val full = if (!loggedIn || guestOnly()) null else try {
             InstagramParser.avatarUrl(member(profile.username, Area.AVATAR))
@@ -343,5 +426,10 @@ internal class InstagramExtractor @Inject constructor(
             code >= 500 -> ErrorKind.NETWORK
             else -> null
         }
+    }
+
+    private companion object {
+        const val TRAY_MS = 10 * 60_000L
+        const val FEED_TRIES = 3
     }
 }

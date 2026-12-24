@@ -1,9 +1,9 @@
 package com.savegram.app.data
 
 import com.savegram.app.data.extractor.FacebookExtractor
-import com.savegram.app.data.extractor.PAGE_HEADERS
 import com.savegram.app.data.extractor.InstagramExtractor
 import com.savegram.app.data.extractor.MediaExtractor
+import com.savegram.app.data.extractor.PAGE_HEADERS
 import com.savegram.app.data.extractor.ProfileExtractor
 import com.savegram.app.data.extractor.TikTokExtractor
 import com.savegram.app.data.extractor.YtDlpFallbackExtractor
@@ -17,10 +17,16 @@ import com.savegram.app.domain.model.Highlight
 import com.savegram.app.domain.model.MediaItem
 import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
+import com.savegram.app.domain.model.PeoplePage
+import com.savegram.app.domain.model.Person
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.ProfileTab
 import com.savegram.app.domain.repository.MediaRepository
+import com.savegram.app.domain.repository.SocialRepository
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,19 +34,16 @@ import okhttp3.CookieJar
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.IOException
-import javax.inject.Inject
-import javax.inject.Singleton
 
 @Singleton
 internal class MediaRepositoryImpl @Inject constructor(
     client: OkHttpClient,
     tiktok: TikTokExtractor,
-    instagram: InstagramExtractor,
+    private val instagram: InstagramExtractor,
     facebook: FacebookExtractor,
     private val fallback: YtDlpFallbackExtractor,
     private val gate: RequestGate,
-) : MediaRepository {
+) : MediaRepository, SocialRepository {
     private val extractors: List<ProfileExtractor> = listOf(tiktok, instagram, facebook)
     private val noRedirects = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false).build()
 
@@ -82,6 +85,12 @@ internal class MediaRepositoryImpl @Inject constructor(
         guarded { of(profile.platform).page(profile, tab, cursor).also { page -> page.posts.forEach { it.plainCaption } } } // a search would work all of them out at once
 
     override suspend fun highlights(profile: Profile): List<Highlight> = guarded { of(profile.platform).highlights(profile) }
+
+    override suspend fun highlightsAtHand(profile: Profile): List<Highlight>? = guarded { of(profile.platform).highlightsAtHand(profile) }
+    override suspend fun tray(fresh: Boolean): List<Person> = guarded { instagram.tray(fresh) }
+    override suspend fun stories(username: String): List<MediaPost> = guarded { instagram.stories(username) }
+    override suspend fun feed(more: Boolean): MediaPage = guarded { instagram.feed(more) }
+    override suspend fun people(followers: Boolean, query: String, cursor: String?): PeoplePage = guarded { instagram.people(followers, query, cursor) }
 
     override suspend fun avatar(profile: Profile): MediaItem? = guarded { of(profile.platform).avatar(profile) }
 

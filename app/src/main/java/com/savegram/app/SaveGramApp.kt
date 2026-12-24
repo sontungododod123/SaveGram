@@ -10,8 +10,10 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
 import com.savegram.app.data.GalleryThumbs
+import com.savegram.app.data.PageWatch
 import com.savegram.app.data.extractor.YtDlpFallbackExtractor
 import com.savegram.app.data.log.AppLog
+import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
@@ -20,6 +22,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -29,6 +33,7 @@ class SaveGramApp : Application(), Configuration.Provider, SingletonImageLoader.
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var client: Lazy<OkHttpClient>
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var pages: PageRepository
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -45,6 +50,10 @@ class SaveGramApp : Application(), Configuration.Provider, SingletonImageLoader.
                 val app = packageManager.getPackageInfo(packageName, 0)
                 settings.update { it.copy(newsSeen = if (app.firstInstallTime == app.lastUpdateTime) BuildConfig.VERSION_CODE else 1) }
             }
+        }
+        scope.launch {
+            combine(settings.settings, pages.pages) { config, pinned -> (if (pinned.isEmpty()) 0 else config.watchHours) to config.wifiOnly }
+                .distinctUntilChanged().collect { (hours, wifiOnly) -> PageWatch.schedule(this@SaveGramApp, hours, wifiOnly) }
         }
         scope.launch {
             settings.settings.collect {

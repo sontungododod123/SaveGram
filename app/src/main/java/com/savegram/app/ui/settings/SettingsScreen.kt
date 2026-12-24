@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Restore
@@ -324,6 +325,15 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
             Toggle(R.string.lock, R.string.lock_hint, s.locked, Icons.Default.Fingerprint) { on ->
                 if (vm.canLock) check() else if (on) context.toast(R.string.lock_none) else vm.switchLock()
             }
+        }
+
+        Section(R.string.pages) {
+            ChoiceSetting(
+                R.string.watch,
+                s.watchHours,
+                listOf(0 to R.string.watch_off, 1 to R.string.watch_1, 3 to R.string.watch_3, 6 to R.string.watch_6, 12 to R.string.watch_12),
+                Icons.Default.NotificationsActive,
+            ) { v -> vm.update { it.copy(watchHours = v) } }
         }
 
         Section(R.string.section_downloads) {

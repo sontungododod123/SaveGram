@@ -293,9 +293,9 @@ private fun Words(name: String, caption: String, modifier: Modifier) {
 
 /** Which of [count] files is shown. Many of them are only counted. */
 @Composable
-private fun Dots(count: Int, at: Int, modifier: Modifier) = Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-    if (count <= 12) repeat(count) { Box(Modifier.size(if (it == at) 8.dp else 6.dp).background(Color.White.copy(alpha = if (it == at) 1f else 0.45f), CircleShape)) }
-    Text(stringResource(R.string.feed_place, at + 1, count), Modifier.padding(start = 6.dp), Color.White, style = MaterialTheme.typography.labelMedium)
+internal fun Dots(count: Int, at: Int, modifier: Modifier = Modifier, color: Color = Color.White) = Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+    if (count <= 12) repeat(count) { Box(Modifier.size(if (it == at) 8.dp else 6.dp).background(color.copy(alpha = if (it == at) 1f else 0.45f), CircleShape)) }
+    Text(stringResource(R.string.feed_place, at + 1, count), Modifier.padding(start = 6.dp), color, style = MaterialTheme.typography.labelMedium)
 }
 
 /** A picture that comes slowly nearer while it is looked at. */

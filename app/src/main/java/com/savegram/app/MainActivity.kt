@@ -190,7 +190,7 @@ class MainActivity : AppCompatActivity() {
             ACTION_OPEN -> lifecycleScope.launch {
                 val task = intent.getLongExtra(EXTRA_TASK, TASK_LIBRARY)
                 val files = listOfNotNull(downloads.get(task)).previews()
-                goal.value = if (task == TASK_QUEUE) Goal.Queue else if (files.isEmpty()) Goal.Library else Goal.Files(files)
+                goal.value = if (task == TASK_QUEUE) Goal.Queue else if (task == TASK_CHANGES) Goal.Changes else if (files.isEmpty()) Goal.Library else Goal.Files(files)
             }
         }
     }
@@ -206,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         /** Instead of the number of a download. */
         const val TASK_LIBRARY = 0L
         const val TASK_QUEUE = -1L
+        const val TASK_CHANGES = -2L
         const val MAX_SHARED_CHARS = 16_384
 
         /** The way in that has not come to its end yet. Outlives the activity for the same reason as [shared]. */

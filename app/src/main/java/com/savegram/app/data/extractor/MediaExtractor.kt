@@ -25,6 +25,9 @@ interface ProfileExtractor : MediaExtractor {
     suspend fun page(profile: Profile, tab: ProfileTab, cursor: String?): MediaPage
     suspend fun highlights(profile: Profile): List<Highlight> = emptyList()
 
+    /** See [com.savegram.app.domain.repository.MediaRepository.highlightsAtHand]. */
+    suspend fun highlightsAtHand(profile: Profile): List<Highlight>? = null
+
     /** The profile picture in the best size available. */
     suspend fun avatar(profile: Profile): MediaItem?
 }

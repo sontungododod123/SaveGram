@@ -266,6 +266,51 @@ class InstagramExtractorTest {
         assertEquals("502", one.id)
     }
 
+    @Test fun oneAnswerNamesEverybodyWithAStory() = runBlocking {
+        answers["/api/v1/feed/reels_tray/"] = 200 to """{"tray":[{"id":"7","latest_reel_media":50,"seen":10,"media_ids":["501",502],"user":{"pk":"7","username":"demo","profile_pic_url":"https://c/a.jpg"}},
+            {"id":"8","latest_reel_media":0,"user":{"pk":"8","username":"nothing"}}]}"""
+        val instagram = extractor(loggedIn = true)
+        val person = instagram.tray().single()
+        assertEquals(listOf("7", "demo", 50L, 10L, listOf("501", "502")), listOf(person.id, person.username, person.storyAt, person.watchedAt, person.storyIds))
+        instagram.tray()
+        assertEquals("known for a while", listOf("/api/v1/feed/reels_tray/"), asked)
+        assertEquals(ErrorKind.LOGIN_REQUIRED, (runCatching { extractor(loggedIn = false).tray() }.exceptionOrNull() as AppException).kind)
+    }
+
+    /** The short address may be closed one day, as others were before. */
+    @Test fun theHomePageTellsWhoHasAStoryAndWhatIsNew() = runBlocking {
+        answers["/api/v1/feed/reels_tray/"] = 500 to ""
+        brought["xdt_api__v1__feed__reels_tray"] = """{"data":{"xdt_api__v1__feed__reels_tray":{"tray":[{"id":"7","reel_type":"user_reel","latest_reel_media":50,"user":{"pk":"7","username":"demo"}}]}}}"""
+        fun post(code: String, more: String = "") = """{"code":"$code","taken_at":5,"user":{"pk":"7","username":"demo","profile_pic_url":"https://c/a.jpg"},"image_versions2":{"candidates":[{"url":"https://c/$code.jpg","width":1080,"height":1350}]}$more}"""
+        brought["image_versions2"] = """{"data":{"feed":{"edges":[{"node":{"media":${post("AbC")},"ad":null}},{"node":{"ad":{"items":[${post("AdA")}]}}},{"node":{"media":${post("AdB", ""","ad_id":"3"""")}}},
+            {"node":{"suggested_users":{"x":[${post("Sug")}]}}},{"node":{"media":${item().replace("AbC", "AbD").replace("\n", "")}}}]}}}""".replace("\n", "")
+        val instagram = extractor(loggedIn = true)
+        assertEquals("demo", instagram.tray().single().username)
+        val page = instagram.feed(more = false)
+        assertEquals("neither advertisements nor suggestions", listOf("AbC" to 1, "AbD" to 2), page.posts.map { it.id to it.items.size })
+        assertEquals("https://c/a.jpg", page.posts[0].avatarUrl)
+        assertEquals("one page for both", listOf("/"), opened)
+    }
+
+    @Test fun storiesOfTheNeighboursComeAlong() = runBlocking {
+        answers["/stories/demo/"] = 200 to """<script type="application/json" data-sjs>{"r":{"data":{"xdt_api__v1__feed__reels_media":{"reels_media":[
+            {"id":"7","user":{"username":"demo"},"items":[${storyItem("501")}]},{"id":"8","user":{"username":"Other"},"items":[${storyItem("601")}]}]}}}}</script>"""
+        val instagram = extractor(loggedIn = true)
+        assertEquals(listOf("501"), instagram.stories("demo").map { it.id })
+        assertEquals(listOf("601"), instagram.stories("other").map { it.id })
+        assertEquals(listOf("/stories/demo/"), asked)
+    }
+
+    @Test fun followersComePageByPage() = runBlocking {
+        answers["/api/v1/friendships/1/followers/"] = 200 to """{"users":[{"pk":"7","username":"demo","full_name":"Demo","is_private":true},{"broken":1}],"next_max_id":"50"}"""
+        answers["/api/v1/friendships/1/following/"] = 429 to ""
+        val instagram = extractor(loggedIn = true)
+        val page = instagram.people(followers = true, "", null)
+        assertEquals(Triple("demo", true, "50"), page.people.single().run { Triple(username, isPrivate, page.nextCursor) })
+        repeat(2) { assertEquals(ErrorKind.RATE_LIMITED, (runCatching { instagram.people(followers = false, "", null) }.exceptionOrNull() as AppException).kind) }
+        assertEquals("not asked again before the pause is over", 1, asked.count { it.endsWith("following/") })
+    }
+
     @Test fun onlyTheWantedHighlightIsRead() = runBlocking {
         fun reel(id: String, item: String) = """{"node":{"__typename":"XDTReelDict","id":"highlight:$id","user":{"username":"demo"},"items":[${storyItem(item)}]}}"""
         answers["/stories/highlights/55/"] = 200 to """<script type="application/json">{"d":{"xdt_api__v1__feed__reels_media__connection":

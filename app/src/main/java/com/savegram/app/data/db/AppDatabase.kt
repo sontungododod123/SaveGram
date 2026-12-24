@@ -14,13 +14,14 @@ import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.model.Favourite
 import com.savegram.app.domain.model.Origin
+import com.savegram.app.domain.model.PageChange
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [DownloadTask::class, PinnedPage::class, Favourite::class], version = 6,
-    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4), AutoMigration(4, 5), AutoMigration(5, 6)],
+    entities = [DownloadTask::class, PinnedPage::class, PageChange::class, Favourite::class], version = 7,
+    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4), AutoMigration(4, 5), AutoMigration(5, 6), AutoMigration(6, 7)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
@@ -47,6 +48,28 @@ interface PageDao {
 
     @Query("DELETE FROM pages WHERE platform = :platform AND username = :username")
     suspend fun delete(platform: Platform, username: String)
+
+    /** Whatever was told before is left out. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun tell(changes: List<PageChange>)
+
+    @Query("SELECT * FROM changes ORDER BY at DESC, id DESC LIMIT 400")
+    fun changes(): Flow<List<PageChange>>
+
+    @Query("SELECT COALESCE(MAX(id), 0) FROM changes")
+    suspend fun lastChange(): Long
+
+    @Query("UPDATE changes SET seen = 1 WHERE seen = 0")
+    suspend fun seeAll()
+
+    @Query("UPDATE changes SET seen = 1 WHERE platform = :platform AND username = :username AND (kind = 'STORY') = :stories")
+    suspend fun see(platform: Platform, username: String, stories: Boolean)
+
+    @Query("DELETE FROM changes WHERE platform = :platform AND username = :username")
+    suspend fun forget(platform: Platform, username: String)
+
+    @Query("DELETE FROM changes WHERE seen = 1 AND at < :before")
+    suspend fun forgetBefore(before: Long)
 }
 
 /** Where a saved file is. Null when it was deleted, or when it was only read from a backup. */

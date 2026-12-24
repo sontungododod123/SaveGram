@@ -130,10 +130,10 @@ fun HistoryScreen(go: Navigator, vm: HistoryViewModel = hiltViewModel()) {
     }
 }
 
-private fun day(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+internal fun day(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
 
 @Composable
-private fun name(day: LocalDate): String {
+internal fun name(day: LocalDate): String {
     val today = LocalDate.now()
     return when (day) {
         today -> stringResource(R.string.today)

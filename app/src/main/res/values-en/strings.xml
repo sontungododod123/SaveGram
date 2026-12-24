@@ -381,8 +381,8 @@
     <string name="account_resting">%1$s is resting, ready again at %2$s</string>
     <string name="news_title">What is new in %1$s</string>
     <string name="news_ok">Got it</string>
-    <string name="news_1">Lock the app with your fingerprint or the screen lock of the phone: Settings, Security.</string>
-    <string name="news_2">Private Instagram profiles you follow open faster.</string>
+    <string name="news_1">Pinned pages are checked by themselves: +N on the picture, and the bell at the top tells what has changed.</string>
+    <string name="news_2">Browse Instagram stories and posts, see whom you follow and who follows you, and download right there.</string>
     <string name="accent">Colour of the app</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_lagoon">Lagoon</string>
@@ -516,4 +516,43 @@
     <string name="lock_title">SaveGram is locked</string>
     <string name="lock_text">Use your fingerprint or the screen lock of the phone.</string>
     <string name="lock_open">Unlock</string>
+    <string name="channel_changes">Pinned pages</string>
+    <plurals name="changes_on_pages">
+        <item quantity="one">%1$d pinned page has changed</item>
+        <item quantity="other">%1$d pinned pages have changed</item>
+    </plurals>
+    <plurals name="change_highlights">
+        <item quantity="one">%1$d new highlight</item>
+        <item quantity="other">%1$d new highlights</item>
+    </plurals>
+    <string name="change_highlight_title">highlight renamed</string>
+    <string name="change_caption">caption edited</string>
+    <string name="change_bio">bio changed</string>
+    <string name="change_name">display name changed</string>
+    <string name="change_picture">new profile picture</string>
+    <string name="changes">Notifications</string>
+    <string name="changes_new">Notifications, %1$d new</string>
+    <string name="changes_empty">Nothing has changed yet</string>
+    <string name="changes_empty_hint">When a pinned page has new posts, stories or highlights, or changes its name, bio, picture or a caption, you will see it here.</string>
+    <string name="watch">Check by itself</string>
+    <string name="watch_off">Off</string>
+    <string name="watch_1">Every hour (your account is limited more easily)</string>
+    <string name="watch_3">Every 3 hours</string>
+    <string name="watch_6">Every 6 hours</string>
+    <string name="watch_12">Every 12 hours</string>
+    <string name="insta">Browse Instagram</string>
+    <string name="insta_hint">Stories and new posts of those you follow, ready to download</string>
+    <string name="insta_end">You have seen everything Instagram has to show.</string>
+    <string name="insta_double">Tap once to enlarge, twice to download.</string>
+    <string name="insta_reload">Start over</string>
+    <string name="stories_none">No stories left. They are only shown for 24 hours.</string>
+    <string name="story_next">Next story</string>
+    <string name="story_back">Previous story</string>
+    <string name="people_search">Find by name</string>
+    <string name="people_ask">Search Instagram for “%1$s”</string>
+    <string name="people_none">Nobody found</string>
+    <string name="people_pin">Pin @%1$s</string>
+    <string name="people_unpin">Unpin @%1$s</string>
+    <string name="people_private">private</string>
+    <string name="insta_saved">Saved</string>
 </resources>

@@ -81,6 +81,7 @@ import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.DownloadRepository
+import com.savegram.app.ui.changes.ChangesScreen
 import com.savegram.app.ui.common.BarSymbols
 import com.savegram.app.ui.common.ClipReader
 import com.savegram.app.ui.common.Flood
@@ -101,6 +102,9 @@ import com.savegram.app.ui.login.LoginScreen
 import com.savegram.app.ui.profile.ProfileScreen
 import com.savegram.app.ui.result.ResultScreen
 import com.savegram.app.ui.settings.SettingsScreen
+import com.savegram.app.ui.social.InstagramScreen
+import com.savegram.app.ui.social.PeopleScreen
+import com.savegram.app.ui.social.StoryScreen
 import com.savegram.app.ui.theme.isDark
 import com.savegram.app.ui.viewer.CutScreen
 import com.savegram.app.ui.viewer.FeedScreen
@@ -200,6 +204,12 @@ class Navigator(private val nav: NavController) {
     }
 
     fun cut(uri: String) = once("cut $uri") { nav.navigate("cut?uri=${Uri.encode(uri)}") }
+    fun changes() = once("changes") { nav.navigate("changes") }
+    fun instagram() = once("instagram") { nav.navigate("instagram") }
+
+    /** The stories of [username] on Instagram; those of the others are a swipe away. */
+    fun stories(username: String) = once("stories $username") { nav.navigate("stories/${Uri.encode(username)}") }
+    fun people(followers: Boolean) = once("people $followers") { nav.navigate("people/$followers") }
     fun trash() = once("trash") { nav.navigate("trash") }
     fun clean() = once("clean") { nav.navigate("clean") }
     fun recap(period: Period) = once("recap") { nav.navigate("recap?from=${period.from.toEpochDay()}&year=${period.year}") }
@@ -235,6 +245,7 @@ private const val RESULT = "result?input={input}&shared={shared}"
 private const val VIEWER = "viewer?uri={uri}&type={type}&thumbnail={thumbnail}&list={list}"
 private const val CUT = "cut?uri={uri}"
 private const val FEED = "feed?uri={uri}&type={type}&list={list}"
+private const val STORIES = "stories/{username}"
 private const val RECAP = "recap?from={from}&year={year}"
 
 private val NavBackStackEntry.route get() = destination.route
@@ -263,7 +274,7 @@ private fun NavGraphBuilder.mediaScreen(
 }
 
 /** These are black all over. */
-private val BLACK = setOf(VIEWER, CUT, FEED, RECAP)
+private val BLACK = setOf(VIEWER, CUT, FEED, RECAP, STORIES)
 
 /** These have a coloured or black block under the clock. */
 private val DARK_TOP = BLACK + setOf(Tab.HOME.route, PROFILE)
@@ -369,6 +380,9 @@ sealed interface Goal {
 
     /** What is not saved yet, and why. */
     data object Queue : Goal
+
+    /** What is different on the pinned pages. */
+    data object Changes : Goal
 }
 
 /** [paste] is set to download what was copied, by a button outside the app, and [goal] by a notification. [covered]: something else lies on top. */
@@ -402,6 +416,7 @@ fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boo
             is Goal.Files -> go.viewer(to.files, to.files[0].uri)
             Goal.Library -> go.library()
             Goal.Queue -> go.home()
+            Goal.Changes -> go.changes()
         }
     }
 
@@ -467,6 +482,10 @@ fun AppNavigation(shared: MutableStateFlow<String?>, paste: MutableStateFlow<Boo
                     LoginScreen(Platform.valueOf(it.arguments?.getString("platform")!!), go)
                 }
                 composable(CUT) { CutScreen(go, moving) }
+                composable("changes") { ChangesScreen(go) }
+                mediaScreen("instagram", this@SharedTransitionLayout) { InstagramScreen(go) }
+                composable(STORIES) { StoryScreen(go, moving) }
+                composable("people/{followers}", listOf(navArgument("followers") { type = NavType.BoolType })) { PeopleScreen(go) }
                 composable("trash") { TrashScreen(go) }
                 composable("clean") { CleanScreen(go) }
                 composable(RECAP, listOf(navArgument("from") { type = NavType.LongType }, navArgument("year") { type = NavType.BoolType })) { RecapScreen(go) }

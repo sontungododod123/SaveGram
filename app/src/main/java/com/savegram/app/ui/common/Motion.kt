@@ -142,6 +142,22 @@ object Motion {
     /** A bar growing under the finger. */
     val grow: FiniteAnimationSpec<Dp> = spring(dampingRatio = 0.6f, stiffness = 800f)
 
+    /** Colours going round a picture twice, ever slower. */
+    val orbit: FiniteAnimationSpec<Float> = tween(2_600, easing = Decelerate)
+
+    /** A bell, in degrees, hanging from its top. */
+    val swing: FiniteAnimationSpec<Float> = keyframes {
+        durationMillis = 900
+        16f at 110
+        -14f at 270
+        10f at 430
+        -7f at 580
+        4f at 730
+    }
+
+    /** What was asked for sinks into its tray. */
+    val burst: FiniteAnimationSpec<Float> = tween(620, easing = LinearEasing)
+
     /** A card thrown out of the window. */
     val throwOut: FiniteAnimationSpec<Offset> = tween(220, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.6f))
 

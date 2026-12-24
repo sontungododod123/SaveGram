@@ -26,12 +26,15 @@ import java.util.Collections
 import java.util.WeakHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -183,7 +186,8 @@ open class WebHost @Inject constructor(
     /** The page that was kept open is of no use. */
     open suspend fun leave() = onMain { closeFeed() }
 
-    private fun mark(key: String) = "\"$key\":{"
+    /** A key that begins with a quote is looked for as it is. */
+    private fun mark(key: String) = if (key.startsWith('"')) key else "\"$key\":{"
 
     /**
      * Opens [url] and hands [read] everything the page brings along or receives under one of [keys], until [read] makes
@@ -376,7 +380,7 @@ open class WebHost @Inject constructor(
         }
         abandoned = false
         withTimeoutOrNull(PAGE_TIMEOUT_MS) { poll() }?.let { return it }
-        if (container == null) throw AppException(ErrorKind.VERIFY, "page did not load in background")
+        if (container == null || currentCoroutineContext()[Unasked] != null) throw AppException(ErrorKind.VERIFY, "page did not load in background")
         _needsUser.value = true
         try {
             return withTimeoutOrNull(USER_TIMEOUT_MS) { poll() } ?: throw AppException(ErrorKind.VERIFY, "timeout")
@@ -456,6 +460,8 @@ open class WebHost @Inject constructor(
                 val body = json.str("b")
                 val wants = !body.isNullOrBlank() && wanted(json.str("u").orEmpty(), body)
                 if (platform == Platform.FACEBOOK) AppLog.d("web", "answer: ${body?.length ?: 0} characters, wanted: $wants")
+                // Only the names of the lists, nothing of what is in them: they are what has to be known when Instagram changes something.
+                if (platform == Platform.INSTAGRAM && AppLog.enabled && body != null) AppLog.d("web", "answer: ${LIST_NAMES.findAll(body).map { it.value }.distinct().take(6).joinToString()}, ${body.length} characters, wanted: $wants")
                 if (tiktok) AppLog.d("web", "list ${json.str("u")?.substringBefore('?')}: ${body?.length ?: 0} characters")
                 // TikTok answers a visitor it takes for a robot with nothing at all. That is no list, so the wait goes on.
                 if (wants) bodies.trySend(body)
@@ -518,6 +524,11 @@ open class WebHost @Inject constructor(
             AppLog.d("web", "page ${url.substringBefore('?').substringBefore('#')}")
     }
 
+    /** In the context of work nobody has asked for: no page is brought to the front for it. */
+    class Unasked : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<Unasked>
+    }
+
     private companion object {
         const val PAGE_TIMEOUT_MS = 20_000L
         const val ENGINE_MS = 320L
@@ -526,6 +537,7 @@ open class WebHost @Inject constructor(
         const val USER_TIMEOUT_MS = 5 * 60_000L
         const val STORY_TIMEOUT_MS = 15_000L
 
+        val LIST_NAMES = Regex("x[a-z]{2}_api__\\w+")
         val VIDEO_LIST = Regex("/api/(post|creator)/item_list")
         val STORY_LIST = Regex("/api/story/item_list")
 

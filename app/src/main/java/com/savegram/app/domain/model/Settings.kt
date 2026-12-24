@@ -29,6 +29,8 @@ data class AppSettings(
     val coolDownMinutes: Int = 10,
     /** Looking for new posts on the pinned pages includes their stories. */
     val checkStories: Boolean = false,
+    /** The app looks at the pinned pages by itself, this many hours apart. 0 turns it off. */
+    val watchHours: Int = 3,
     /** The feed goes on to the next post by itself. */
     val feedAuto: Boolean = false,
     /** How large the pictures in the library are, from the largest, 0, on. */
@@ -49,8 +51,9 @@ data class AppSettings(
         searches = (links.map { link -> link.substringBefore('?').takeIf { LinkParser.parse(it) == LinkParser.parse(link) } ?: link } + searches).distinctBy { LinkParser.parse(it) ?: it }.take(MAX_SEARCHES),
     )
 
-    private companion object {
-        const val MAX_SEARCHES = 30
+    companion object {
+        private const val MAX_SEARCHES = 30
+        val WATCH_HOURS = listOf(0, 1, 3, 6, 12)
     }
 }
 

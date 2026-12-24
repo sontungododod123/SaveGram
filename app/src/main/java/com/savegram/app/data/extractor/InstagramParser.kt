@@ -6,13 +6,17 @@ import com.savegram.app.domain.model.MediaPage
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
 import com.savegram.app.domain.model.MediaVariant
+import com.savegram.app.domain.model.PeoplePage
+import com.savegram.app.domain.model.Person
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.Profile
 import com.savegram.app.domain.model.WHOLE_POST
+import java.math.BigInteger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import java.math.BigInteger
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** Pure JSON-to-model mapping for Instagram. */
 internal object InstagramParser {
@@ -118,6 +122,54 @@ internal object InstagramParser {
     val HIGHLIGHT_LISTS = listOf("highlights")
     val MEMBER = listOf("hd_profile_pic_url_info")
 
+    /** The home page. Marks of what is in there instead of names of lists, as those are only known from other pages. */
+    val HOME_LISTS = listOf("image_versions2")
+    val TRAY = listOf("xdt_api__v1__feed__reels_tray", "\"reel_type\":")
+
+    /** What else on the home page holds pictures: advertisements, suggestions, stories and the parts of an album. */
+    private val NOT_POSTS = setOf("ad", "explore_story", "suggested_users", "items", "tray", "reels_media", "carousel_media")
+
+    /** The posts of the home page in their order. */
+    fun timeline(body: String): List<MediaPost> {
+        val found = mutableListOf<MediaPost>()
+        fun look(node: JsonElement?) {
+            when (node) {
+                is JsonObject ->
+                    if (node.str("code") != null && node.str("user", "username") != null && ("image_versions2" in node || "carousel_media" in node)) {
+                        if (node.str("ad_id") == null) post(node)?.let { found += it.copy(avatarUrl = node.str("user", "profile_pic_url")) }
+                    } else node.forEach { (key, value) -> if (key !in NOT_POSTS) look(value) }
+                is JsonArray -> node.forEach(::look)
+                else -> Unit
+            }
+        }
+        answers(body).forEach(::look)
+        return found.distinctBy { it.id }
+    }
+
+    /** Those with a story. Null when [body] does not have the list. */
+    fun tray(body: String): List<Person>? {
+        val reels = answers(body).flatMap(::walk).filter { it.str("latest_reel_media") != null && it.str("user", "username") != null }.toList()
+        if (reels.isEmpty() && "\"tray\"" !in body) return null
+        return reels.mapNotNull { reel ->
+            person(reel.at("user"))?.copy(storyAt = reel.long("latest_reel_media"), watchedAt = reel.long("seen"), storyIds = reel.list("media_ids").mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+        }.filter { it.storyAt > 0 }.distinctBy { it.id }
+    }
+
+    fun people(json: JsonElement?): PeoplePage? = (json.at("users") as? JsonArray)?.let { PeoplePage(it.mapNotNull(::person), json.str("next_max_id")) }
+
+    private fun person(user: JsonElement?): Person? {
+        val name = user.str("username") ?: return null
+        return Person(user.str("pk") ?: user.str("id") ?: name, name, user.str("full_name").orEmpty(), user.str("profile_pic_url"), user.bool("is_private"))
+    }
+
+    /** The JSON in [body], which is an answer, several of them one per line, or a data block of a page. */
+    private fun answers(body: String): Sequence<JsonObject> =
+        parseJsonObject(body)?.let { sequenceOf(it) } ?: body.lineSequence().mapNotNull { parseJsonObject(it.removePrefix("for (;;);")) }
+
+    /** Everybody's stories on a story page: it brings those along that a swipe would lead to. */
+    fun reelsByUser(page: String): Map<String, List<MediaPost>> =
+        reels(page).orEmpty().groupBy { it.username }.filterValues { it.isNotEmpty() }
+
     /** Cursor of lists that continue by scrolling the open page. */
     const val SCROLL = "scroll"
 
@@ -161,7 +213,7 @@ internal object InstagramParser {
         // The same answer may bring the neighbours along that a swipe would lead to.
         fun wanted(reel: JsonElement) =
             if (highlightId != null) reel.str("id")?.substringAfter("highlight:") == highlightId
-            else reel.str("user", "username")?.equals(username, ignoreCase = true) ?: true
+            else username.isEmpty() || reel.str("user", "username")?.equals(username, ignoreCase = true) ?: true
         val lists = objects(page, STORY_LISTS[0])
             .mapNotNull { block -> find(block) { o -> STORY_LISTS.any { o.at(it) is JsonObject } } }.toList().ifEmpty { return null }
         val reels = lists.flatMap { list -> list.list(STORY_LISTS[0], "reels_media") + list.list(STORY_LISTS[1], "edges").mapNotNull { it.at("node") } }

@@ -362,8 +362,8 @@
     <string name="account_resting">%1$s đang nghỉ, dùng lại được lúc %2$s</string>
     <string name="news_title">Có gì mới trong %1$s</string>
     <string name="news_ok">Đã hiểu</string>
-    <string name="news_1">Khoá app bằng vân tay hoặc mật khẩu của máy: bật trong Cài đặt, Bảo mật.</string>
-    <string name="news_2">Trang riêng tư trên Instagram mà bạn theo dõi mở nhanh hơn.</string>
+    <string name="news_1">Trang đã ghim được tự kiểm tra: dấu +N trên avatar, chuông ở góc trên cho biết đã đổi gì.</string>
+    <string name="news_2">Lướt story và bài viết Instagram, xem người bạn theo dõi và người theo dõi, tải ngay trong app.</string>
     <string name="accent">Màu của app</string>
     <string name="accent_violet">Tím</string>
     <string name="accent_lagoon">Ngọc</string>
@@ -489,4 +489,41 @@
     <string name="lock_title">SaveGram đang khoá</string>
     <string name="lock_text">Dùng vân tay hoặc mật khẩu của máy để vào.</string>
     <string name="lock_open">Mở khoá</string>
+    <string name="channel_changes">Trang đã ghim</string>
+    <plurals name="changes_on_pages">
+        <item quantity="other">%1$d trang đã ghim có thay đổi</item>
+    </plurals>
+    <plurals name="change_highlights">
+        <item quantity="other">%1$d highlight mới</item>
+    </plurals>
+    <string name="change_highlight_title">đổi tên highlight</string>
+    <string name="change_caption">sửa caption</string>
+    <string name="change_bio">đổi tiểu sử</string>
+    <string name="change_name">đổi tên hiển thị</string>
+    <string name="change_picture">đổi ảnh đại diện</string>
+    <string name="changes">Thông báo</string>
+    <string name="changes_new">Thông báo, %1$d mục mới</string>
+    <string name="changes_empty">Chưa có gì thay đổi</string>
+    <string name="changes_empty_hint">Khi trang đã ghim có bài, story hay highlight mới, hoặc đổi tên, tiểu sử, ảnh đại diện, caption, bạn sẽ thấy ở đây.</string>
+    <string name="watch">Tự kiểm tra</string>
+    <string name="watch_off">Tắt</string>
+    <string name="watch_1">Mỗi giờ (tài khoản dễ bị hạn chế hơn)</string>
+    <string name="watch_3">Mỗi 3 giờ</string>
+    <string name="watch_6">Mỗi 6 giờ</string>
+    <string name="watch_12">Mỗi 12 giờ</string>
+    <string name="insta">Lướt Instagram</string>
+    <string name="insta_hint">Story và bài mới của người bạn theo dõi, thích là tải</string>
+    <string name="insta_end">Bạn đã xem hết những gì Instagram đưa ra.</string>
+    <string name="insta_double">Chạm một lần để xem lớn, hai lần để tải.</string>
+    <string name="insta_reload">Tải lại từ đầu</string>
+    <string name="stories_none">Không còn story nào. Story chỉ hiện trong 24 giờ.</string>
+    <string name="story_next">Story tiếp theo</string>
+    <string name="story_back">Story trước</string>
+    <string name="people_search">Tìm theo tên</string>
+    <string name="people_ask">Tìm “%1$s” trên Instagram</string>
+    <string name="people_none">Không thấy ai</string>
+    <string name="people_pin">Ghim @%1$s</string>
+    <string name="people_unpin">Bỏ ghim @%1$s</string>
+    <string name="people_private">riêng tư</string>
+    <string name="insta_saved">Đã tải</string>
 </resources>
