@@ -2,9 +2,9 @@ package com.savegram.app.data.account
 
 import android.webkit.CookieManager
 import com.savegram.app.data.extractor.FacebookParser
-import com.savegram.app.data.extractor.PAGE_HEADERS
 import com.savegram.app.data.extractor.InstagramApi
 import com.savegram.app.data.extractor.InstagramParser
+import com.savegram.app.data.extractor.PAGE_HEADERS
 import com.savegram.app.data.extractor.TikTokParser
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.data.net.RequestGate
@@ -15,6 +15,8 @@ import com.savegram.app.data.net.parseCookieHeader
 import com.savegram.app.domain.model.Account
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.AccountRepository
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,8 +26,14 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import javax.inject.Inject
-import javax.inject.Singleton
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+/** Those that [here] does not have. Whoever is logged in there stays the one that is used. */
+internal fun List<StoredAccount>.missingIn(here: List<StoredAccount>): List<StoredAccount> =
+    // TikTok's id changes with every login, but the name does not.
+    filter { saved -> here.none { it.platform == saved.platform && (it.userId == saved.userId || it.username == saved.username) } }
+        .map { saved -> saved.copy(active = saved.active && here.none { it.platform == saved.platform && it.active }) }
 
 @Singleton
 internal class AccountRepositoryImpl @Inject constructor(
@@ -94,6 +102,22 @@ internal class AccountRepositoryImpl @Inject constructor(
         store.remove(account.platform, account.userId)
         switched(account.platform)
     }
+
+    override suspend fun sessions(): String = withContext(Dispatchers.IO) { json.encodeToString(store.accounts.value) }
+
+    override suspend fun addSessions(sessions: String): Int = withContext(Dispatchers.IO) {
+        val saved = try {
+            json.decodeFromString<List<StoredAccount>>(sessions)
+        } catch (_: SerializationException) {
+            throw IllegalArgumentException("no logins") // the original has a piece of the text, which must not get into the log
+        }
+        val new = saved.missingIn(store.accounts.value)
+        new.forEach { store.save(it) }
+        new.filter { it.active }.forEach { switched(it.platform) }
+        new.size
+    }
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     private companion object {
         /** Shorter than WebHost waits before it shows a page to the person: a label is not worth a CAPTCHA. */

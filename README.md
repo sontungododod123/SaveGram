@@ -24,7 +24,7 @@ Khi có bản mới, app tự báo và tải. Muốn kiểm tra ngay thì vào *
 - **Công cụ:** cắt video và tách âm thanh không nén lại, bỏ tiếng, lưu một khung hình thành ảnh, đặt hình nền, đăng lại kèm caption.
 - **Giao diện:** sáng, tối, bảy màu để chọn, đoạn mở và tắt app có thể bỏ trong Cài đặt.
 - **Khoá ứng dụng:** mở bằng vân tay, khuôn mặt hoặc khoá màn hình của máy (Cài đặt → Bảo mật). Khoá lại sau 1 phút rời app. Thẻ tải khi chia sẻ không bị khoá, và file đã tải vẫn nằm trong ứng dụng ảnh.
-- **Sao lưu:** cài đặt, trang ghim và lịch sử tải vào một file JSON. Không kèm phiên đăng nhập.
+- **Sao lưu:** cài đặt, trang ghim, thông báo, lịch sử tải và yêu thích vào một file JSON. Phiên đăng nhập chỉ đi kèm khi bạn đặt mật khẩu, và được mã hoá bằng mật khẩu đó (PBKDF2, AES-256-GCM). Không có ảnh và video trong file.
 
 ## Yêu cầu
 

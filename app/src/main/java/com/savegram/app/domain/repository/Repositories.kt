@@ -210,4 +210,10 @@ interface AccountRepository {
     suspend fun captureLogin(platform: Platform): Boolean
     suspend fun activate(account: Account)
     suspend fun logout(account: Account)
+
+    /** All logins as text, for a backup. Whoever has it is logged in, so it must not be stored or logged as it is. */
+    suspend fun sessions(): String
+
+    /** Adds those of [sessions] that are not there yet, and tells how many. */
+    suspend fun addSessions(sessions: String): Int
 }

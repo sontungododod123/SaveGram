@@ -11,6 +11,7 @@ import com.savegram.app.data.download.DownloadEngine
 import com.savegram.app.data.download.DownloadRepositoryImpl
 import com.savegram.app.data.download.MediaSaver
 import com.savegram.app.domain.model.AppSettings
+import com.savegram.app.domain.model.ChangeKind
 import com.savegram.app.domain.model.DownloadStatus
 import com.savegram.app.domain.model.DownloadStatus.CANCELED
 import com.savegram.app.domain.model.DownloadStatus.DONE
@@ -21,12 +22,14 @@ import com.savegram.app.domain.model.DownloadTask
 import com.savegram.app.domain.model.MediaItem
 import com.savegram.app.domain.model.MediaPost
 import com.savegram.app.domain.model.MediaType
+import com.savegram.app.domain.model.PageChange
 import com.savegram.app.domain.model.PinnedPage
 import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.model.WHOLE_POST
 import com.savegram.app.domain.model.mediaKey
 import com.savegram.app.domain.plan
+import com.savegram.app.domain.repository.AccountRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.SettingsRepository
@@ -200,7 +203,44 @@ class DownloadRepositoryTest {
         assertEquals(emptySet<String>(), downloads.favourites.first())
     }
 
-    private fun backup() = Backup(dao, db.pages(), settings, saver)
+    private var added: String? = null
+    private val accounts = object : AccountRepository by Proxy.newProxyInstance(
+        javaClass.classLoader, arrayOf(AccountRepository::class.java), { _, method, _ -> error("${method.name} not expected") },
+    ) as AccountRepository {
+        override suspend fun sessions() = "sessionid=SECRET"
+        override suspend fun addSessions(sessions: String) = 2.also { added = sessions }
+    }
+    private fun backup() = Backup(dao, db.pages(), settings, saver, accounts)
+
+    @Test fun loginsOnlyGoAlongLockedWithAPassword() = runBlocking {
+        db.pages().put(PinnedPage(Platform.TIKTOK, "demo", "Demo", null, 5))
+        val open = ByteArrayOutputStream().also { backup().write(it) }.toByteArray()
+        val file = ByteArrayOutputStream().also { backup().write(it, "mật khẩu dài") }.toByteArray()
+        assertFalse("SECRET" in open.decodeToString() || "SECRET" in file.decodeToString())
+        withContext(Dispatchers.IO) { db.clearAllTables() }
+        fun read(password: String?, withAccounts: Boolean = true) = runBlocking { backup().read(ByteArrayInputStream(file), password, withAccounts) }
+
+        assertFalse(assertThrows(NeedsPassword::class.java) { read(null) }.wrong)
+        assertTrue(assertThrows(NeedsPassword::class.java) { read("mật khẩu sai") }.wrong)
+        assertEquals("nothing happens before the password is right", 0 to null, db.pages().count() to added)
+        assertEquals("the rest does not need it", Restored(1, 0, 0), read(null, withAccounts = false))
+        assertEquals(null, added)
+        // The same words, typed on a keyboard that writes accents as letters of their own.
+        assertEquals(Restored(0, 0, 2), read(java.text.Normalizer.normalize("mật khẩu dài", java.text.Normalizer.Form.NFD)))
+        assertEquals("sessionid=SECRET", added)
+    }
+
+    @Test fun aBackupKeepsNewsAndFavourites() = runBlocking {
+        val one = "content://media/external/images/media/1"
+        db.pages().put(PinnedPage(Platform.TIKTOK, "demo", "Demo", null, 5))
+        db.pages().tell(listOf("first", "second").map { PageChange(Platform.TIKTOK, "demo", ChangeKind.POST, it, 7) })
+        downloads.favour(one, true)
+        val file = ByteArrayOutputStream().also { backup().write(it) }.toByteArray()
+        withContext(Dispatchers.IO) { db.clearAllTables() }
+        backup().read(ByteArrayInputStream(file))
+        assertEquals(listOf("second", "first"), db.pages().changes().first().map { it.ref })
+        assertEquals(setOf(one), downloads.favourites.first())
+    }
 
     @Test fun aBackupBringsEverythingBackButNoAddresses() = runBlocking {
         config.value = AppSettings(folder = "Idol", theme = ThemeMode.DARK, searches = listOf("https://www.instagram.com/nasa/"), debugLog = true)

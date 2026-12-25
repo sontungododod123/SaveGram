@@ -75,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +104,7 @@ import coil3.SingletonImageLoader
 import com.savegram.app.BuildConfig
 import com.savegram.app.R
 import com.savegram.app.data.Backup
+import com.savegram.app.data.NeedsPassword
 import com.savegram.app.data.Restored
 import com.savegram.app.data.extractor.FallbackUpdater
 import com.savegram.app.data.extractor.YtDlpFallbackExtractor
@@ -196,12 +198,21 @@ class SettingsViewModel @Inject constructor(
         message.value = R.string.done
     }
 
-    fun backUp(to: Uri) = run {
+    /** For the logins in the backup that is being saved. Only kept until then. */
+    var password: String? = null
+
+    /** The backup whose logins need a password, and whether the last one was wrong. */
+    val locked = MutableStateFlow<Pair<Uri, Boolean>?>(null)
+
+    fun backUp(to: Uri, withAccounts: Boolean) = run {
         message.value = try {
+            val secret = password.also { password = null }
+            // Android ended the app while the person chose a place. A backup without the logins would come as a surprise later.
+            if (withAccounts && secret == null) throw IOException("password is gone")
             withContext(Dispatchers.IO) {
                 // "t" cuts off what a longer file of the same name had left.
                 val file = context.contentResolver.openOutputStream(to, "wt") ?: throw IOException("cannot write")
-                file.use { backup.write(it) }
+                file.use { backup.write(it, secret) }
             }
             R.string.backup_done
         } catch (e: CancellationException) {
@@ -212,12 +223,15 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun restore(from: Uri) = run {
+    fun restore(from: Uri, password: String? = null, withAccounts: Boolean = true) = run {
         message.value = try {
             withContext(Dispatchers.IO) {
                 val file = context.contentResolver.openInputStream(from) ?: throw IOException("cannot read")
-                file.use { backup.read(it) }
+                file.use { backup.read(it, password, withAccounts) }
             }
+        } catch (e: NeedsPassword) {
+            locked.value = from to e.wrong
+            null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -279,7 +293,7 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
         when (val it = message) {
             null -> Unit
             is Int -> context.toast(it)
-            is Restored -> context.toast(resources.getString(R.string.restore_done, it.pages, it.files))
+            is Restored -> context.toast(resources.getString(R.string.restore_done, it.pages, it.files, it.accounts))
             else -> context.toast(it.toString())
         }
         vm.message.value = null
@@ -381,10 +395,27 @@ fun SettingsScreen(go: Navigator, vm: SettingsViewModel = hiltViewModel()) {
 
         Section(R.string.section_data) {
             // Where the file goes is up to the person; Android's own picker needs no permission.
-            val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::backUp) }
-            val read = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::restore) }
+            var withAccounts by rememberSaveable { mutableStateOf(false) }
+            var asking by remember { mutableStateOf(false) }
+            val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { to ->
+                if (to != null) vm.backUp(to, withAccounts) else vm.password = null
+            }
+            val read = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { from -> if (from != null) vm.restore(from) }
             fun pick(launch: () -> Unit) = try { launch() } catch (_: ActivityNotFoundException) { context.toast(R.string.no_app) }
-            Item(stringResource(R.string.backup), stringResource(R.string.backup_hint), Icons.Default.Save) { pick { write.launch("SaveGram-${LocalDate.now()}.json") } }
+            fun save(password: String?) {
+                withAccounts = password != null
+                vm.password = password
+                pick { write.launch("SaveGram-${LocalDate.now()}.json") }
+            }
+            Item(stringResource(R.string.backup), stringResource(R.string.backup_hint), Icons.Default.Save) { if (accounts.isEmpty()) save(null) else asking = true }
+            if (asking) BackupDialog({ asking = false }) { asking = false; save(it) }
+            val locked by vm.locked.collectAsStateWithLifecycle()
+            locked?.let { (from, wrong) ->
+                RestoreDialog(wrong, { vm.locked.value = null }) { password ->
+                    vm.locked.value = null
+                    vm.restore(from, password, withAccounts = password != null)
+                }
+            }
             Item(stringResource(R.string.restore), stringResource(R.string.restore_hint), Icons.Default.Restore) { pick { read.launch(arrayOf("*/*")) } }
             Item(stringResource(R.string.clear_cache), null, Icons.Default.CleaningServices) { vm.clearCache() }
             Confirmed(R.string.clear_history, R.string.clear_history_hint, Icons.Default.DeleteSweep) { vm.clearHistory() }

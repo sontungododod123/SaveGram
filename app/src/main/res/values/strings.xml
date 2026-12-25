@@ -336,12 +336,12 @@
     <string name="liked_empty">Chưa có file yêu thích nào</string>
     <string name="liked_empty_hint">Mở một ảnh hoặc video rồi bấm Thích, file sẽ nằm ở đây.</string>
     <string name="backup">Sao lưu</string>
-    <string name="backup_hint">Lưu cài đặt, trang ghim và lịch sử tải thành một file. Không kèm tài khoản.</string>
+    <string name="backup_hint">Lưu cài đặt, tài khoản, trang ghim, thông báo, lịch sử tải và yêu thích thành một file.</string>
     <string name="restore">Khôi phục từ bản sao lưu</string>
-    <string name="restore_hint">Thêm lại trang ghim và lịch sử còn thiếu, thay cài đặt bằng bản đã lưu. Không có ảnh và video trong đó.</string>
+    <string name="restore_hint">Thêm lại tài khoản, trang ghim và lịch sử còn thiếu, thay cài đặt bằng bản đã lưu. Không có ảnh và video trong đó.</string>
     <string name="backup_done">Đã lưu bản sao lưu</string>
     <string name="backup_failed">Không lưu được bản sao lưu</string>
-    <string name="restore_done">Đã khôi phục %1$d trang ghim và %2$d lượt tải</string>
+    <string name="restore_done">Đã khôi phục %1$d trang ghim, %2$d lượt tải và %3$d tài khoản</string>
     <string name="restore_failed">File này không phải bản sao lưu của SaveGram</string>
     <string name="session_over">Phiên đã hết hạn, bấm để đăng nhập lại</string>
     <string name="space_left">còn trống %1$s</string>
@@ -362,7 +362,7 @@
     <string name="account_resting">%1$s đang nghỉ, dùng lại được lúc %2$s</string>
     <string name="news_title">Có gì mới trong %1$s</string>
     <string name="news_ok">Đã hiểu</string>
-    <string name="news_1">Mọi ảnh và video nay nằm chung trong một thư mục, kể cả file đã tải trước đây. Bật sao lưu thư mục đó một lần trong Google Photos là đủ.</string>
+    <string name="news_1">Sao lưu nay gồm cả tài khoản đã đăng nhập, khoá bằng mật khẩu bạn đặt. Vào Cài đặt, Dữ liệu và hỗ trợ.</string>
     <string name="accent">Màu của app</string>
     <string name="accent_violet">Tím</string>
     <string name="accent_lagoon">Ngọc</string>
@@ -525,4 +525,18 @@
     <string name="people_unpin">Bỏ ghim @%1$s</string>
     <string name="people_private">riêng tư</string>
     <string name="insta_saved">Đã tải</string>
+    <string name="backup_accounts">Kèm tài khoản đã đăng nhập</string>
+    <string name="backup_accounts_hint">Ai mở được phần này là vào được tài khoản của bạn, nên nó được khoá bằng mật khẩu. Đặt mật khẩu mới, đừng dùng lại mật khẩu Instagram hay TikTok.</string>
+    <string name="backup_password">Mật khẩu của bản sao lưu</string>
+    <string name="backup_password_hint">Ít nhất %1$d ký tự. Quên thì không lấy lại được tài khoản trong file.</string>
+    <string name="backup_password_again">Nhập lại mật khẩu</string>
+    <string name="backup_password_differs">Hai mật khẩu chưa giống nhau</string>
+    <string name="backup_go">Chọn nơi lưu</string>
+    <string name="password_show">Hiện mật khẩu</string>
+    <string name="password_hide">Ẩn mật khẩu</string>
+    <string name="restore_accounts">Bản sao lưu có tài khoản</string>
+    <string name="restore_accounts_hint">Nhập mật khẩu bạn đã đặt khi sao lưu. Bỏ qua thì các phần khác vẫn được khôi phục.</string>
+    <string name="restore_wrong">Mật khẩu không đúng</string>
+    <string name="restore_go">Khôi phục</string>
+    <string name="restore_skip">Bỏ qua tài khoản</string>
 </resources>

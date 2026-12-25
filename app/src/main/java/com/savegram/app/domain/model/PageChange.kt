@@ -4,10 +4,12 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 enum class ChangeKind { POST, STORY, HIGHLIGHT, HIGHLIGHT_TITLE, CAPTION, BIO, NAME, PICTURE }
 
 /** Something that is different on a pinned page. [ref] tells the same news apart from other news, so that nothing is told twice. */
+@Serializable
 @Entity(tableName = "changes", indices = [Index("platform", "username", "kind", "ref", unique = true)])
 data class PageChange(
     val platform: Platform,

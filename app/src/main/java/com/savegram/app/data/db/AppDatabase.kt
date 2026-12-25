@@ -172,6 +172,9 @@ interface DownloadDao {
     @Query("SELECT uri FROM favourites")
     fun favourites(): Flow<List<String>>
 
+    @Query("SELECT * FROM favourites")
+    suspend fun likes(): List<Favourite>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun favour(file: Favourite)
 
