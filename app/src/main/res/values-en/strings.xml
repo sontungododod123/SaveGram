@@ -105,7 +105,7 @@
     <string name="section_data">Data &amp; support</string>
     <string name="section_about">About</string>
     <string name="folder">Folder</string>
-    <string name="folder_hint">Pictures/%1$s and Movies/%1$s</string>
+    <string name="folder_hint">Photos and videos: DCIM/%1$s, sound: Music/%1$s</string>
     <string name="name_template">File name template</string>
     <string name="guest_only">Keep my accounts out of public content</string>
     <string name="guest_only_hint">For Instagram and Facebook. Only the latest posts and reels of a profile can be seen, and Instagram avatars are small. Stories, highlights and private accounts you follow still use the account.</string>
@@ -381,8 +381,7 @@
     <string name="account_resting">%1$s is resting, ready again at %2$s</string>
     <string name="news_title">What is new in %1$s</string>
     <string name="news_ok">Got it</string>
-    <string name="news_1">Pinned pages are checked by themselves: +N on the picture, and the bell at the top tells what has changed.</string>
-    <string name="news_2">Browse Instagram stories and posts, see whom you follow and who follows you, and download right there.</string>
+    <string name="news_1">All photos and videos are now in one folder, also those you saved before. Turn on backup for it once in Google Photos.</string>
     <string name="accent">Colour of the app</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_lagoon">Lagoon</string>

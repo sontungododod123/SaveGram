@@ -13,9 +13,9 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
@@ -35,6 +35,7 @@ import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.fakeImages
+import com.savegram.app.noDownloads
 import com.savegram.app.ui.library.LibraryScreen
 import com.savegram.app.ui.library.LibraryViewModel
 import com.savegram.app.ui.library.Order
@@ -129,7 +130,7 @@ class LibraryTest {
 
     private fun text(id: Int) = compose.activity.getString(id)
     private fun open(): LibraryViewModel {
-        val vm = LibraryViewModel(MediaSaver(compose.activity, settings), downloads, settings, pages, SavedStateHandle())
+        val vm = LibraryViewModel(MediaSaver(compose.activity, settings, noDownloads), downloads, settings, pages, SavedStateHandle())
         compose.setContent { SaveGramTheme(ThemeMode.LIGHT) { LibraryScreen(Navigator(NavController(compose.activity)), vm) } }
         until { vm.files.value != null }
         compose.waitForIdle()
@@ -225,22 +226,22 @@ class LibraryTest {
         compose.seen(hasText("@demo")).assertIsDisplayed()
     }
 
-    @Test fun aFrameIsSavedNextToTheOtherFilesOfThatPerson() = runBlocking {
+    @Test fun aFrameIsSavedWithAllTheOtherFiles() = runBlocking {
         val video = "content://media/external/video/media/3".toUri()
         val source = DataSource.toDataSource(compose.activity, video)
         ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_DURATION, "9000")
         ShadowMediaMetadataRetriever.addFrame(source, 2_500_000, Bitmap.createBitmap(90, 160, Bitmap.Config.ARGB_8888))
-        val saver = MediaSaver(compose.activity, settings)
+        val saver = MediaSaver(compose.activity, settings, noDownloads)
         val saved = saver.saveFrame(video, 2_500)
         assertEquals("three_2500ms.jpg", saved.name)
-        assertEquals("Pictures/SaveGram/TikTok/demo", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
+        assertEquals("DCIM/SaveGram", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
         assertEquals("image/jpeg", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.MIME_TYPE))
         assertTrue(File(compose.activity.cacheDir, "written").length() > 0)
         assertEquals("nothing is left behind", emptyList<String>(), compose.activity.cacheDir.list()!!.filter { it.startsWith("made") })
         assertEquals("three.mp4" to 9_000L, saver.find(video)!!.let { it.name to it.size })
     }
 
-    class Row(val id: Int, val kind: String, val path: String, val addedAt: Long, val size: Long, var trashed: Boolean = false)
+    class Row(val id: Int, val kind: String, var path: String, val addedAt: Long, val size: Long, var trashed: Boolean = false)
 
     /** As much of Android's gallery as the app talks to. */
     class Gallery : ContentProvider() {
@@ -281,11 +282,14 @@ class LibraryTest {
                 File(context!!.cacheDir, "written"), ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_READ_WRITE,
             )
         override fun getType(uri: Uri) = "image/jpeg"
-        override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 1
+        override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = update(uri, v, null)
         override fun update(uri: Uri, values: ContentValues?, extras: Bundle?): Int {
             val id = uri.lastPathSegment!!.toInt()
             if (id in locked) throw SecurityException("not yours")
-            return rows.filter { it.id == id }.onEach { it.trashed = values!!.getAsInteger(MediaStore.MediaColumns.IS_TRASHED) == 1 }.size
+            return rows.filter { it.id == id }.onEach { row ->
+                values!!.getAsInteger(MediaStore.MediaColumns.IS_TRASHED)?.let { row.trashed = it == 1 }
+                values.getAsString(MediaStore.MediaColumns.RELATIVE_PATH)?.let { row.path = "/storage/emulated/0/$it/${row.path.substringAfterLast('/')}" }
+            }.size
         }
 
         companion object {

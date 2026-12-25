@@ -10,6 +10,7 @@ object FileNamer {
     const val DEFAULT_TEMPLATE = "{platform}_{username}_{date}_{id}_{index}"
     private const val MAX_LENGTH = 120
     private val DATE = DateTimeFormatter.ofPattern("yyyyMMdd")
+    private val DEFAULT_NAME = Regex("""^(${Platform.entries.joinToString("|") { it.label }})_(.+?)_\d{8}_""")
     private val ILLEGAL = Regex("""[\\/:*?"<>|\p{Cntrl}]+""")
 
     /** [takenAt] and [now] are epoch seconds; [index] is zero-based and printed from 1. */
@@ -34,6 +35,12 @@ object FileNamer {
         // One pass, so a username that itself contains "{id}" is never expanded.
         val raw = Regex("""\{(\w+)\}""").replace(template) { values[it.groupValues[1]] ?: it.value }
         return sanitize(raw).ifEmpty { sanitize("${platform.label}_${id}_${index + 1}") }
+    }
+
+    /** Whose file this is, if its name was built from the [DEFAULT_TEMPLATE]. */
+    fun owner(name: String): Pair<Platform, String>? {
+        val (label, username) = DEFAULT_NAME.find(name)?.destructured ?: return null
+        return Platform.entries.first { it.label == label } to username
     }
 
     /** Safe as a single path segment: no separators, no leading dots (hidden or ".."), bounded length. */

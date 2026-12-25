@@ -75,6 +75,9 @@ interface PageDao {
 /** Where a saved file is. Null when it was deleted, or when it was only read from a backup. */
 data class SavedAt(val mediaKey: String, val outputUri: String?)
 
+/** Whose a file is. */
+data class Owner(val outputUri: String?, val fileName: String, val platform: Platform, val username: String)
+
 /** A row whose [DownloadTask.words] are still missing. */
 data class Unworded(val id: Long, val username: String, val caption: String, val fileName: String?)
 
@@ -125,6 +128,10 @@ interface DownloadDao {
 
     @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY id")
     suspend fun finished(): List<DownloadTask>
+
+    /** Of deleted files as well: they may be in the trash, and something made of them may still be there. */
+    @Query("SELECT outputUri, fileName, platform, username FROM downloads WHERE status = 'DONE' AND fileName IS NOT NULL ORDER BY id")
+    suspend fun owners(): List<Owner>
 
     @Query("SELECT mediaKey, CASE WHEN thrown THEN NULL ELSE outputUri END AS outputUri FROM downloads WHERE status = 'DONE'")
     suspend fun savedAt(): List<SavedAt>

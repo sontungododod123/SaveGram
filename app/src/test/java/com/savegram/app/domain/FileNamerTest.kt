@@ -19,6 +19,11 @@ class FileNamerTest {
 
     @Test fun missingDateFallsBackToNow() = assertEquals("19700101", name("{date}", taken = 0))
 
+    @Test fun theOwnerIsReadFromTheUsualName() {
+        assertEquals(Platform.TIKTOK to "a_b__", FileNamer.owner(name(FileNamer.DEFAULT_TEMPLATE, user = "a_b__") + "_2500ms.jpg"))
+        assertEquals(null, FileNamer.owner("holiday_20250101_1.jpg"))
+    }
+
     @Test fun unknownTokenIsKept() = assertEquals("{foo}_abc", name("{foo}_{username}"))
 
     @Test fun valuesAreNotExpandedAgain() = assertEquals("{id}", name("{username}", user = "{id}"))

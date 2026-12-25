@@ -107,7 +107,7 @@
     <string name="section_data">Dữ liệu &amp; hỗ trợ</string>
     <string name="section_about">Giới thiệu</string>
     <string name="folder">Thư mục lưu</string>
-    <string name="folder_hint">Pictures/%1$s và Movies/%1$s</string>
+    <string name="folder_hint">Ảnh và video: DCIM/%1$s, âm thanh: Music/%1$s</string>
     <string name="name_template">Mẫu tên file</string>
     <string name="guest_only">Không dùng tài khoản cho nội dung công khai</string>
     <string name="guest_only_hint">Áp dụng cho Instagram và Facebook. Chỉ xem được các bài và Reels mới nhất của mỗi trang, ảnh đại diện Instagram là bản nhỏ. Story, highlight và tài khoản riêng tư bạn theo dõi vẫn dùng tài khoản.</string>
@@ -362,8 +362,7 @@
     <string name="account_resting">%1$s đang nghỉ, dùng lại được lúc %2$s</string>
     <string name="news_title">Có gì mới trong %1$s</string>
     <string name="news_ok">Đã hiểu</string>
-    <string name="news_1">Trang đã ghim được tự kiểm tra: dấu +N trên avatar, chuông ở góc trên cho biết đã đổi gì.</string>
-    <string name="news_2">Lướt story và bài viết Instagram, xem người bạn theo dõi và người theo dõi, tải ngay trong app.</string>
+    <string name="news_1">Mọi ảnh và video nay nằm chung trong một thư mục, kể cả file đã tải trước đây. Bật sao lưu thư mục đó một lần trong Google Photos là đủ.</string>
     <string name="accent">Màu của app</string>
     <string name="accent_violet">Tím</string>
     <string name="accent_lagoon">Ngọc</string>

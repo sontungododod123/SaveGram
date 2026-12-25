@@ -13,7 +13,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
+import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
+import com.savegram.app.data.db.DownloadDao
+import com.savegram.app.data.db.Owner
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.domain.FileNamer
 import com.savegram.app.domain.model.DownloadTask
@@ -42,7 +45,7 @@ data class LibraryFile(
     val size: Long = 0,
     /** 0 when Android does not know them. */
     val width: Int = 0, val height: Int = 0,
-    /** Null when the folder does not tell, as after it was renamed. */
+    /** Null when nobody knows any more. */
     val platform: Platform? = null,
     /** For a file in the trash: when Android deletes it, in epoch seconds. */
     val expiresAt: Long = 0,
@@ -53,6 +56,7 @@ data class LibraryFile(
 class MediaSaver @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsRepository,
+    private val dao: DownloadDao,
 ) {
     private val resolver = context.contentResolver
 
@@ -63,12 +67,11 @@ class MediaSaver @Inject constructor(
         // All files of a post are from the same second. One apart, gallery apps show them in their order.
         val takenAt = if (task.takenAt > 0) task.takenAt - task.itemIndex.coerceAtLeast(0) else 0
         if (kind == FileKind.JPEG && takenAt > 0) writeDate(file, takenAt)
-        val folder = "${config.folder}/${task.platform.label}/${FileNamer.sanitize(task.username).ifEmpty { "unknown" }}"
-        SavedFile(store(file, name, kind.mime, task.type, folder, takenAt), name, kind.mime)
+        SavedFile(store(file, name, kind.mime, task.type, takenAt), name, kind.mime)
     }
 
-    private suspend fun store(file: File, name: String, mime: String, type: MediaType, folder: String, takenAt: Long): Uri {
-        val path = "${root(type)}/$folder"
+    private suspend fun store(file: File, name: String, mime: String, type: MediaType, takenAt: Long): Uri {
+        val path = folder(type)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return copyToPublicFolder(file, name, mime, path, takenAt)
         return try {
             insert(file, name, mime, type, path, takenAt)
@@ -120,27 +123,69 @@ class MediaSaver @Inject constructor(
 
     suspend fun frames(uri: Uri): Frames = withContext(Dispatchers.IO) { Remuxer.frames(context, uri) }
 
-    /** Saves something made of the file at [uri] in the folder of the same person. [make] writes it into a temporary file. */
+    /** Saves something made of the file at [uri]. Its name starts like that one, which tells whose it is. [make] writes it into a temporary file. */
     private suspend fun derive(uri: Uri, suffix: String, kind: FileKind, type: MediaType, make: (File) -> Unit): SavedFile = withContext(Dispatchers.IO) {
         val source = path(uri)?.let(::File) ?: throw IOException("no path for $uri")
-        // .../SaveGram/TikTok/name/video.mp4
-        val folder = listOf(settings.settings.first().folder, source.parentFile?.parentFile?.name, source.parentFile?.name)
-            .joinToString("/") { FileNamer.sanitize(it.orEmpty()).ifEmpty { "unknown" } }
         val temp = File.createTempFile("made", null, context.cacheDir)
         try {
             make(temp)
             ensureActive() // whoever left in the meantime does not want it any more
             val name = "${FileNamer.sanitize(source.nameWithoutExtension)}$suffix.${kind.extension}"
-            SavedFile(store(temp, name, kind.mime, type, folder, 0), name, kind.mime)
+            SavedFile(store(temp, name, kind.mime, type, 0), name, kind.mime)
         } finally {
             temp.delete()
         }
     }
 
-    private fun root(type: MediaType) = when (type) {
-        MediaType.IMAGE -> Environment.DIRECTORY_PICTURES
-        MediaType.VIDEO -> Environment.DIRECTORY_MOVIES
-        MediaType.AUDIO -> Environment.DIRECTORY_MUSIC
+    /** One for everything, so that a backup app has a single folder to be told about. Only DCIM takes photos and videos on every Android. */
+    private suspend fun folder(type: MediaType) =
+        "${if (type == MediaType.AUDIO) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DCIM}/${settings.settings.first().folder}"
+
+    /**
+     * Moves what versions before 1.0.22 saved in a folder for each person into the one for all. The files keep their address in the gallery.
+     * A file stays where it is when nothing but its folder tells whose it is.
+     * shortcut: Android 9 and older keep the old folders, as files have to be moved by hand there; do that if somebody asks.
+     */
+    suspend fun gather() = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext
+        val owners = Owners(dao.owners())
+        MediaType.entries.forEach { type ->
+            val values = ContentValues().apply { put(MediaStore.MediaColumns.RELATIVE_PATH, folder(type)) }
+            val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATA)
+            val old = ask { resolver.query(collection(type), columns, null, null, null) }?.use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        val uri = ContentUris.withAppendedId(collection(type), c.getLong(0))
+                        val owner = ownerByFolder(c.getString(2)) ?: continue
+                        if (owners.of(uri, c.getString(1).orEmpty()) == owner) add(uri)
+                    }
+                }
+            }.orEmpty()
+            old.forEach { uri ->
+                ensureActive()
+                runCatching { resolver.update(uri, values, null, null) }.onFailure { AppLog.d("saver", "not moved", it) }
+            }
+        }
+    }
+
+    /** .../SaveGram/TikTok/name/video.mp4, the way it was before version 1.0.22. */
+    private fun ownerByFolder(path: String?): Pair<Platform, String>? {
+        val folder = File(path.orEmpty()).parentFile ?: return null
+        return Platform.entries.find { it.label == folder.parentFile?.name }?.let { it to folder.name }
+    }
+
+    /** Tells whose a file is from what was written down when it was downloaded, or else from its name. */
+    private inner class Owners(rows: List<Owner>) {
+        private val byPlace = rows.filter { it.outputUri != null }.associateBy { place(it.outputUri!!.toUri()) }
+        private val byName = rows.associateBy { it.base }
+        private val Owner.base get() = fileName.substringBeforeLast('.')
+
+        fun of(uri: Uri, name: String): Pair<Platform, String>? {
+            // Android may number its files anew, so the name has to fit too. What was made of a file has a longer name than that file.
+            val row = byPlace[place(uri)]?.takeIf { name.startsWith(it.base) } ?: name.indices.reversed().firstNotNullOfOrNull { byName[name.take(it + 1)] }
+            val (platform, username) = row?.let { it.platform to it.username } ?: FileNamer.owner(name) ?: return null
+            return platform to FileNamer.sanitize(username).ifEmpty { "unknown" }
+        }
     }
 
     private fun collection(type: MediaType): Uri = when (type) {
@@ -214,7 +259,8 @@ class MediaSaver @Inject constructor(
     /** Newest first. Comes from the gallery itself, so it survives clearing the history. */
     suspend fun library(): List<LibraryFile> = withContext(Dispatchers.IO) {
         val folders = settings.settings.first().run { listOf(folder) + earlierFolders }.distinct()
-        MediaType.entries.flatMap { query(it, folders) }.sortedByDescending { it.addedAt }
+        val owners = Owners(dao.owners())
+        MediaType.entries.flatMap { query(it, folders, owners) }.sortedByDescending { it.addedAt }
     }
 
     /** Whether a deleted file can wait in Android's trash. */
@@ -223,7 +269,8 @@ class MediaSaver @Inject constructor(
     /** What the app has put into Android's trash, what goes first at the top. */
     suspend fun trash(): List<LibraryFile> = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext emptyList()
-        MediaType.entries.flatMap { type -> read(collection(type), type, null, null, trash = true) { ContentUris.withAppendedId(collection(type), it) } }.sortedBy { it.expiresAt }
+        val owners = Owners(dao.owners())
+        MediaType.entries.flatMap { type -> read(collection(type), type, null, null, owners, trash = true) { ContentUris.withAppendedId(collection(type), it) } }.sortedBy { it.expiresAt }
     }
 
     /**
@@ -266,15 +313,15 @@ class MediaSaver @Inject constructor(
             "audio" -> MediaType.AUDIO
             else -> return@withContext null
         }
-        read(uri, type, null, null) { uri }.firstOrNull()
+        read(uri, type, null, null, Owners(dao.owners())) { uri }.firstOrNull()
     }
 
-    private fun query(type: MediaType, folders: List<String>): List<LibraryFile> {
+    private fun query(type: MediaType, folders: List<String>, owners: Owners): List<LibraryFile> {
         // From Android 10 on, an app without storage permission is shown its own files only, which is the exact list wanted.
         val owned = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val where = if (owned) null else folders.joinToString(" OR ") { "${MediaStore.MediaColumns.DATA} LIKE ? ESCAPE '\\'" }
         val args = if (owned) null else folders.map { "%/" + it.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%" }.toTypedArray()
-        return read(collection(type), type, where, args) { ContentUris.withAppendedId(collection(type), it) }
+        return read(collection(type), type, where, args, owners) { ContentUris.withAppendedId(collection(type), it) }
     }
 
     /** Before Android 10 the gallery only answers with the storage permission. Without it nothing can have been saved either. */
@@ -285,7 +332,7 @@ class MediaSaver @Inject constructor(
         null
     }
 
-    private fun read(from: Uri, type: MediaType, where: String?, args: Array<String>?, trash: Boolean = false, uri: (id: Long) -> Uri): List<LibraryFile> {
+    private fun read(from: Uri, type: MediaType, where: String?, args: Array<String>?, owners: Owners, trash: Boolean = false, uri: (id: Long) -> Uri): List<LibraryFile> {
         val columns = listOf(
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE,
             MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.SIZE,
@@ -302,11 +349,13 @@ class MediaSaver @Inject constructor(
         }?.use { c ->
             buildList {
                 while (c.moveToNext()) {
-                    val folder = File(c.getString(3).orEmpty()).parentFile
-                    val platform = Platform.entries.find { it.label == folder?.parentFile?.name }
+                    val address = uri(c.getLong(0))
+                    val name = c.getString(1).orEmpty()
+                    val owner = ownerByFolder(c.getString(3)) ?: owners.of(address, name)
+                    val username = owner?.second ?: File(c.getString(3).orEmpty()).parentFile?.name.orEmpty()
                     val (width, height) = if (shape.isEmpty()) 0 to 0 else c.getInt(6) to c.getInt(7)
                     val expires = if (trash) c.getLong(columns.size + shape.size) else 0
-                    add(LibraryFile(uri(c.getLong(0)), c.getString(1).orEmpty(), type, c.getString(2).orEmpty(), folder?.name.orEmpty(), c.getLong(4), c.getLong(5), width, height, platform, expires))
+                    add(LibraryFile(address, name, type, c.getString(2).orEmpty(), username, c.getLong(4), c.getLong(5), width, height, owner?.first, expires))
                 }
             }
         }.orEmpty()

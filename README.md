@@ -169,7 +169,7 @@ app/src/main/java/com/savegram/app/
 └── di/                Hilt
 ```
 
-File được lưu vào `Pictures/SaveGram/<nền tảng>/<username>/`, video vào `Movies/SaveGram/…`, âm thanh vào `Music/SaveGram/…`.
+Ảnh và video của mọi người đều được lưu vào `DCIM/SaveGram/`, âm thanh vào `Music/SaveGram/`. Một thư mục nên chỉ cần bật sao lưu một lần trong Google Photos. Album theo người trong Thư viện lấy từ lịch sử tải và tên file.
 
 ## Khi TikTok, Instagram hoặc Facebook thay đổi
 

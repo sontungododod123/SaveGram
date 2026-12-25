@@ -214,7 +214,7 @@ class HomeScreenTest {
         compose.seen(hasText("Tải lại 1 file không còn thấy trên máy")).performClick()
         compose.seen(hasText(text(R.string.download)) and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
-        compose.waitUntil(10_000) { queued.isNotEmpty() && ShadowToast.getTextOfLatestToast() != null }
+        compose.waitUntil(10_000) { compose.waitForIdle(); queued.isNotEmpty() && ShadowToast.getTextOfLatestToast() != null }
         assertEquals("without what is saved already", listOf(listOf("new", "deleted")), queued)
         assertEquals(listOf(mediaKey(Platform.TIKTOK, "deleted", 0, MediaType.VIDEO)), forgotten)
         compose.gone(hasText("2 bài mới, 1 story mới"))

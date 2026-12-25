@@ -71,7 +71,7 @@ class DownloadRepositoryTest {
     private val nobody = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(MediaRepository::class.java)) { _, method, _ ->
         error("${method.name} not expected")
     } as MediaRepository
-    private val saver = MediaSaver(context, settings)
+    private val saver = MediaSaver(context, settings, dao)
     private val downloads by lazy { DownloadRepositoryImpl(context, dao, DownloadEngine(context, dao, nobody, settings, saver, OkHttpClient()), saver, settings) }
 
     @Before fun prepare() {
@@ -118,6 +118,31 @@ class DownloadRepositoryTest {
         assertEquals(listOf("paused" to PAUSED, "saved" to DONE, "failed" to QUEUED, "stopped" to QUEUED), rows())
         assertEquals(2, downloads.enqueue(listOf("paused", "saved").map(::request), skipExisting = false))
         assertEquals(listOf("paused" to QUEUED, "saved" to DONE, "failed" to QUEUED, "stopped" to QUEUED, "saved" to QUEUED), rows())
+    }
+
+    @Test fun oldFilesMoveIntoOneFolderAndKeepTheirOwner() = runBlocking {
+        val old = "/storage/emulated/0/Pictures/SaveGram/Instagram/nasa"
+        Gallery.rows = mutableListOf(
+            Row(1, "images", "$old/one.jpg", 900, 1), Row(2, "images", "$old/solo_2500ms.jpg", 800, 1), Row(3, "images", "$old/Instagram_nasa_20250101_x_1.jpg", 700, 1),
+            Row(4, "images", "$old/nobody_knows.jpg", 600, 1), Row(5, "images", "/storage/emulated/0/Pictures/Mine/two.jpg", 500, 1), Row(6, "images", "$old/locked.jpg", 400, 1),
+            Row(7, "video", "/storage/emulated/0/Movies/SaveGram/TikTok/demo/one.mp4", 300, 1),
+        )
+        Gallery.locked = setOf(6)
+        fun saved(post: String, id: Int) = row(post, DONE, "content://media/external/images/media/$id")
+        dao.insert(
+            listOf(
+                saved("one", 1), saved("solo", 99), saved("locked", 6),
+                saved("video", 7).copy(platform = Platform.TIKTOK, username = "demo", fileName = "one.mp4", outputUri = "content://media/external_primary/video/media/7"),
+            ),
+        )
+        val before = saver.library().map { Triple(it.uri, it.platform, it.username) }
+        saver.gather()
+        val one = "/storage/emulated/0/DCIM/SaveGram"
+        assertEquals(
+            listOf("$one/one.jpg", "$one/solo_2500ms.jpg", "$one/Instagram_nasa_20250101_x_1.jpg", "$old/nobody_knows.jpg", "/storage/emulated/0/Pictures/Mine/two.jpg", "$old/locked.jpg", "$one/one.mp4"),
+            Gallery.rows.map { it.path },
+        )
+        assertEquals("the same people as before, although two of them have a file of the same name", before, saver.library().map { Triple(it.uri, it.platform, it.username) })
     }
 
     @Test fun aPostCountsWithAllItsFiles() = runBlocking {

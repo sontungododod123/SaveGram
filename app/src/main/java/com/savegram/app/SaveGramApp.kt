@@ -11,6 +11,7 @@ import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
 import com.savegram.app.data.GalleryThumbs
 import com.savegram.app.data.PageWatch
+import com.savegram.app.data.download.MediaSaver
 import com.savegram.app.data.extractor.YtDlpFallbackExtractor
 import com.savegram.app.data.log.AppLog
 import com.savegram.app.domain.repository.PageRepository
@@ -34,6 +35,7 @@ class SaveGramApp : Application(), Configuration.Provider, SingletonImageLoader.
     @Inject lateinit var client: Lazy<OkHttpClient>
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var pages: PageRepository
+    @Inject lateinit var saver: MediaSaver
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -43,6 +45,8 @@ class SaveGramApp : Application(), Configuration.Provider, SingletonImageLoader.
         AppLog.init(File(filesDir, "logs"))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scope.launch(Dispatchers.IO) { client.get() } // takes a while, and the first screen needs it
+        // Not worth taking the app down for. What is left is tried again next time.
+        scope.launch { runCatching { saver.gather() }.onFailure { AppLog.d("saver", "not gathered", it) } }
         scope.launch(Dispatchers.IO) { YtDlpFallbackExtractor.cleanupOrphanedCookieFiles(cacheDir) }
         scope.launch {
             // Whoever has just installed the app has nothing to compare it with, so there is no news.

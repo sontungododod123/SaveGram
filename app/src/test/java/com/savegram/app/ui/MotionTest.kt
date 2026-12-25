@@ -50,6 +50,7 @@ import com.savegram.app.domain.model.Platform
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.fakeImages
+import com.savegram.app.noDownloads
 import com.savegram.app.ui.common.Entrance
 import com.savegram.app.ui.common.LocalSharedMedia
 import com.savegram.app.ui.common.Motion
@@ -135,7 +136,7 @@ class MotionTest {
     @Test fun theBackGestureClosesTheViewerOnlyWhenItIsFinished() {
         lateinit var nav: NavController
         fakeImages()
-        val viewer = ViewerViewModel(OkHttpClient(), nothingSaved, defaults, MediaSaver(compose.activity, defaults))
+        val viewer = ViewerViewModel(OkHttpClient(), nothingSaved, defaults, MediaSaver(compose.activity, defaults, noDownloads))
         compose.setContent {
             val controller = rememberNavController().also { nav = it }
             NavHost(controller, "home") {

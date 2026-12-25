@@ -38,6 +38,7 @@ import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.DownloadRequest
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.fakeImages
+import com.savegram.app.noDownloads
 import com.savegram.app.ui.viewer.Preview
 import com.savegram.app.ui.viewer.ViewerScreen
 import com.savegram.app.ui.viewer.ViewerViewModel
@@ -83,7 +84,7 @@ class ViewerScreenTest {
     private fun picture() = compose.onAllNodes(isRoot()).onFirst()
 
     private fun show(vararg previews: Preview, start: Int = 0) {
-        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, com.savegram.app.data.download.MediaSaver(compose.activity, settings))
+        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, com.savegram.app.data.download.MediaSaver(compose.activity, settings, noDownloads))
         val go = Navigator(NavController(compose.activity))
         val files = mutableStateListOf(*previews)
         compose.setContent { MaterialTheme { ViewerScreen(files, start, go, vm) } }
@@ -147,7 +148,7 @@ class ViewerScreenTest {
 
     @Test fun theViewerClosesWithItsLastFile() {
         Robolectric.buildContentProvider(LibraryTest.Gallery::class.java).create("media")
-        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, com.savegram.app.data.download.MediaSaver(compose.activity, settings))
+        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, com.savegram.app.data.download.MediaSaver(compose.activity, settings, noDownloads))
         lateinit var go: Navigator
         compose.setContent {
             val nav = rememberNavController()

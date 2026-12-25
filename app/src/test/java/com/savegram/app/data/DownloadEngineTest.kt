@@ -123,7 +123,7 @@ class DownloadEngineTest {
         override suspend fun highlights(profile: Profile): List<Highlight> = error("not used")
         override suspend fun avatar(profile: Profile): MediaItem? = error("not used")
     }
-    private val engine = DownloadEngine(context, dao, media, settings, MediaSaver(context, settings), OkHttpClient())
+    private val engine = DownloadEngine(context, dao, media, settings, MediaSaver(context, settings, dao), OkHttpClient())
 
     /** Two seconds of a NASA video as Facebook serves them, VP9 and AAC. */
     private fun clip(name: String) = javaClass.getResource("/av_${name.removePrefix("/")}.mp4")!!.readBytes()
@@ -194,7 +194,7 @@ class DownloadEngineTest {
 
     @Test fun whatIsOnItsWayIsNotQueuedTwice() = runBlocking {
         if (!WorkManager.isInitialized()) WorkManager.initialize(context, Configuration.Builder().setExecutor {}.build())
-        val downloads = DownloadRepositoryImpl(context, dao, engine, MediaSaver(context, settings), settings)
+        val downloads = DownloadRepositoryImpl(context, dao, engine, MediaSaver(context, settings, dao), settings)
         fun request(post: String) = DownloadRequest(
             MediaItem(Platform.INSTAGRAM, post, 0, "demo", MediaType.IMAGE, emptyList(), "https://www.instagram.com/p/$post/"), null,
         )
@@ -228,7 +228,7 @@ class DownloadEngineTest {
 
     @Test fun theReasonForWaitingIsKnown() = runBlocking {
         val manager = context.getSystemService(ConnectivityManager::class.java)
-        val downloads = DownloadRepositoryImpl(context, dao, engine, MediaSaver(context, settings), settings)
+        val downloads = DownloadRepositoryImpl(context, dao, engine, MediaSaver(context, settings, dao), settings)
         fun connect(vararg capabilities: Int) {
             val network = ShadowNetworkCapabilities.newInstance()
             capabilities.forEach { shadowOf(network).addCapability(it) }

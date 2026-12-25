@@ -40,6 +40,7 @@ import com.savegram.app.domain.repository.MediaRepository
 import com.savegram.app.domain.repository.PageRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.fakeImages
+import com.savegram.app.noDownloads
 import com.savegram.app.ui.history.HistoryScreen
 import com.savegram.app.ui.history.HistoryViewModel
 import com.savegram.app.ui.profile.ProfileScreen
@@ -142,7 +143,7 @@ class SmoothnessTest {
     }
 
     @Test fun enlargingAPictureComposesNothing() {
-        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, MediaSaver(compose.activity, settings))
+        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, MediaSaver(compose.activity, settings, noDownloads))
         val go = Navigator(NavController(compose.activity))
         val files = List(2) { Preview("content://$it", MediaType.IMAGE) }.toMutableStateList()
         compose.setContent { SaveGramTheme(ThemeMode.LIGHT) { ViewerScreen(files, 0, go, vm) } }

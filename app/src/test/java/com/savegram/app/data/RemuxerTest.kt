@@ -18,6 +18,7 @@ import com.savegram.app.domain.model.AppException
 import com.savegram.app.domain.model.AppSettings
 import com.savegram.app.domain.model.ErrorKind
 import com.savegram.app.domain.repository.SettingsRepository
+import com.savegram.app.noDownloads
 import com.savegram.app.ui.LibraryTest.Gallery
 import com.savegram.app.ui.LibraryTest.Row
 import java.io.File
@@ -121,18 +122,18 @@ class RemuxerTest {
             override val settings = flowOf(AppSettings())
             override suspend fun update(change: (AppSettings) -> AppSettings) = error("not used")
         }
-        val saver = MediaSaver(context, settings)
+        val saver = MediaSaver(context, settings, noDownloads)
         val video = Uri.parse("content://media/external/video/media/3")
         val written = File(context.cacheDir, "written")
         try {
             val sound = saver.saveSound(video)
             assertEquals("three.m4a" to "audio/mp4", sound.name to sound.mime)
-            assertEquals("Music/SaveGram/TikTok/demo", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
+            assertEquals("Music/SaveGram", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
             assertEquals(1, tracks(written))
             written.delete()
             val cut = saver.saveCut(video, saver.frames(video), 2_000_000, 3_000_000)
             assertEquals("three_2000-3000ms.mp4" to "video/mp4", cut.name to cut.mime)
-            assertEquals("Movies/SaveGram/TikTok/demo", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
+            assertEquals("DCIM/SaveGram", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
             assertEquals(0L, samples(written, 0).first().first)
             assertEquals("nothing is left behind", emptyList<String>(), context.cacheDir.list()!!.filter { it.startsWith("made") })
         } finally {

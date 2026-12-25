@@ -75,7 +75,7 @@ class SavedFilesWalkTest {
             tap(hasText(text(R.string.cut_title)))
             tap(hasText(text(R.string.cut_save)))
             compose.waitUntil(30_000) { compose.waitForIdle(); ShadowToast.getTextOfLatestToast() == text(R.string.cut_saved) }
-            assertEquals("Movies/SaveGram/TikTok/demo", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
+            assertEquals("DCIM/SaveGram", Gallery.inserted!!.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
             there(named(R.string.tools)) // the viewer is back, and with it the file
 
             tap(named(R.string.close))

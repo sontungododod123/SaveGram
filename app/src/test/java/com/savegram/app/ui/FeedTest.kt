@@ -24,6 +24,7 @@ import com.savegram.app.domain.model.ThemeMode
 import com.savegram.app.domain.repository.DownloadRepository
 import com.savegram.app.domain.repository.SettingsRepository
 import com.savegram.app.fakeImages
+import com.savegram.app.noDownloads
 import com.savegram.app.ui.theme.SaveGramTheme
 import com.savegram.app.ui.viewer.FeedScreen
 import com.savegram.app.ui.viewer.Preview
@@ -70,7 +71,7 @@ class FeedTest {
 
     @Test fun aSwipeLeadsToTheNextVideoAndADoubleTapLikesIt() {
         fakeImages()
-        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, MediaSaver(compose.activity, settings))
+        val vm = ViewerViewModel(OkHttpClient(), downloads, settings, MediaSaver(compose.activity, settings, noDownloads))
         val videos = listOf("content://media/1", "content://media/2").map { Preview(it, MediaType.VIDEO, mime = "video/mp4") }
         compose.setContent { SaveGramTheme(ThemeMode.DARK) { FeedScreen(videos, Navigator(NavController(compose.activity)), vm = vm) } }
         fun picture() = compose.onNode(isRoot())
