@@ -26,7 +26,7 @@ import kotlinx.coroutines.sync.withLock
 @Singleton
 class RequestGate @Inject constructor(private val settings: SettingsRepository, @ApplicationContext context: Context) {
     /** What a pause covers. Lists and avatars are limited on their own, which says nothing about stories or single posts. */
-    enum class Area { ACCOUNT, LISTS, AVATAR }
+    enum class Area { ACCOUNT, LISTS, PEOPLE, AVATAR }
 
     private class Pause(val since: Long, val reason: ErrorKind)
 

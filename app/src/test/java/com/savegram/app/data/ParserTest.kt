@@ -3,6 +3,7 @@ package com.savegram.app.data
 import com.savegram.app.data.extractor.InstagramParser
 import com.savegram.app.data.extractor.TikTokParser
 import com.savegram.app.data.extractor.YtDlpParser
+import com.savegram.app.data.extractor.list
 import com.savegram.app.data.extractor.parseJsonObject
 import com.savegram.app.domain.link.LinkTarget
 import com.savegram.app.domain.model.AppException
@@ -46,9 +47,7 @@ class ParserTest {
     }
 
     @Test fun instagramFeed() {
-        val page = InstagramParser.feedPage(json("ig_feed.json"), "demo.user")
-        assertEquals("CURSOR_1", page.nextCursor)
-        val (album, reel) = page.posts.also { assertEquals(2, it.size) }
+        val (album, reel) = json("ig_feed.json").list("items").mapNotNull { InstagramParser.post(it, "demo.user") }.also { assertEquals(2, it.size) }
         assertEquals(listOf(0, 1), album.items.map { it.index })
         assertEquals("https://cdn.example/a_1440.jpg", album.items[0].variants.first().url)
         assertEquals("https://cdn.example/a_320.jpg", album.items[0].thumbnailUrl)
@@ -94,9 +93,6 @@ class ParserTest {
         assertEquals(listOf(MediaType.VIDEO, "https://c/r.jpg", 0), reel.items.single().let { listOf(it.type, it.thumbnailUrl, it.variants.size) })
         assertTrue("the date comes from the id", reel.takenAt in 1_639_000_000..1_640_000_000)
     }
-
-    @Test fun instagramLastPageHasNoCursor() =
-        assertNull(InstagramParser.feedPage(parseJsonObject("""{"items":[],"more_available":false,"next_max_id":"x"}"""), "a").nextCursor)
 
     @Test fun instagramStoriesAndHighlights() {
         val stories = InstagramParser.stories(json("ig_stories.json"), null)
@@ -194,7 +190,7 @@ class ParserTest {
         listOf("{}", """{"items":3}""", """{"items":[null,1,"x",[]]}""", """{"data":{"user":[]}}""", """{"itemList":[{"id":1,"author":5}]}""").forEach {
             val json = parseJsonObject(it)
             InstagramParser.profile(json)
-            InstagramParser.feedPage(json, "a")
+            json.list("items").forEach { item -> InstagramParser.post(item, "a") }
             InstagramParser.reelsTab(it, "a")
             InstagramParser.reels(it, "a")
             InstagramParser.stories(json, null)

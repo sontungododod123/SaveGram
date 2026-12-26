@@ -186,11 +186,6 @@ internal object InstagramParser {
         find(block) { userId in listOf(it.str("id"), it.str("pk")) && it.str("username") != null }
     }.str("username")
 
-    fun feedPage(json: JsonElement?, username: String): MediaPage = MediaPage(
-        posts = json.list("items").mapNotNull { post(it, username) },
-        nextCursor = json.str("next_max_id")?.takeIf { json.bool("more_available") },
-    )
-
     /** The first reels on the public Reels tab of a profile. */
     fun reelsTab(html: String?, username: String): MediaPage? {
         val list = users(html).firstNotNullOfOrNull { it.at("polaris_clips_connection") } ?: return null

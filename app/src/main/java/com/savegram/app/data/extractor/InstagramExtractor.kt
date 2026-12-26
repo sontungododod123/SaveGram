@@ -56,17 +56,6 @@ internal interface InstagramApi {
     @GET
     suspend fun page(@HeaderMap headers: Map<String, String>, @Url path: String): Response<ResponseBody>
 
-    @GET("api/v1/feed/user/{id}/")
-    suspend fun feed(
-        @HeaderMap headers: Map<String, String>,
-        @Path("id") userId: String,
-        @Query("count") count: Int,
-        @Query("max_id") maxId: String?,
-    ): Response<ResponseBody>
-
-    @GET("api/v1/feed/reels_tray/")
-    suspend fun tray(@HeaderMap headers: Map<String, String>): Response<ResponseBody>
-
     /** [list] is "following" or "followers". */
     @GET("api/v1/friendships/{id}/{list}/")
     suspend fun people(
@@ -76,7 +65,7 @@ internal interface InstagramApi {
         @Query("count") count: Int,
         @Query("max_id") maxId: String?,
         @Query("query") query: String?,
-        @Query("search_surface") surface: String?,
+        @Query("search_surface") surface: String = "follow_list_page",
     ): Response<ResponseBody>
 }
 
@@ -99,15 +88,14 @@ internal class InstagramExtractor @Inject constructor(
     /** By the id of the profile. More than one, because looking for new posts can go on while another page is open. */
     private val seen = LruCache<String, Seen>(8)
 
-    /** The address for lists answers 404 to everybody by now. Once it has done so it is left alone, as each try is a request in vain. */
-    @Volatile private var feedClosed = false
-    @Volatile private var trayClosed = false
-
     /** Whose tray it was, when it was read, and who was in it. */
     @Volatile private var lastTray: Triple<String, Long, List<Person>>? = null
 
     /** Stories that came along with those of somebody else, and when. */
     private val neighbours = LruCache<String, Pair<Long, List<MediaPost>>>(30)
+
+    /** Lists of people that were read, and when, by what was asked. Coming back to them costs no request. */
+    private val lists = LruCache<String, Pair<Long, PeoplePage>>(60)
 
     private val loggedIn get() = accounts.active(platform) != null
 
@@ -216,26 +204,13 @@ internal class InstagramExtractor @Inject constructor(
         }
         if (hidden || tab == ProfileTab.STORY || profile.id == accounts.active(platform)?.userId) requireLogin() else requireAccount()
         return when (tab) {
-            ProfileTab.POSTS -> (if (hidden) scrolled("${profile.username}/", InstagramParser.POST_LISTS, profile) else posts(profile, cursor)).also {
+            ProfileTab.POSTS -> scrolled("${profile.username}/", InstagramParser.POST_LISTS, profile).also {
                 if (hidden && cursor == null && it.posts.isEmpty() && profile.posts != 0L) throw AppException(ErrorKind.PRIVATE, "empty list")
             }
             ProfileTab.REELS -> scrolled("${profile.username}/reels/", InstagramParser.REEL_LISTS, profile)
             ProfileTab.STORY -> MediaPage(stories(profile), null)
             ProfileTab.HIGHLIGHTS -> MediaPage(emptyList(), null)
         }
-    }
-
-    /** Where the address for lists is closed as well, the real page is opened and scrolled. A 429 is never worked around. */
-    private suspend fun posts(profile: Profile, cursor: String?): MediaPage {
-        if (cursor != InstagramParser.SCROLL && !feedClosed) {
-            try {
-                return InstagramParser.feedPage(call(RequestGate.PROFILE_PAGE, Area.LISTS) { api.feed(it, profile.id, 30, cursor) }, profile.username)
-            } catch (e: AppException) {
-                if (e.kind != ErrorKind.DELETED && e.kind != ErrorKind.PARSE) throw e
-                feedClosed = true
-            }
-        }
-        return scrolled("${profile.username}/", InstagramParser.POST_LISTS, profile)
     }
 
     private suspend fun scrolled(path: String, lists: List<String>, profile: Profile): MediaPage =
@@ -290,21 +265,15 @@ internal class InstagramExtractor @Inject constructor(
         }
     }
 
-    /** One answer names everybody with a story, which spares looking at each of them. */
+    /**
+     * One answer names everybody with a story, which spares looking at each of them. It comes with the home page, which stays open for the
+     * posts. The address that once gave it is not used by the website any more. Others like it answer 429 to everybody, and that pauses the account.
+     */
     override suspend fun tray(fresh: Boolean): List<Person> {
         requireLogin()
         val me = accounts.active(platform)?.userId.orEmpty()
         lastTray?.takeIf { (whose, at, _) -> !fresh && whose == me && System.currentTimeMillis() - at in 0..TRAY_MS }?.let { return it.third }
-        val short = if (trayClosed) null else try {
-            InstagramParser.tray(fetch { api.tray(it) }.text)
-        } catch (e: AppException) {
-            // An address that was closed answers with anything, even that the server is broken. These would be true for every other one as well.
-            if (e.kind == ErrorKind.RATE_LIMITED || e.kind == ErrorKind.CHECKPOINT || e.kind == ErrorKind.LOGGED_OUT) throw e
-            null
-        }
-        if (short == null) trayClosed = true
-        // The home page brings the posts along, so it stays open for them.
-        val people = short ?: InstagramParser.tray(watch("", InstagramParser.TRAY, scroll = false, keep = InstagramParser.HOME_LISTS)) ?: throw AppException(ErrorKind.PARSE, "no tray")
+        val people = InstagramParser.tray(watch("", InstagramParser.TRAY, scroll = false, keep = InstagramParser.HOME_LISTS)) ?: throw AppException(ErrorKind.PARSE, "no tray")
         lastTray = Triple(me, System.currentTimeMillis(), people)
         return people
     }
@@ -331,10 +300,14 @@ internal class InstagramExtractor @Inject constructor(
     override suspend fun people(followers: Boolean, query: String, cursor: String?): PeoplePage {
         requireLogin()
         val me = accounts.active(platform)?.userId ?: throw AppException(ErrorKind.LOGIN_REQUIRED)
-        val answer = call(RequestGate.PROFILE_PAGE, Area.LISTS) {
-            api.people(it, me, if (followers) "followers" else "following", 50, cursor, query.ifBlank { null }, "follow_list_page".takeIf { followers })
+        val key = "$me $followers $cursor $query"
+        lists[key]?.takeIf { System.currentTimeMillis() - it.first in 0..TRAY_MS }?.let { return it.second }
+        val answer = call(RequestGate.PROFILE_PAGE, Area.PEOPLE) {
+            api.people(it, me, if (followers) "followers" else "following", 50, cursor, query.ifBlank { null })
         }
-        return InstagramParser.people(answer) ?: throw AppException(ErrorKind.PARSE, "no list of people")
+        val page = InstagramParser.people(answer) ?: throw AppException(ErrorKind.PARSE, "no list of people")
+        lists.put(key, System.currentTimeMillis() to page)
+        return page
     }
 
     override suspend fun avatar(profile: Profile): MediaItem? {

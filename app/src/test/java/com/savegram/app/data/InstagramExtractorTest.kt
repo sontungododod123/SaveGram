@@ -165,7 +165,6 @@ class InstagramExtractorTest {
 
     @Test fun profilesAreShownWithoutTheAccount() = runBlocking {
         answers["/demo/"] = profilePage()
-        answers["/api/v1/feed/user/7/"] = 429 to ""
         val instagram = extractor(loggedIn = true)
         gate.block(Platform.INSTAGRAM, ErrorKind.RATE_LIMITED) // even while the account has to rest
         val profile = instagram.profile("demo")
@@ -221,17 +220,19 @@ class InstagramExtractorTest {
 
     @Test fun aLimitedListLeavesStoriesAlone() = runBlocking {
         answers["/demo/"] = profilePage()
-        answers["/api/v1/feed/user/7/"] = 429 to ""
+        answers["/api/v1/friendships/1/following/"] = 429 to ""
+        brought["xdt_api__v1__feed__user_timeline_graphql_connection"] = """{"xdt_api__v1__feed__user_timeline_graphql_connection":{"edges":[{"node":${item().replace("\n", "")}}]}}"""
         answers["/stories/highlights/55/"] = 200 to """<script type="application/json">{"d":{"xdt_api__v1__feed__reels_media__connection":
             {"edges":[{"node":{"id":"highlight:55","user":{"username":"demo"},"items":[${storyItem("2")}]}}]}}}</script>"""
         val instagram = extractor(loggedIn = true)
         val profile = instagram.profile("demo")
-        suspend fun older() = runCatching { instagram.page(profile, ProfileTab.POSTS, "1730_7") }.exceptionOrNull() as AppException
-        val error = older()
+        suspend fun people() = runCatching { instagram.people(followers = false, "", null) }.exceptionOrNull() as AppException
+        val error = people()
         assertEquals(ErrorKind.RATE_LIMITED, error.kind)
         assertTrue("tells when the 10 minutes are over", error.retryAt - System.currentTimeMillis() in 590_000..600_000)
-        assertEquals(error.retryAt, older().retryAt)
-        assertEquals("the second try was not sent", 1, asked.count { it == "/api/v1/feed/user/7/" })
+        assertEquals(error.retryAt, people().retryAt)
+        assertEquals("the second try was not sent", 1, asked.count { it.endsWith("/following/") })
+        assertEquals("AbC", instagram.page(profile, ProfileTab.POSTS, "1730_7").posts.single().id)
         assertEquals("2", instagram.extract(LinkTarget.Highlight("55")).single().id)
 
         // The other way round everything stops, as it does when the account itself has to be verified.
@@ -270,19 +271,18 @@ class InstagramExtractorTest {
     }
 
     @Test fun oneAnswerNamesEverybodyWithAStory() = runBlocking {
-        answers["/api/v1/feed/reels_tray/"] = 200 to """{"tray":[{"id":"7","latest_reel_media":50,"seen":10,"media_ids":["501",502],"user":{"pk":"7","username":"demo","profile_pic_url":"https://c/a.jpg"}},
-            {"id":"8","latest_reel_media":0,"user":{"pk":"8","username":"nothing"}}]}"""
+        brought["xdt_api__v1__feed__reels_tray"] = """{"tray":[{"id":"7","latest_reel_media":50,"seen":10,"media_ids":["501",502],"user":{"pk":"7","username":"demo","profile_pic_url":"https://c/a.jpg"}},
+            {"id":"8","latest_reel_media":0,"user":{"pk":"8","username":"nothing"}}]}""".replace("\n", "")
         val instagram = extractor(loggedIn = true)
         val person = instagram.tray().single()
         assertEquals(listOf("7", "demo", 50L, 10L, listOf("501", "502")), listOf(person.id, person.username, person.storyAt, person.watchedAt, person.storyIds))
         instagram.tray()
-        assertEquals("known for a while", listOf("/api/v1/feed/reels_tray/"), asked)
+        assertEquals("known for a while", listOf("/"), opened)
+        assertEquals("the old address may pause the account", emptyList<String>(), asked)
         assertEquals(ErrorKind.LOGIN_REQUIRED, (runCatching { extractor(loggedIn = false).tray() }.exceptionOrNull() as AppException).kind)
     }
 
-    /** The short address may be closed one day, as others were before. */
     @Test fun theHomePageTellsWhoHasAStoryAndWhatIsNew() = runBlocking {
-        answers["/api/v1/feed/reels_tray/"] = 500 to ""
         brought["xdt_api__v1__feed__reels_tray"] = """{"data":{"xdt_api__v1__feed__reels_tray":{"tray":[{"id":"7","reel_type":"user_reel","latest_reel_media":50,"user":{"pk":"7","username":"demo"}}]}}}"""
         fun post(code: String, more: String = "") = """{"code":"$code","taken_at":5,"user":{"pk":"7","username":"demo","profile_pic_url":"https://c/a.jpg"},"image_versions2":{"candidates":[{"url":"https://c/$code.jpg","width":1080,"height":1350}]}$more}"""
         brought["image_versions2"] = """{"data":{"feed":{"edges":[{"node":{"media":${post("AbC")},"ad":null}},{"node":{"ad":{"items":[${post("AdA")}]}}},{"node":{"media":${post("AdB", ""","ad_id":"3"""")}}},
@@ -310,6 +310,8 @@ class InstagramExtractorTest {
         val instagram = extractor(loggedIn = true)
         val page = instagram.people(followers = true, "", null)
         assertEquals(Triple("demo", true, "50"), page.people.single().run { Triple(username, isPrivate, page.nextCursor) })
+        assertEquals(page, instagram.people(followers = true, "", null))
+        assertEquals("known for a while", 1, asked.count { it.endsWith("followers/") })
         repeat(2) { assertEquals(ErrorKind.RATE_LIMITED, (runCatching { instagram.people(followers = false, "", null) }.exceptionOrNull() as AppException).kind) }
         assertEquals("not asked again before the pause is over", 1, asked.count { it.endsWith("following/") })
     }
