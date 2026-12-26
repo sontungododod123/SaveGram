@@ -97,7 +97,10 @@ class InstagramExtractorTest {
         val key = request.url.encodedPath
         asked += key
         if (SessionCookieJar::class.java.isInstance(chain.cookieJar)) withSession += key
-        val (code, body) = answers["$key#${asked.count { it == key }}"] ?: answers[key] ?: home
+        // Instagram takes a request without these for the opening of a page, and answers it with one.
+        val fromPage = request.header("Sec-Fetch-Site") == "same-origin" && request.header("Sec-Fetch-Mode") == "cors" && request.header("Sec-Fetch-Dest") == "empty" &&
+            request.header("X-ASBD-ID") != null && request.header("X-IG-WWW-Claim") != null
+        val (code, body) = if (key.startsWith("/api/v1/") && !fromPage) home else answers["$key#${asked.count { it == key }}"] ?: answers[key] ?: home
         Response.Builder().request(request).protocol(Protocol.HTTP_2).code(code).message("").body(body.toResponseBody()).build()
     }
 

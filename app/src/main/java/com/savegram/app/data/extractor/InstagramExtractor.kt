@@ -380,7 +380,9 @@ internal class InstagramExtractor @Inject constructor(
         gapMs: LongRange = RequestGate.NORMAL,
         area: Area = Area.ACCOUNT,
         request: suspend (Map<String, String>) -> Response<ResponseBody>,
-    ): JsonObject = fetch(gapMs, area, request).json ?: throw AppException(ErrorKind.PARSE, "not JSON")
+    ): JsonObject = fetch(gapMs, area, request).run {
+        json ?: throw AppException(ErrorKind.PARSE, "not JSON").also { AppLog.d("instagram", "$path: a page of ${text.length} characters instead of JSON") }
+    }
 
     /** An answer as text and, if it is that, as JSON. [path] is where redirects ended. */
     private class Answer(val text: String, val json: JsonObject?, val path: String)
@@ -396,6 +398,12 @@ internal class InstagramExtractor @Inject constructor(
             "X-Requested-With" to "XMLHttpRequest",
             "X-CSRFToken" to cookies.all(platform)["csrftoken"].orEmpty(),
             "Accept" to "*/*",
+            // Without the following Instagram takes the request for the opening of a page: it answers 200 with its home page.
+            "X-ASBD-ID" to "359341",
+            "X-IG-WWW-Claim" to "0",
+            "Sec-Fetch-Site" to "same-origin",
+            "Sec-Fetch-Mode" to "cors",
+            "Sec-Fetch-Dest" to "empty",
         )
         val response = request(headers)
         val body = (if (response.isSuccessful) response.body() else response.errorBody())?.string().orEmpty()
