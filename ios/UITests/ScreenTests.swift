@@ -24,10 +24,12 @@ final class ScreenTests: XCTestCase {
         app.launchArguments = ["-demo", "-photos"]
         app.launch()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Full Access"]
-        if allow.waitForExistence(timeout: 20) { allow.tap() }
+        // A phone that was just made may take minutes to get its Photos ready, and asks only then.
+        XCTAssert(allow.waitForExistence(timeout: 240))
+        allow.tap()
         tab("Thư viện")
         let picture = app.buttons["Ảnh của nasa"].firstMatch
-        XCTAssert(picture.waitForExistence(timeout: 30))
+        XCTAssert(picture.waitForExistence(timeout: 90))
         Thread.sleep(forTimeInterval: 3)
         shoot("8b-library-full")
         picture.tap()
