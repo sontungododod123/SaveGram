@@ -10,3 +10,9 @@ keystore.properties
 *.keystore
 # release files made by tools/update-manifest.mjs
 dist/
+# iPhone app: made by xcodegen and by the build
+ios/*.xcodeproj
+ios/App/Info.plist
+ios/Share/Info.plist
+ios/Live/Info.plist
+ios/*.log

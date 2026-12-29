@@ -1,6 +1,6 @@
 # SaveGram
 
-App Android tải video, ảnh, story từ TikTok, Instagram và Facebook. Viết bằng Kotlin, Jetpack Compose, không cần server riêng.
+App tải video, ảnh, story từ TikTok, Instagram và Facebook, không cần server riêng. Bản Android viết bằng Kotlin và Jetpack Compose, bản iPhone viết bằng Swift và SwiftUI.
 
 > Chỉ dùng cho mục đích cá nhân. Tôn trọng bản quyền của chủ nội dung. App không vượt qua tài khoản riêng tư và không tự giải CAPTCHA.
 
@@ -11,6 +11,16 @@ App Android tải video, ảnh, story từ TikTok, Instagram và Facebook. Viế
 Link này luôn trỏ tới bản mới nhất, không cần đăng nhập GitHub. Mở bằng điện thoại Android 8.0 trở lên, tải về rồi bấm vào file để cài. Nếu được hỏi, cho phép trình duyệt cài ứng dụng.
 
 Khi có bản mới, app tự báo và tải. Muốn kiểm tra ngay thì vào **Cài đặt → Kiểm tra bản cập nhật**.
+
+### [⬇ Tải SaveGram.ipa cho iPhone](https://github.com/sontungododod123/SaveGram/releases/download/ios/SaveGram.ipa)
+
+Cần iOS 17 trở lên và một máy tính. Apple không cho cài thẳng file IPA từ trình duyệt, nên phải ký bằng Apple ID của bạn:
+
+1. Cài [Sideloadly](https://sideloadly.io) trên máy tính, rồi cắm iPhone bằng cáp và bấm **Tin cậy** trên iPhone.
+2. Kéo `SaveGram.ipa` vào Sideloadly, nhập Apple ID, bấm **Start**. Để nguyên phần tiện ích mở rộng (đừng bật *Remove app extensions*), nếu không sẽ mất nút Chia sẻ và Dynamic Island.
+3. Trên iPhone: **Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị**, bấm vào Apple ID của bạn rồi **Tin cậy**. Bật **Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển** nếu iPhone yêu cầu.
+
+Apple ID miễn phí chỉ ký được 7 ngày. Hết hạn thì cài đè lại bằng Sideloadly, dữ liệu trong app vẫn còn. Khi có bản mới, app báo ở màn hình chính, nhưng iPhone không cho app tự cài.
 
 ## App làm được gì
 
@@ -203,6 +213,16 @@ Cách làm: lưu JSON mới vào `app/src/test/resources/` (nhớ xoá thông ti
 - Cắt video không nén lại, nên điểm đầu chỉ dừng được ở khung hình gốc (keyframe), thường cách nhau vài giây.
 - Âm thanh tách từ video là M4A, không phải MP3: app chép nguyên luồng AAC gốc, không nén lại. Nhạc của bài ảnh TikTok giữ đúng định dạng gốc, thường là MP3.
 - Nội dung riêng tư chỉ mở được khi tài khoản đang đăng nhập vốn được phép xem, ví dụ bạn đang theo dõi tài khoản đó. App không vượt qua giới hạn này.
+
+## Bản iPhone
+
+Mã nằm trong `ios/`, có số phiên bản riêng (`MARKETING_VERSION` trong `ios/project.yml`). Windows không build được, nên `.github/workflows/ios.yml` làm trên máy Mac của GitHub: chạy test, mở từng màn hình trên iPhone mô phỏng và chụp lại, rồi đóng `SaveGram.ipa`.
+
+- Đẩy lên `main` thì IPA thay file cũ trong bản phát hành `ios`. Bản này không bao giờ được đánh dấu *latest*, vì app Android tìm bản cập nhật ở đó.
+- Trước khi phát hành: tăng `MARKETING_VERSION` và sửa `ios/NOTES.md`, app hiện nội dung này khi báo bản mới.
+- Phần đọc trang ở `ios/App/Core/*Parser.swift` giống các parser Kotlin. Nền tảng đổi trang thì phải sửa cả hai bên; hai bộ test dùng chung dữ liệu mẫu trong `app/src/test/resources`.
+
+Khác với Android: không có yt-dlp dự phòng; không có video VP9 của Facebook (iPhone không phát được); chưa có cắt video, dọn nhanh, nhìn lại và thùng rác; giao diện chỉ có tiếng Việt; lúc nào kiểm tra trang ghim trong nền là do iOS quyết định.
 
 ## GitHub Actions
 

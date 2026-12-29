@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches-ignore: ['publish/**']
+    paths-ignore: ['ios/**', '.github/workflows/ios.yml']
   pull_request:
   workflow_dispatch:
 

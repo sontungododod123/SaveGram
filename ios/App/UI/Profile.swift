@@ -1,0 +1,306 @@
+import SwiftUI
+import UserNotifications
+
+struct Filter: Equatable {
+    var type: MediaType?
+    var unsaved = false
+    var oldestFirst = false
+    /// The posts most people watched or liked come first.
+    var popular = false
+    /// Has to be in the caption; accents and capitals make no difference.
+    var text = ""
+    var on: Bool { type != nil || unsaved || !text.isEmpty }
+
+    func apply(_ posts: [MediaPost], saved: Set<String>) -> [MediaPost] {
+        let words = text.trimmingCharacters(in: .whitespaces).plain
+        let fitting = posts.filter { post in
+            (type == nil || post.items.contains { $0.type == type || $0.index < 0 }) && (!unsaved || !post.saved(in: saved)) && (words.isEmpty || post.caption.plain.has(words))
+        }
+        if popular { return fitting.stable { $0.popularity > $1.popularity } }
+        // Lists come newest first. Facebook leaves the dates out, and then turning the list round is what helps.
+        return oldestFirst ? Array(fitting.reversed()).stable { $0.takenAt < $1.takenAt } : fitting.stable { $0.takenAt > $1.takenAt }
+    }
+}
+
+extension Array {
+    /// Sorted, with equal ones left in their order.
+    func stable(_ before: (Element, Element) -> Bool) -> [Element] {
+        enumerated().sorted { before($0.element, $1.element) || (!before($1.element, $0.element) && $0.offset < $1.offset) }.map(\.element)
+    }
+}
+
+@MainActor @Observable final class ProfileModel {
+    struct Listing { var posts: [MediaPost] = []; var cursor: String?; var started = false; var loading = false; var error: AppError? }
+    let platform: Platform, username: String
+    private(set) var profile: Profile?
+    private(set) var error: AppError?
+    private(set) var lists: [ProfileTab: Listing] = [:]
+    private(set) var highlights: [Highlight] = []
+    /// Ids of what was not there when this pinned page was opened the last time.
+    private(set) var fresh = Set<String>()
+    private(set) var freshStories = Set<String>()
+    private(set) var visible: [MediaPost] = []
+    /// Loading every remaining page before a "download all".
+    private(set) var scanning = false
+    var tab = ProfileTab.posts { didSet { if tab != oldValue { stopScan(); selected = []; selecting = false; relist(); if !list.started { more() } } } }
+    var filter = Filter() { didSet { relist() } }
+    var selecting = false
+    var selected = Set<String>()
+    var plan: Plan?
+
+    @ObservationIgnored private let hub: Hub
+    @ObservationIgnored private var scan: Task<Void, Never>?
+    /// Goes up with every refresh; answers from before that would end up in the wrong place.
+    @ObservationIgnored private var round = 0
+
+    init(_ platform: Platform, _ username: String, _ hub: Hub) { (self.platform, self.username, self.hub) = (platform, username, hub) }
+
+    var list: Listing { lists[tab] ?? Listing() }
+
+    func refresh() async {
+        round += 1
+        let mine = round
+        (error, lists, highlights, visible) = (nil, [:], [], [])
+        do {
+            let found = try await hub.media.of(platform).profile(username) { [weak self] glimpse in if self?.round == mine { self?.profile = glimpse } }
+            guard mine == round else { return }
+            profile = found
+            if found.isPrivate { error = AppError(.PRIVATE) } else { _ = await load(tab) }
+        } catch { if mine == round { self.error = AppError.of(error) } }
+    }
+
+    func more() { Task { _ = await load(tab) } }
+
+    /// Loads one more page of `tab`; false when there was nothing to load or it failed.
+    private func load(_ tab: ProfileTab) async -> Bool {
+        let list = lists[tab] ?? Listing(), mine = round
+        guard let profile, !profile.isPrivate, !list.loading, !(list.started && list.error == nil && list.cursor == nil) else { return false }
+        lists[tab, default: Listing()].loading = true
+        lists[tab]?.started = true
+        lists[tab]?.error = nil
+        do {
+            let extractor = hub.media.of(platform)
+            if tab == .highlights {
+                let found = try await extractor.highlights(profile)
+                guard mine == round else { return false }
+                highlights = found
+            } else {
+                let page = try await extractor.page(profile, tab, list.cursor)
+                guard mine == round else { return false }
+                if tab == .posts, list.cursor == nil { fresh.formUnion(hub.pages.visit(username, profile, page.posts)) }
+                if tab == .story { freshStories.formUnion(hub.pages.visitStories(platform, username, page.posts)) }
+                lists[tab]?.posts = (list.posts + page.posts).unique(\.id)
+                lists[tab]?.cursor = page.next
+            }
+            lists[tab]?.loading = false
+            relist()
+            return true
+        } catch {
+            guard mine == round else { return false }
+            lists[tab]?.loading = false
+            lists[tab]?.error = AppError.of(error)
+            return false
+        }
+    }
+
+    private func relist() {
+        // Stories have no caption and are all from today. What was chosen for the posts would hide them.
+        let filter = tab == .story ? Filter(type: filter.type, unsaved: filter.unsaved, oldestFirst: filter.oldestFirst) : filter
+        visible = filter.apply(list.posts, saved: hub.downloads.saved)
+    }
+
+    func toggle(_ post: MediaPost) { if selected.remove(post.id) == nil { selected.insert(post.id) } }
+    func selectAll() { selected = selected.count == visible.count ? [] : Set(visible.map(\.id)) }
+    func selectFresh() { tab = .posts; filter = Filter(); selecting = true; selected = Set(visible.map(\.id)).intersection(fresh) }
+
+    func planSelected() { plan = hub.downloads.plan(list.posts.filter { selected.contains($0.id) }, type: filter.type) }
+
+    /// Walks down the page at a polite pace until there are `limit` posts, then asks for confirmation.
+    func planAll(_ limit: Int = .max) {
+        scan = Task {
+            let tab = tab
+            scanning = true
+            while lists[tab]?.loading == true, !Task.isCancelled { try? await Task.sleep(for: .seconds(0.2)) }
+            while !Task.isCancelled, visible.count < limit, await load(tab) {}
+            scanning = false
+            guard !Task.isCancelled else { return }
+            offer(limit)
+        }
+    }
+    func stopAndOffer() { stopScan(); if !visible.isEmpty { offer() } }
+    private func stopScan() { scan?.cancel(); scan = nil; scanning = false }
+    /// The newest, whichever way round they are shown. Of the most popular ones, those.
+    private func offer(_ limit: Int = .max) {
+        let posts = filter.oldestFirst && !filter.popular ? visible.suffix(limit) : visible.prefix(limit)
+        plan = hub.downloads.plan(Array(posts), type: filter.type)
+    }
+
+    func avatar() async -> Result<Int, AppError> {
+        guard let profile else { return .success(0) }
+        do {
+            guard let item = try await hub.media.of(platform).avatar(profile), let best = item.variants.first else { throw AppError(.PARSE) }
+            // The same person may have a new picture, so it is saved again.
+            return .success(hub.downloads.enqueue([DownloadTask(item, best)], replacing: [item.key]))
+        } catch { return .failure(AppError.of(error) ?? AppError(.UNKNOWN)) }
+    }
+}
+
+struct ProfileView: View {
+    let platform: Platform, username: String
+    @State private var model: ProfileModel
+    @State private var searching = false
+    @State private var high = true
+    @Environment(Router.self) private var router
+    @Environment(Pages.self) private var pages
+
+    init(platform: Platform, username: String) {
+        (self.platform, self.username) = (platform, username)
+        _model = State(initialValue: ProfileModel(platform, username, .shared))
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                header.tellsTop($high)
+                if let error = model.error { Problem(error: error, platform: platform) { Task { await model.refresh() } } } else if model.profile != nil { tabs; content } else { ProgressView().controlSize(.large).frame(minHeight: 260) }
+            }
+        }
+        .refreshable { await model.refresh() }
+        .toolbar { toolbar }.coloredTop(high).navigationBarTitleDisplayMode(.inline)
+        .toolbar(model.selecting ? .hidden : .automatic, for: .tabBar)
+        .safeAreaInset(edge: .bottom) { if model.selecting { selection } else if model.scanning { scanning } }
+        .sheet(item: Bindable(model).plan) { plan in PlanSheet(plan: plan) { model.selecting = false; model.selected = [] } }
+        .task(id: router.logins) { if model.profile == nil || model.error != nil || model.list.error != nil { await model.refresh() } }
+        .animation(.easeOut(duration: 0.2), value: model.selecting)
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            if model.selecting { Button("Xong") { model.selecting = false; model.selected = [] }.tint(high ? .white : nil) } else {
+                Menu {
+                    if model.tab != .highlights {
+                        Button("Tải tất cả", systemImage: "square.and.arrow.down.on.square") { model.planAll() }
+                        if model.tab != .story { Button("Tải 30 bài mới nhất", systemImage: "30.square") { model.planAll(30) } }
+                        Button("Chọn từng bài", systemImage: "checkmark.circle") { model.selecting = true }
+                    }
+                    if let url = URL(string: platform == .TIKTOK ? "\(platform.home)@\(username)" : platform.home + username) { ShareLink(item: url) { Label("Chia sẻ trang", systemImage: "square.and.arrow.up") } }
+                } label: { Image(systemName: "ellipsis") }.tint(high ? .white : nil).accessibilityLabel("Thêm").accessibilityIdentifier("more")
+            }
+        }
+    }
+
+    private var header: some View {
+        let profile = model.profile, pinned = pages.page(platform, username) != nil
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 16) {
+                Remote(address: profile?.avatar, side: 300).frame(width: 88, height: 88).clipShape(.circle).overlay { Circle().stroke(.white, lineWidth: 3) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(profile.map { $0.name.isEmpty ? "@" + $0.username : $0.name } ?? "@" + username).font(.title2.weight(.heavy)).lineLimit(2)
+                    Label("@" + (profile?.username ?? username), systemImage: platform.symbol).font(.subheadline).opacity(0.9).lineLimit(1)
+                }
+            }
+            if let profile {
+                HStack(spacing: 26) {
+                    ForEach([(profile.posts, "Bài viết"), (profile.followers, "Người theo dõi"), (profile.following, "Đang theo dõi")].filter { $0.0 >= 0 }, id: \.1) { value, label in
+                        VStack(alignment: .leading, spacing: 1) { Text(value >= 100_000 ? Say.short(value) : Say.number(value)).font(.headline).monospacedDigit(); Text(label).font(.caption).opacity(0.85) }.accessibilityElement(children: .combine)
+                    }
+                }
+                if !profile.bio.isEmpty { Text(profile.bio).font(.subheadline).lineLimit(5) }
+                HStack(spacing: 10) {
+                    FieldButton(title: pinned ? "Đã ghim" : "Ghim", symbol: pinned ? "checkmark" : "pin.fill") { pin(profile, pinned) }.sensoryFeedback(.impact, trigger: pinned)
+                    FieldButton(title: "Ảnh đại diện", symbol: "arrow.down") {
+                        Task { switch await model.avatar() { case .success(let count): router.queued(count); case .failure(let error): router.say(error.kind.text, "exclamationmark.triangle.fill", bad: true) } }
+                    }
+                }
+            }
+        }
+        .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24).background { FieldBackground(field: platform.field) }
+    }
+
+    private func pin(_ profile: Profile, _ pinned: Bool) {
+        if pinned { return pages.unpin(platform, username) }
+        let posts = model.lists[.posts].flatMap { $0.started && !$0.posts.isEmpty ? $0.posts : nil }
+        guard pages.pin(username, profile, posts) else { return router.say("Đã đủ \(PinnedPage.max) trang. Hãy bỏ ghim bớt.", "pin.slash.fill", bad: true) }
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) }
+    }
+
+    private var tabs: some View {
+        VStack(spacing: 12) {
+            if platform.tabs.count > 1 {
+                Picker("Mục", selection: Bindable(model).tab) { ForEach(platform.tabs, id: \.self) { Text(label($0)).tag($0) } }.pickerStyle(.segmented).padding(.horizontal, 16)
+            }
+            if !model.fresh.isEmpty, !model.selecting, model.tab == .posts {
+                Button { model.selectFresh() } label: {
+                    HStack { Text("\(model.fresh.count) bài mới từ lần trước"); Spacer(); Text("Chọn").fontWeight(.bold) }.font(.subheadline.weight(.semibold)).foregroundStyle(Paint.onNews)
+                        .padding(.horizontal, 20).frame(minHeight: 50).background(Paint.news, in: .capsule)
+                }
+                .buttonStyle(Press()).padding(.horizontal, 16)
+            }
+            if model.tab != .highlights { filters }
+        }
+        .padding(.top, 16).padding(.bottom, 8)
+    }
+
+    private func label(_ tab: ProfileTab) -> String {
+        switch tab { case .posts: platform == .FACEBOOK ? "Ảnh" : "Bài viết"; case .reels: platform == .FACEBOOK ? "Video" : "Reels"; case .story: "Story"; case .highlights: "Highlight" }
+    }
+
+    @ViewBuilder private var filters: some View {
+        @Bindable var model = model
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if model.tab != .story { Chip(title: "Tìm", symbol: "magnifyingglass", on: searching) { withAnimation { searching.toggle(); if !searching { model.filter.text = "" } } } }
+                if model.tab != .reels {
+                    Chip(title: "Ảnh", symbol: "photo", on: model.filter.type == .IMAGE) { model.filter.type = model.filter.type == .IMAGE ? nil : .IMAGE }
+                    Chip(title: "Video", symbol: "video.fill", on: model.filter.type == .VIDEO) { model.filter.type = model.filter.type == .VIDEO ? nil : .VIDEO }
+                }
+                Chip(title: "Chưa tải", symbol: "arrow.down.circle", on: model.filter.unsaved) { model.filter.unsaved.toggle() }
+                Chip(title: "Cũ trước", symbol: "arrow.up.arrow.down", on: model.filter.oldestFirst) { model.filter.oldestFirst.toggle(); model.filter.popular = false }
+                if model.list.posts.contains(where: { $0.popularity > 0 }) { Chip(title: "Nổi bật", symbol: "flame.fill", on: model.filter.popular) { model.filter.popular.toggle(); model.filter.oldestFirst = false } }
+            }
+            .padding(.horizontal, 16)
+        }
+        if searching { TextField("Tìm trong caption", text: $model.filter.text).textFieldStyle(.plain).autocorrectionDisabled().padding(.horizontal, 18).frame(minHeight: 46).background(Paint.quiet, in: .capsule).padding(.horizontal, 16) }
+    }
+
+    @ViewBuilder private var content: some View {
+        let list = model.list
+        if model.tab == .highlights {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 20) {
+                ForEach(model.highlights) { one in
+                    Button { router.push(.highlight(platform, one)) } label: {
+                        VStack(spacing: 8) { Avatar(address: one.cover, platform: platform, size: 84); Text(one.title.isEmpty ? "Highlight" : one.title).font(.footnote.weight(.medium)).lineLimit(1) }
+                    }
+                    .buttonStyle(Press())
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 12)
+        } else {
+            Grid3(posts: model.visible, story: model.tab == .story, fresh: model.fresh.union(model.freshStories), selecting: model.selecting, selected: model.selected,
+                  onToggle: model.toggle, onHold: { model.selecting = true; model.selected = [$0.id] }, onEnd: { if !model.scanning { model.more() } })
+        }
+        if let error = list.error { Problem(error: error, platform: platform) { model.more() } }
+        else if list.loading { ProgressView().padding(30) }
+        else if list.started, list.cursor == nil, model.tab == .highlights ? model.highlights.isEmpty : model.visible.isEmpty {
+            ContentUnavailableView(model.filter.on ? "Không có bài nào khớp" : model.tab == .story ? "Chưa có story nào" : "Chưa có gì ở đây", systemImage: model.filter.on ? "line.3.horizontal.decrease.circle" : "tray").padding(.top, 20)
+        } else if list.started, list.cursor != nil, model.visible.count < 9 { Button("Xem thêm") { model.more() }.buttonStyle(.bordered).buttonBorderShape(.capsule).padding(24) }
+    }
+
+    private var selection: some View {
+        HStack(spacing: 10) {
+            Button(model.selected.count == model.visible.count ? "Bỏ chọn" : "Tất cả") { model.selectAll() }.font(.headline).padding(.horizontal, 20).frame(minHeight: 52).background(Paint.quiet, in: .capsule).buttonStyle(Press())
+            BigButton(title: model.selected.isEmpty ? "Chưa chọn bài nào" : "Tải \(model.selected.count) bài", symbol: "arrow.down") { model.planSelected() }.disabled(model.selected.isEmpty).opacity(model.selected.isEmpty ? 0.5 : 1)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
+    }
+
+    private var scanning: some View {
+        HStack(spacing: 14) {
+            ProgressView()
+            VStack(alignment: .leading) { Text("Đã thấy \(model.visible.count) bài").font(.headline).monospacedDigit().contentTransition(.numericText()); Text("Lướt chậm để không bị giới hạn").font(.caption).foregroundStyle(.secondary) }
+            Spacer()
+            Button("Dừng và tải") { model.stopAndOffer() }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        }
+        .padding(16).glass(.rect(cornerRadius: 26)).padding(.horizontal, 12).padding(.bottom, 8)
+    }
+}

@@ -1,0 +1,280 @@
+import AVFoundation
+import SwiftUI
+
+/// Posts in full, one file per page. Stories go on by themselves.
+struct PostPager: View {
+    let shown: Router.Shown
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(Router.self) private var router
+    @Environment(Downloads.self) private var downloads
+    @State private var posts: [MediaPost] = []
+    @State private var at: String?
+    @State private var problems: [String: AppError] = [:]
+    @State private var pull: CGFloat = 0
+    @State private var bare = false
+    @State private var paused = false
+    @State private var muted = false
+    /// How far the current story is, 0 to 1.
+    @State private var told = 0.0
+
+    /// From 1 down to `1 - most` as the page is pulled away.
+    private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, abs(Double(pull)) / distance) }
+
+    private struct Frame: Identifiable { var post: MediaPost; var item: MediaItem; var id: String { "\(post.platform.rawValue) \(post.id) \(max(0, item.index))" } }
+    private var frames: [Frame] { posts.flatMap { post in post.items.map { Frame(post: post, item: $0) } } }
+
+    var body: some View {
+        let frames = frames, current = frames.first { $0.id == at } ?? frames.first
+        ZStack {
+            Color.black.opacity(fade(500, 0.6)).ignoresSafeArea()
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(frames) { frame in
+                        page(frame, front: frame.id == current?.id).containerRelativeFrame([.horizontal, .vertical])
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea()
+            .offset(y: pull).scaleEffect(fade(2500, 0.15))
+            if !bare, let current { VStack(spacing: 0) { top(current, frames); Spacer(); bottom(current) }.opacity(fade(120, 1)) }
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { drag in
+            if abs(drag.translation.height) > abs(drag.translation.width) * 1.5 || pull != 0 { pull = max(0, drag.translation.height) }
+        }.onEnded { drag in
+            if pull > 120 || pull > 20 && drag.predictedEndTranslation.height > 400 { dismiss() } else { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { pull = 0 } }
+        })
+        .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear)
+        .onAppear {
+            guard posts.isEmpty else { return }
+            posts = shown.posts
+            at = self.frames.first { $0.post.id == shown.start }?.id
+            try? AVAudioSession.sharedInstance().setCategory(.playback)
+        }
+        .onChange(of: at) { told = 0; paused = false }
+        .task(id: at) { await complete(at) }
+        .task(id: "\(at ?? "") \(paused)") { await tell() }
+        .sensoryFeedback(.selection, trigger: at)
+    }
+
+    /// Lists name a post without its files. They are asked for once somebody looks at it.
+    private func complete(_ id: String?) async {
+        guard let frame = frames.first(where: { $0.id == id }), frame.item.index < 0 || frame.item.variants.isEmpty, let target = LinkParser.parse(frame.post.sourceURL) else { return }
+        guard (try? await Task.sleep(for: .seconds(0.35))) != nil else { return } // somebody swiping past does not want it
+        problems[frame.post.id] = nil
+        do {
+            guard let full = try await Hub.shared.media.extract(target).first(where: { $0.id == frame.post.id }) else { throw AppError(.DELETED) }
+            if let i = posts.firstIndex(where: { $0.id == full.id }) { posts[i] = full }
+        } catch { if let error = AppError.of(error) { problems[frame.post.id] = error } }
+    }
+
+    /// Five seconds for a picture; a video tells its end itself.
+    private func tell() async {
+        guard shown.story, !paused, let frame = frames.first(where: { $0.id == at }), frame.item.type == .IMAGE else { return }
+        while told < 1 {
+            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
+            told += 0.01
+        }
+        next(1)
+    }
+
+    private func next(_ step: Int) {
+        guard let i = frames.firstIndex(where: { $0.id == at }) else { return }
+        guard frames.indices.contains(i + step) else { if step > 0 { dismiss() }; return }
+        withAnimation(still ? nil : .easeInOut(duration: 0.25)) { at = frames[i + step].id }
+    }
+
+    @ViewBuilder private func page(_ frame: Frame, front: Bool) -> some View {
+        let item = frame.item, file = item.variants.first { $0.audioURL == nil && !$0.watermark } ?? item.variants.first
+        ZStack {
+            if item.type == .VIDEO, let file, let url = URL(string: file.url), front {
+                Remote(address: item.poster ?? item.thumbnail, side: 1200, fit: true)
+                Clip(url: url, paused: paused || pull > 0, muted: muted, loops: !shown.story) { told = $0 } onEnd: { if shown.story { next(1) } }
+            } else if item.type == .VIDEO || item.variants.isEmpty {
+                Remote(address: item.poster ?? item.thumbnail, side: 1200, fit: true)
+                if front, item.variants.isEmpty, problems[frame.post.id] == nil { ProgressView().controlSize(.large).tint(.white).padding(20).background(.ultraThinMaterial, in: .circle) }
+            } else {
+                // The one for the grid is there already; the large one lies over it once it has come.
+                Remote(address: item.thumbnail, side: 480, fit: true)
+                Zoom { Remote(address: big(item), side: 2600, fit: true) }
+            }
+            if let problem = problems[frame.post.id] { Problem(error: problem, platform: frame.post.platform) { Task { await complete(frame.id) } }.background(.ultraThinMaterial, in: .rect(cornerRadius: 28)).padding(24) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
+        .onTapGesture { place in
+            let width = UIScreen.main.bounds.width
+            if shown.story { place.x < width * 0.3 ? next(-1) : place.x > width * 0.7 ? next(1) : (paused.toggle()) }
+            else if item.type == .VIDEO { paused.toggle() } else { withAnimation(.easeOut(duration: 0.2)) { bare.toggle() } }
+        }
+        .accessibilityLabel(item.type == .VIDEO ? "Video của \(frame.post.username)" : "Ảnh của \(frame.post.username)")
+    }
+
+    /// Large enough for the screen; the original is only fetched to be saved.
+    private func big(_ item: MediaItem) -> String? { (item.variants.last { $0.width >= 1080 } ?? item.variants.first)?.url }
+
+    private func top(_ frame: Frame, _ frames: [Frame]) -> some View {
+        VStack(spacing: 10) {
+            if shown.story {
+                HStack(spacing: 4) {
+                    let index = frames.firstIndex { $0.id == frame.id } ?? 0
+                    ForEach(Array(frames.enumerated()), id: \.element.id) { i, _ in
+                        GeometryReader { area in
+                            Capsule().fill(.white.opacity(0.3)).overlay(alignment: .leading) { Capsule().fill(.white).frame(width: area.size.width * (i < index ? 1 : i == index ? told : 0)) }
+                        }
+                        .frame(height: 3)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            HStack(spacing: 12) {
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel("Đóng")
+                Button { dismiss(); router.push(.profile(frame.post.platform, frame.post.username)) } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("@" + frame.post.username).font(.headline).lineLimit(1)
+                        if frame.post.takenAt > 0 { Text(Say.ago(seconds: frame.post.takenAt)).font(.caption).opacity(0.8) }
+                    }
+                }
+                Spacer()
+                if frame.item.type == .VIDEO { Button { muted.toggle() } label: { Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel(muted ? "Bật tiếng" : "Tắt tiếng") }
+                menu(frame)
+            }
+        }
+        .foregroundStyle(.white).padding(.horizontal, 14).padding(.top, 6)
+        .background { LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom).padding(.bottom, -40).ignoresSafeArea() }
+    }
+
+    private func menu(_ frame: Frame) -> some View {
+        Menu {
+            if frame.item.variants.count > 1 {
+                Menu("Chọn kích cỡ", systemImage: "rectangle.compress.vertical") {
+                    ForEach(frame.item.variants, id: \.url) { size in
+                        Button("\(size.name ?? "Mặc định")\(size.size > 0 ? ", " + Say.size(size.size) : "")") { router.queued(downloads.enqueue([DownloadTask(frame.item, size)])) }
+                    }
+                }
+            }
+            if frame.item.type == .VIDEO { Button("Chỉ tải âm thanh", systemImage: "waveform") { router.queued(downloads.enqueue([DownloadTask(frame.item, frame.item.variants.first { $0.audioURL == nil } ?? frame.item.variants.first, extractAudio: true)])) } }
+            if let audio = frame.post.audio { Button("Tải nhạc của bài", systemImage: "music.note") { router.queued(downloads.enqueue([DownloadTask(audio, audio.variants.first)])) } }
+            if !frame.post.caption.isEmpty { Button("Chép caption", systemImage: "text.quote") { UIPasteboard.general.string = frame.post.caption; router.say("Đã chép caption") } }
+            Button("Chép link", systemImage: "link") { UIPasteboard.general.string = frame.post.sourceURL; router.say("Đã chép link") }
+            if let url = URL(string: frame.post.sourceURL) { Link(destination: url) { Label("Mở trong \(frame.post.platform.label)", systemImage: "arrow.up.forward.app") } }
+        } label: { Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel("Thêm")
+    }
+
+    private func bottom(_ frame: Frame) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !frame.post.caption.isEmpty { Text(frame.post.caption).font(.subheadline).lineLimit(3).foregroundStyle(.white) }
+            if frame.item.type == .VIDEO, !shown.story { ProgressView(value: min(1, max(0, told))).tint(.white).accessibilityHidden(true) }
+            HStack(spacing: 10) {
+                let here = downloads.saved.contains(frame.item.key)
+                BigButton(title: here ? "Đã tải" : frame.item.type == .VIDEO ? "Tải video" : "Tải ảnh", symbol: here ? "checkmark" : "arrow.down") { save([frame.item]) }
+                if frame.post.fileCount > 1 { BigButton(title: "Cả bài (\(frame.post.fileCount))", symbol: "square.stack") { save(frame.post.items) } }
+            }
+        }
+        .padding(.horizontal, 16).padding(.bottom, 8)
+        .background { LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom).padding(.top, -50).ignoresSafeArea() }
+    }
+
+    private func save(_ items: [MediaItem]) {
+        guard var post = posts.first(where: { $0.id == items.first?.postId }) else { return }
+        post.items = items
+        post.audio = nil
+        let plan = downloads.plan([post])
+        router.queued(downloads.begin(plan, again: true))
+    }
+}
+
+/// A video without controls of its own.
+struct Clip: UIViewRepresentable {
+    let url: URL
+    var paused = false
+    var muted = false
+    var loops = true
+    var onTime: (Double) -> Void = { _ in }
+    var onEnd: () -> Void = {}
+
+    final class Stage: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        let player = AVPlayer()
+        var url: URL?, clock: Any?, end: NSObjectProtocol?, loops = true
+        var onTime: (Double) -> Void = { _ in }, onEnd: () -> Void = {}
+
+        func show(_ url: URL) {
+            guard url != self.url else { return }
+            self.url = url
+            (layer as? AVPlayerLayer)?.player = player
+            (layer as? AVPlayerLayer)?.videoGravity = .resizeAspect
+            var headers = ["User-Agent": Http.userAgent]
+            headers["Referer"] = Http.referer(url)
+            headers["Cookie"] = Hub.shared.jar.headerForFile(url)
+            let item = AVPlayerItem(asset: url.isFileURL ? AVURLAsset(url: url) : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
+            player.replaceCurrentItem(with: item)
+            clock = clock ?? player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
+                guard let self, let length = player.currentItem?.duration.seconds, length.isFinite, length > 0 else { return }
+                onTime(time.seconds / length)
+            }
+            if let end { NotificationCenter.default.removeObserver(end) }
+            end = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                if loops { player.seek(to: .zero); player.play() }
+                onEnd()
+            }
+        }
+        func stop() {
+            player.pause()
+            if let clock { player.removeTimeObserver(clock) }
+            if let end { NotificationCenter.default.removeObserver(end) }
+            (clock, end) = (nil, nil)
+            player.replaceCurrentItem(with: nil)
+        }
+    }
+
+    func makeUIView(context: Context) -> Stage { let stage = Stage(); stage.isUserInteractionEnabled = false; return stage }
+    func updateUIView(_ stage: Stage, context: Context) {
+        (stage.loops, stage.onTime, stage.onEnd) = (loops, onTime, onEnd)
+        stage.show(url)
+        stage.player.isMuted = muted
+        if paused { stage.player.pause() } else if stage.player.timeControlStatus == .paused { stage.player.play() }
+    }
+    static func dismantleUIView(_ stage: Stage, coordinator: ()) { stage.stop() }
+}
+
+/// Lets two fingers or a double tap look closer.
+struct Zoom<Content: View>: UIViewRepresentable {
+    @ViewBuilder let content: Content
+
+    final class Holder: NSObject, UIScrollViewDelegate {
+        let host: UIHostingController<Content>
+        init(_ content: Content) { host = UIHostingController(rootView: content) }
+        func viewForZooming(in view: UIScrollView) -> UIView? { host.view }
+        @objc func twice(_ tap: UITapGestureRecognizer) {
+            guard let view = tap.view as? UIScrollView else { return }
+            if view.zoomScale > 1 { return view.setZoomScale(1, animated: true) }
+            let place = tap.location(in: host.view), size = CGSize(width: view.bounds.width / 2.5, height: view.bounds.height / 2.5)
+            view.zoom(to: CGRect(x: place.x - size.width / 2, y: place.y - size.height / 2, width: size.width, height: size.height), animated: true)
+        }
+        /// While nothing is enlarged, drags belong to the pages around this.
+        func scrollViewDidZoom(_ view: UIScrollView) { view.isScrollEnabled = view.zoomScale > 1.01 }
+    }
+
+    func makeCoordinator() -> Holder { Holder(content) }
+    func makeUIView(context: Context) -> UIScrollView {
+        let view = UIScrollView(), inner = context.coordinator.host.view!
+        view.delegate = context.coordinator
+        view.maximumZoomScale = 5
+        view.isScrollEnabled = false
+        view.showsVerticalScrollIndicator = false
+        view.showsHorizontalScrollIndicator = false
+        view.contentInsetAdjustmentBehavior = .never
+        view.backgroundColor = .clear
+        inner.backgroundColor = .clear
+        inner.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        inner.frame = view.bounds
+        view.addSubview(inner)
+        let twice = UITapGestureRecognizer(target: context.coordinator, action: #selector(Holder.twice))
+        twice.numberOfTapsRequired = 2
+        view.addGestureRecognizer(twice)
+        return view
+    }
+    func updateUIView(_ view: UIScrollView, context: Context) { context.coordinator.host.rootView = content }
+}
