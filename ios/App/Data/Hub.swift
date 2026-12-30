@@ -29,6 +29,8 @@ import UserNotifications
         pages = Pages(media, disk: Disk("pages.json"), told: Disk("changes.json"))
         downloads.onIdle = { [weak self] in Task { await self?.tellDone() } }
         downloads.onChange = { [weak self] in self.map { $0.island.show($0.downloads) } }
+        // Here and not on a screen: there is none when iOS wakes the app for files that have arrived.
+        Task { await downloads.start() }
     }
 
     func flush() { downloads.flush(); pages.flush() }

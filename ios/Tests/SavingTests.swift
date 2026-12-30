@@ -125,6 +125,19 @@ import XCTest
         do { _ = try await fetcher.fetch(URLRequest(url: URL(string: "https://raw.githubusercontent.com/sontungododod123/SaveGram/main/none")!), as: "none.part"); XCTFail("404 is no file") } catch { XCTAssertEqual((error as? HttpStatus)?.code, 404) }
     }
 
+    /// The queue of the app itself, which nobody but the app may start: from the tap to the video in Photos.
+    func testAppDownloadsByItself() async throws {
+        let downloads = Hub.shared.downloads, id = UUID().uuidString
+        var video = item(id, .VIDEO)
+        video.variants = [Variant(url: "https://raw.githubusercontent.com/sontungododod123/SaveGram/main/ios/Tests/film.mp4", width: 320, height: 240)]
+        XCTAssertEqual(downloads.begin(downloads.plan([MediaPost(platform: .INSTAGRAM, id: id, username: "nasa", sourceURL: "", items: [video])])), 1)
+        let end = Date.now + 120
+        while downloads.tasks.contains(where: { $0.mediaKey == video.key && [.QUEUED, .RUNNING].contains($0.status) }), .now < end { try await Task.sleep(for: .milliseconds(100)) }
+        let row = try XCTUnwrap(downloads.tasks.first { $0.mediaKey == video.key })
+        XCTAssertEqual(row.status, .DONE, "\(String(describing: row.error))")
+        XCTAssertEqual(PHAsset.fetchAssets(withLocalIdentifiers: [try XCTUnwrap(row.assetId)], options: nil).firstObject?.mediaType, .video)
+    }
+
     func testPauseAndRemove() async throws {
         let downloads = queue()
         downloads.enqueue([DownloadTask(item("a", .IMAGE), nil), DownloadTask(item("b", .VIDEO), nil)])

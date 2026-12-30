@@ -1,1 +1,1 @@
-Đủ tính năng như bản Android: thư viện theo trang và theo tháng, Lướt, Dọn nhanh, Nhìn lại, Lịch sử, cắt video, lưu khung hình, bỏ tiếng. Riêng iPhone có video thu nhỏ, AirPlay và nút Tải link đã chép trong Trung tâm điều khiển.
+Sửa lỗi file tải về cứ đứng ở "Đang chờ". Những file đang chờ sẵn sẽ tự tải tiếp khi bạn mở app.

@@ -61,6 +61,7 @@ import UserNotifications
         for file in Fetcher.files() where !open.contains(Int(file.lastPathComponent.before(".")) ?? -1) { try? FileManager.default.removeItem(at: file) }
         await fetcher.adopt()
         ready = true
+        AppLog.d("download", "queue started, \(open.count) open")
         monitor.pathUpdateHandler = { [weak self] path in
             let (online, wifi) = (path.status == .satisfied, !path.isExpensive)
             Task { @MainActor in
