@@ -16,6 +16,7 @@ import Observation
     @ObservationIgnored private var looks: [String: (posts: [MediaPost], stories: [MediaPost]?)] = [:]
     /// Until when nobody asks by itself who has a story, as that did not work.
     @ObservationIgnored private var trayRest = Date.distantPast
+    @ObservationIgnored private var stopped = false
 
     init(_ media: Media, disk: Disk<[PinnedPage]>, told: Disk<[PageChange]>) {
         (self.media, self.disk, self.told) = (media, disk, told)
@@ -64,6 +65,11 @@ import Observation
         return Set(old.newStories(stories).map(\.id))
     }
 
+    /// What is new on `page`, besides posts and stories also a new name, picture and so on.
+    func newOn(_ page: PinnedPage) -> Int { page.fresh + page.freshStories + changes.filter { !$0.seen && $0.kind != .POST && $0.kind != .STORY && page.isOf($0.platform, $0.username) }.count }
+    /// Ends a check after the page that is being looked at.
+    func stop() { stopped = true }
+
     func seeChanges() { for i in changes.indices { changes[i].seen = true }; told.save(changes) }
 
     /// Looks at the pages that were last checked before `before`, all of them if that is nil because somebody asked. Returns what went wrong.
@@ -77,6 +83,7 @@ import Observation
         let due = all.filter { only.contains($0.platform) && Date(ms: $0.checkedAt) < before ?? .distantFuture }.sorted { $0.checkedAt < $1.checkedAt }
         guard !due.isEmpty else { return nil }
         checking = (0, due.count)
+        stopped = false
         defer { checking = nil }
         changes.removeAll { Date(ms: $0.at) < .now - 60 * 86_400 }
         var problem: AppError?, tray: [String: Person]?
@@ -120,7 +127,7 @@ import Observation
     /// Of the Instagram pages in `heard` it is known already whether they have new stories.
     private func look(_ pages: [PinnedPage], _ stories: Bool, _ heard: Set<String>) async -> AppError? {
         var closed = Set<Platform>(), withoutAccount = Set<Platform>(), problem: AppError?
-        for (index, page) in pages.enumerated() where !closed.contains(page.platform) {
+        for (index, page) in pages.enumerated() where !closed.contains(page.platform) && !stopped {
             checking = (index, pages.count)
             let extractor = media.of(page.platform)
             do {
@@ -156,6 +163,7 @@ import Observation
         // Looked at since without the stories, it has to be asked for them again.
         let unknown = waiting.filter { page in looks[page.id].map { page.freshStories > 0 && $0.stories == nil } ?? true }
         checking = unknown.isEmpty ? nil : (0, unknown.count)
+        stopped = false
         let problem = unknown.isEmpty ? nil : await look(unknown, waiting.contains { $0.freshStories > 0 }, [])
         checking = nil
         return (all.flatMap { page in looks[page.id].map { page.new(in: $0.posts) + page.newStories($0.stories ?? []) } ?? [] }, problem)

@@ -39,7 +39,7 @@ private struct QueueRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("@" + task.username).font(.headline).lineLimit(1)
                 if task.status == .RUNNING { ProgressView(value: progress?.fraction ?? 0).animation(.easeOut(duration: 0.3), value: progress) }
-                Text(line).font(.footnote).foregroundStyle(task.status == .FAILED ? .red : .secondary).lineLimit(3)
+                Text(line).monospacedDigit().font(.footnote).foregroundStyle(task.status == .FAILED ? .red : .secondary).lineLimit(3)
             }
             Spacer(minLength: 0)
             let going = task.status == .RUNNING || task.status == .QUEUED
@@ -60,31 +60,23 @@ private struct QueueRow: View {
     }
 }
 
-/// What was different on the pinned pages.
+/// What was different on the pinned pages, day by day.
 struct ChangesView: View {
     @Environment(Pages.self) private var pages
     @Environment(Router.self) private var router
     @State private var unseen = Set<String>()
 
+    /// Posts or stories that were found in the same look are told together.
+    private struct Told: Identifiable { var changes: [PageChange]; var id: String { changes[0].id } }
+    private var told: [Told] {
+        pages.changes.grouped { change in "\(change.platform.rawValue) \(change.username.lowercased()) \(change.kind.rawValue) " + (change.kind == .POST || change.kind == .STORY ? "\(change.at)" : change.ref) }.map { Told(changes: $0.all) }
+    }
+
     var body: some View {
-        List(pages.changes) { change in
-            Button { router.push(.profile(change.platform, change.username)) } label: {
-                HStack(alignment: .top, spacing: 14) {
-                    ZStack(alignment: .bottomTrailing) {
-                        Remote(address: change.picture ?? pages.page(change.platform, change.username)?.avatarUrl, side: 200).frame(width: 54, height: 54).clipShape(.rect(cornerRadius: 12, style: .continuous))
-                        Image(systemName: change.platform.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(.white).frame(width: 20, height: 20).background(change.platform.field.base, in: .circle).offset(x: 5, y: 5)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("@\(change.username) ").font(.headline) + Text(title(change)).font(.subheadline)
-                        if !change.before.isEmpty { Text(change.before).font(.footnote).strikethrough().foregroundStyle(.tertiary).lineLimit(2) }
-                        if !change.after.isEmpty { Text(change.after).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
-                        Text(Say.ago(Date(ms: change.at))).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    if unseen.contains(change.id) { Circle().fill(Paint.news).frame(width: 10, height: 10).padding(.top, 6).accessibilityLabel("Chưa xem") }
-                }
+        List {
+            ForEach(told.grouped { Say.nearDay(Date(ms: $0.changes[0].at)) }, id: \.key) { day in
+                Section { ForEach(day.all) { entry($0) } } header: { Text(day.key).font(.headline).foregroundStyle(.primary) }
             }
-            .buttonStyle(.plain)
         }
         .listStyle(.plain).navigationTitle("Thông báo")
         .overlay { if pages.changes.isEmpty { ContentUnavailableView("Chưa có thay đổi nào", systemImage: "bell", description: Text("Ghim một trang, app sẽ báo ở đây khi trang đó có bài mới, story mới hoặc đổi thông tin.")) } }
@@ -92,16 +84,56 @@ struct ChangesView: View {
         .onAppear { unseen.formUnion(pages.changes.filter { !$0.seen }.map(\.id)); pages.seeChanges() }
         .onChange(of: pages.unseen) { _, now in if now > 0 { unseen.formUnion(pages.changes.filter { !$0.seen }.map(\.id)); pages.seeChanges() } }
     }
-    private func title(_ change: PageChange) -> String {
-        switch change.kind {
-        case .POST: "có bài mới"
-        case .STORY: "có story mới"
-        case .HIGHLIGHT: "có highlight mới"
-        case .HIGHLIGHT_TITLE: "đổi tên một highlight"
-        case .CAPTION: "sửa caption"
-        case .BIO: "đổi tiểu sử"
-        case .NAME: "đổi tên hiển thị"
-        case .PICTURE: "đổi ảnh đại diện"
+
+    private func entry(_ told: Told) -> some View {
+        let change = told.changes[0]
+        return Button { router.push(.profile(change.platform, change.username)) } label: {
+            HStack(alignment: .top, spacing: 14) {
+                Avatar(address: pages.page(change.platform, change.username)?.avatarUrl, platform: change.platform, size: 50, ring: nil)
+                    .overlay(alignment: .bottomTrailing) { Image(systemName: change.kind.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 22, height: 22).background(change.platform.field.base, in: .circle).overlay { Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2) }.offset(x: 4, y: 4) }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline) { Text("@" + change.username).font(.headline).lineLimit(1); Spacer(minLength: 8); Text(Say.ago(Date(ms: change.at))).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    let words = change.kind.words(told.changes.count)
+                    Text(words.prefix(1).uppercased() + words.dropFirst()).font(.subheadline)
+                    details(told)
+                }
+                if told.changes.contains(where: { unseen.contains($0.id) }) { Circle().fill(Paint.news).frame(width: 10, height: 10).padding(.top, 6).accessibilityLabel("Chưa xem") }
+            }
+            .padding(.vertical, 4)
         }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func details(_ told: Told) -> some View {
+        let change = told.changes[0]
+        switch change.kind {
+        case .POST: HStack(spacing: 4) { ForEach(told.changes.prefix(4)) { one in Remote(address: one.picture, side: 300).frame(width: 60, height: 78).clipShape(.rect(cornerRadius: 10, style: .continuous)) } }.padding(.top, 4)
+        case .STORY: EmptyView()
+        case .PICTURE: Remote(address: change.picture, side: 300).frame(width: 90, height: 90).clipShape(.circle).padding(.top, 4)
+        case .HIGHLIGHT: Text(change.after).font(.footnote.weight(.semibold))
+        default:
+            let words = difference(change.before, change.after)
+            VStack(alignment: .leading, spacing: 4) {
+                Self.marked(words.gone, gone: true).font(.footnote).foregroundStyle(.secondary).lineLimit(5)
+                Self.marked(words.come, gone: false).font(.subheadline).lineLimit(8)
+            }
+            .padding(.top, 2)
+        }
+    }
+    /// The words that make the difference stand out.
+    private static func marked(_ words: [(word: String, new: Bool)], gone: Bool) -> Text {
+        var text = AttributedString()
+        for (i, one) in words.enumerated() {
+            var part = AttributedString(one.word)
+            if one.new { if gone { part.strikethroughStyle = Text.LineStyle.single; part.foregroundColor = Color.red } else { part.font = Font.subheadline.bold(); part.foregroundColor = Paint.good } }
+            text += (i > 0 ? AttributedString(" ") : AttributedString()) + part
+        }
+        return Text(text)
+    }
+}
+
+private extension ChangeKind {
+    var symbol: String {
+        switch self { case .POST: "square.grid.2x2.fill"; case .STORY: "circle.dashed"; case .HIGHLIGHT, .HIGHLIGHT_TITLE: "star.fill"; case .CAPTION, .BIO, .NAME: "pencil"; case .PICTURE: "person.fill" }
     }
 }

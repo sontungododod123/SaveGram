@@ -13,6 +13,28 @@ enum LinkTarget: Hashable {
     case handle(String)
 }
 
+extension LinkTarget {
+    var platform: Platform? {
+        switch self {
+        case .post(let p, _, _, _), .story(let p, _, _), .profile(let p, _), .shortLink(let p, _): p
+        case .highlight: .INSTAGRAM
+        case .handle: nil
+        }
+    }
+    /// Said while a link is being typed.
+    var words: String {
+        switch self {
+        case .post(let p, _, let name, _): name.map { "Bài của @\($0)" } ?? "Bài trên \(p.label)"
+        case .story(.FACEBOOK, _, _): "Story trên Facebook"
+        case .story(_, let name, _): "Story của @\(name)"
+        case .highlight: "Highlight trên Instagram"
+        case .profile(_, let name): "Trang của @\(name)"
+        case .shortLink(let p, _): "Link rút gọn của \(p.label)"
+        case .handle(let name): "Tìm trang @\(name)"
+        }
+    }
+}
+
 enum LinkParser {
     private static let link = Rx(#"(?<![A-Za-z0-9_.@-])(?:https?://)?(?:[A-Za-z0-9_-]+\.)*(?:tiktok\.com|instagram\.com|instagr\.am|facebook\.com|fb\.com|fb\.watch)/[^\s"'<>]+"#, .caseInsensitive)
     private static let handle = Rx("@?[A-Za-z0-9_][A-Za-z0-9._]{1,29}")

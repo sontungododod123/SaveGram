@@ -1,5 +1,6 @@
 import BackgroundTasks
 import Foundation
+import UIKit
 import UserNotifications
 
 /// Everything behind the screens, once.
@@ -26,10 +27,22 @@ import UserNotifications
         media = Media(Http(jar), web, gate, accounts, jar, settings)
         downloads = Downloads(media, settings, saver, fetcher, jar, disk: Disk("downloads.json"))
         pages = Pages(media, disk: Disk("pages.json"), told: Disk("changes.json"))
+        downloads.onIdle = { [weak self] in Task { await self?.tellDone() } }
         downloads.onChange = { [weak self] in self.map { $0.island.show($0.downloads) } }
     }
 
     func flush() { downloads.flush(); pages.flush() }
+
+    /// Files that were finished while nobody was looking.
+    private func tellDone() async {
+        let round = downloads.round
+        guard round.saved + round.failed > 0, UIApplication.shared.applicationState == .background else { return }
+        let content = UNMutableNotificationContent()
+        content.title = round.saved > 0 ? "Đã tải xong \(round.saved) file" : "Tải không thành công"
+        content.body = round.failed > 0 ? "\(round.failed) file bị lỗi, bấm để xem" : "Có trong album \(Saver.album) của app Ảnh"
+        content.userInfo = ["open": round.failed > 0 ? "queue" : "library"]
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "done", content: content, trigger: nil))
+    }
 
     // MARK: Looking at the pinned pages by itself
 

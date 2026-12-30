@@ -222,7 +222,17 @@ Mã nằm trong `ios/`, có số phiên bản riêng (`MARKETING_VERSION` trong 
 - Trước khi phát hành: tăng `MARKETING_VERSION` và sửa `ios/NOTES.md`, app hiện nội dung này khi báo bản mới.
 - Phần đọc trang ở `ios/App/Core/*Parser.swift` giống các parser Kotlin. Nền tảng đổi trang thì phải sửa cả hai bên; hai bộ test dùng chung dữ liệu mẫu trong `app/src/test/resources`.
 
-Khác với Android: không có yt-dlp dự phòng; không có video VP9 của Facebook (iPhone không phát được); chưa có cắt video, dọn nhanh, nhìn lại và thùng rác; giao diện chỉ có tiếng Việt; lúc nào kiểm tra trang ghim trong nền là do iOS quyết định.
+Các tính năng giống bản Android. Riêng iPhone có thêm: video chạy tiếp trong cửa sổ nhỏ (PiP), AirPlay, tiến độ tải trên Dynamic Island, nút **Tải link đã chép** trong Trung tâm điều khiển (iOS 18), Phím tắt và khi giữ biểu tượng app.
+
+Những chỗ iOS không cho làm như Android:
+
+- App không xem được mục Đã xoá gần đây. File xoá nhầm lấy lại trong app Ảnh, giữ 30 ngày.
+- Không đặt được hình nền, không lấy được màu theo hình nền, không có đoạn hoạt hình khi tắt app.
+- App không tự cập nhật được, chỉ báo khi có bản mới.
+- Không có yt-dlp dự phòng, và không có video VP9 của Facebook vì iPhone không phát được.
+- Lúc nào kiểm tra trang ghim trong nền là do iOS quyết định.
+
+Giao diện iPhone chỉ có tiếng Việt.
 
 ## GitHub Actions
 

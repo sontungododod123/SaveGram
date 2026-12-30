@@ -50,8 +50,24 @@ import SwiftUI
         do {
             let all = try await media.instagram.stories(person.username)
             guard let first = all.first else { throw AppError(.DELETED) }
-            router.viewer = .init(posts: all, start: (all.first { $0.takenAt > person.watchedAt } ?? first).id, story: true)
+            let seen = Watched.shared.until(person)
+            _ = Hub.shared.pages.visitStories(.INSTAGRAM, person.username, all)
+            router.viewer = .init(posts: all, start: (all.first { $0.takenAt > seen } ?? first).id, story: true, after: Array((tray ?? []).drop { $0.id != person.id }.dropFirst()))
         } catch { if let error = AppError.of(error) { router.say(error.kind.text, "exclamationmark.triangle.fill", bad: true) } }
+    }
+}
+
+/// Whose stories were watched in the app, and up to when. Instagram is not told, so its own mark stays behind.
+@MainActor @Observable final class Watched {
+    static let shared = Watched()
+    private var last = (UserDefaults.standard.dictionary(forKey: "watched") as? [String: Int]) ?? [:]
+    func until(_ person: Person) -> Int { max(person.watchedAt, last[person.username.lowercased()] ?? 0) }
+    func mark(_ username: String, _ takenAt: Int) {
+        let name = username.lowercased(), old = Int(Date.now.timeIntervalSince1970) - 2 * 86_400
+        guard takenAt > max(last[name] ?? 0, old) else { return }
+        last = last.filter { $0.value > old }
+        last[name] = takenAt
+        UserDefaults.standard.set(last, forKey: "watched")
     }
 }
 
@@ -60,6 +76,9 @@ struct InstagramView: View {
     @Environment(Router.self) private var router
     @State private var model = InstagramModel()
     @State private var high = true
+    /// The post in the middle of the screen.
+    @State private var middle: String?
+    @Environment(Downloads.self) private var downloads
 
     var body: some View {
         let account = accounts.active(.INSTAGRAM)
@@ -68,16 +87,21 @@ struct InstagramView: View {
                 if let account { header(account).tellsTop($high) } else { welcome.tellsTop($high) }
                 if let error = model.trayError { Problem(error: error, platform: .INSTAGRAM) { Task { await model.refresh() } } }
                 if account != nil, model.trayError?.kind != .RATE_LIMITED {
-                    ForEach(model.posts) { post in PostCard(post: post, all: model.posts).onAppear { if post.id == model.posts.suffix(3).first?.id { Task { await model.more() } } } }
+                    ForEach(model.posts) { post in PostCard(post: post, all: model.posts, feed: true, plays: post.id == middle && mayPlay).id(post.id).onAppear { if post.id == model.posts.suffix(3).first?.id { Task { await model.more() } } } }
                     if let error = model.feedError { Problem(error: error, platform: .INSTAGRAM) { Task { await model.retry() } } } else if model.loading { ProgressView().controlSize(.large).padding(30) }
+                    else if model.ended, !model.posts.isEmpty { VStack(spacing: 12) { Text("Bạn đã xem hết").font(.headline); Button("Tải lại bảng tin") { Task { await model.refresh() } }.buttonStyle(.bordered).buttonBorderShape(.capsule) }.padding(24) }
                 }
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, 24).scrollTargetLayout()
         }
+        .scrollPosition(id: $middle, anchor: .center)
         .refreshable { await model.refresh() }
         .coloredTop(high)
         .task(id: "\(account?.id ?? "") \(router.logins)") { await model.start(account?.userId) }
     }
+
+    /// Videos start by themselves only where that costs nothing, and not under the viewer.
+    private var mayPlay: Bool { downloads.wifi && downloads.online && router.viewer == nil && router.tab == .instagram && !ProcessInfo.processInfo.isLowPowerModeEnabled }
 
     private func header(_ account: Account) -> some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -96,7 +120,7 @@ struct InstagramView: View {
                         ForEach(tray) { person in
                             Button { Task { await model.stories(person, router) } } label: {
                                 VStack(spacing: 6) {
-                                    Avatar(address: person.avatar, platform: .INSTAGRAM, size: 70, ring: person.storyAt > person.watchedAt).overlay { if model.opening == person.id { ProgressView().tint(.white).frame(width: 70, height: 70).background(.black.opacity(0.45), in: .circle) } }
+                                    Avatar(address: person.avatar, platform: .INSTAGRAM, size: 70, ring: person.storyAt > Watched.shared.until(person)).overlay { if model.opening == person.id { ProgressView().tint(.white).frame(width: 70, height: 70).background(.black.opacity(0.45), in: .circle) } }
                                     Text(person.username).font(.caption).lineLimit(1).frame(width: 80)
                                 }
                             }
@@ -131,6 +155,7 @@ struct PeopleView: View {
     @State private var text = ""
     @State private var error: AppError?
     @State private var loading = true
+    @Environment(Pages.self) private var pages
 
     var body: some View {
         List {
@@ -141,7 +166,10 @@ struct PeopleView: View {
                         VStack(alignment: .leading, spacing: 2) { Text(person.username).font(.headline); if !person.name.isEmpty { Text(person.name).font(.subheadline).foregroundStyle(.secondary) } }
                         Spacer()
                         if person.isPrivate { Image(systemName: "lock.fill").foregroundStyle(.tertiary).accessibilityLabel("Riêng tư") }
+                        let pinned = pages.page(.INSTAGRAM, person.username) != nil
+                        Button { pin(person, pinned) } label: { Image(systemName: pinned ? "pin.fill" : "pin").foregroundStyle(pinned ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(Press()).accessibilityLabel(pinned ? "Bỏ ghim \(person.username)" : "Ghim \(person.username)").sensoryFeedback(.impact, trigger: pinned)
                     }
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain).onAppear { if person.id == people.last?.id, next != nil, !loading, error == nil { Task { await load(next) } } }
             }
@@ -155,6 +183,12 @@ struct PeopleView: View {
             (people, next) = ([], nil)
             await load(nil)
         }
+    }
+
+    private func pin(_ person: Person, _ pinned: Bool) {
+        if pinned { return pages.unpin(.INSTAGRAM, person.username) }
+        let profile = Profile(platform: .INSTAGRAM, id: person.id, username: person.username, name: person.name, avatar: person.avatar, isPrivate: person.isPrivate)
+        if !pages.pin(person.username, profile, nil) { router.say("Đã đủ \(PinnedPage.max) trang. Hãy bỏ ghim bớt.", "pin.slash.fill", bad: true) }
     }
 
     private func load(_ cursor: String?) async {

@@ -4,7 +4,7 @@ import UIKit
 
 /// Puts finished files into Photos, in one album for all, and sound into the folder of the app.
 @MainActor final class Saver {
-    static let album = "SaveGram"
+    static var album: String { let name = Hub.shared.settings.now.folder.trimmingCharacters(in: .whitespacesAndNewlines); return name.isEmpty ? "SaveGram" : name }
 
     static func access() async -> PHAuthorizationStatus {
         let now = PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -12,8 +12,8 @@ import UIKit
     }
 
     /// Takes `file` along. Returns the name and where it is.
-    func publish(_ file: URL, _ kind: FileKind, _ task: DownloadTask, template: String) async throws -> (name: String, uri: String) {
-        let base = FileNamer.name(template, platform: task.platform, username: task.username, takenAt: task.takenAt, id: task.postId, index: task.itemIndex)
+    func publish(_ file: URL, _ kind: FileKind, _ task: DownloadTask, template: String, mark: String = "") async throws -> (name: String, uri: String) {
+        let base = FileNamer.name(template, platform: task.platform, username: task.username, takenAt: task.takenAt, id: task.postId, index: task.itemIndex) + mark
         // All files of a post are from the same second. One apart, Photos shows them in their order.
         let date = task.takenAt > 0 ? Date(timeIntervalSince1970: TimeInterval(task.takenAt - max(0, task.itemIndex))) : nil
         if task.type == .AUDIO { return try keep(file, base, kind.rawValue) }
@@ -56,6 +56,7 @@ import UIKit
     }
 
     private static func findAlbum() async throws -> PHAssetCollection? {
+        let album = Self.album
         func find() -> PHAssetCollection? {
             let options = PHFetchOptions()
             options.predicate = NSPredicate(format: "title = %@", album)
@@ -74,12 +75,28 @@ import UIKit
     static func sound(of video: AVAsset, to out: URL) async throws { try await export([(video, .audio)], .m4a, out) }
     static func silent(_ video: AVAsset, to out: URL) async throws { try await export([(video, .video)], .mp4, out) }
 
-    private static func export(_ parts: [(AVAsset, AVMediaType)], _ type: AVFileType, _ out: URL) async throws {
+    /// The part between two times. It begins exactly there: what a decoder needs from before comes along, marked as not to be shown.
+    static func cut(_ video: AVAsset, _ part: ClosedRange<Double>, to out: URL) async throws {
+        let sound = try await video.loadTracks(withMediaType: .audio).isEmpty ? [] : [(video, AVMediaType.audio)]
+        try await export([(video, .video)] + sound, .mp4, out, part: CMTimeRange(start: CMTime(seconds: part.lowerBound, preferredTimescale: 600), end: CMTime(seconds: part.upperBound, preferredTimescale: 600)))
+    }
+
+    /// What the video shows at a time, as a picture.
+    static func frame(of video: AVAsset, at seconds: Double, to out: URL) async throws {
+        let maker = AVAssetImageGenerator(asset: video)
+        maker.appliesPreferredTrackTransform = true
+        (maker.requestedTimeToleranceBefore, maker.requestedTimeToleranceAfter) = (CMTime(value: 1, timescale: 10), .zero)
+        guard let data = UIImage(cgImage: try await maker.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image).jpegData(compressionQuality: 0.95) else { throw AppError(.UNKNOWN) }
+        try data.write(to: out)
+    }
+
+    private static func export(_ parts: [(AVAsset, AVMediaType)], _ type: AVFileType, _ out: URL, part: CMTimeRange? = nil) async throws {
         let mix = AVMutableComposition()
         var length = CMTime.positiveInfinity
         for (asset, kind) in parts {
             guard let track = try await asset.loadTracks(withMediaType: kind).first else { throw AppError(kind == .audio ? .NO_AUDIO : .PARSE) }
-            let range = try await track.load(.timeRange)
+            var range = try await track.load(.timeRange)
+            if let part { range = range.intersection(part) }
             guard let copy = mix.addMutableTrack(withMediaType: kind, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw AppError(.UNKNOWN) }
             length = min(length, range.duration)
             try copy.insertTimeRange(CMTimeRange(start: range.start, duration: length), of: track, at: .zero)

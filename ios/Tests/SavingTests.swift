@@ -90,6 +90,18 @@ import XCTest
         try await Saver.join(film, sound, to: mixed)
         try await Saver.sound(of: AVURLAsset(url: mixed), to: out)
         XCTAssertEqual(FileKind.of(out, .AUDIO), .m4a)
+
+        // A part of it has both, is as long as was asked for, and can be looked at from its first moment on.
+        let part = folder().appending(path: "part.mp4"), shot = folder().appending(path: "shot.jpg"), quiet = folder().appending(path: "quiet.mp4")
+        try await Saver.cut(AVURLAsset(url: mixed), 0.3...0.8, to: part)
+        let length = try await AVURLAsset(url: part).load(.duration).seconds, tracks = try await AVURLAsset(url: part).load(.tracks).map(\.mediaType)
+        XCTAssertEqual(length, 0.5, accuracy: 0.1)
+        XCTAssertEqual(Set(tracks), [.video, .audio])
+        try await Saver.frame(of: AVURLAsset(url: part), at: 0, to: shot)
+        XCTAssertEqual(FileKind.of(shot, .IMAGE), .jpg)
+        try await Saver.silent(AVURLAsset(url: mixed), to: quiet)
+        let left = try await AVURLAsset(url: quiet).load(.tracks).map(\.mediaType)
+        XCTAssertEqual(left, [.video])
         do { try await Saver.sound(of: AVURLAsset(url: film), to: out); XCTFail("silent film has no sound") } catch { XCTAssertEqual((error as? AppError)?.kind, .NO_AUDIO) }
     }
 

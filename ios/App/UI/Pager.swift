@@ -17,6 +17,12 @@ struct PostPager: View {
     @State private var muted = false
     /// How far the current story is, 0 to 1.
     @State private var told = 0.0
+    /// A finger rests on the story.
+    @State private var held = false
+    /// Whose stories come next, and whether they are on their way. `hasty`: somebody waits for them.
+    @State private var after: [Person] = []
+    @State private var fetching = false
+    @State private var hasty = false
 
     /// From 1 down to `1 - most` as the page is pulled away.
     private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, abs(Double(pull)) / distance) }
@@ -30,15 +36,21 @@ struct PostPager: View {
             Color.black.opacity(fade(500, 0.6)).ignoresSafeArea()
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
-                    ForEach(frames) { frame in
+                    ForEach(Array(frames.enumerated()), id: \.element.id) { i, frame in
+                        // One person's stories turn over to the next one's like the sides of a cube.
+                        let begins = i > 0 && frames[i - 1].post.username != frame.post.username, ends = i + 1 < frames.count && frames[i + 1].post.username != frame.post.username
+                        let turns = shown.story && !still
                         page(frame, front: frame.id == current?.id).containerRelativeFrame([.horizontal, .vertical])
+                            .scrollTransition(.interactive, axis: .horizontal) { page, phase in
+                                page.rotation3DEffect(.degrees(turns && (phase.value > 0 ? begins : ends) ? phase.value * 70 : 0), axis: (x: 0, y: 1, z: 0), anchor: phase.value > 0 ? .leading : .trailing, perspective: 0.5)
+                            }
                     }
                 }
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea()
             .offset(y: pull).scaleEffect(fade(2500, 0.15))
-            if !bare, let current { VStack(spacing: 0) { top(current, frames); Spacer(); bottom(current) }.opacity(fade(120, 1)) }
+            if !bare, !held, let current { VStack(spacing: 0) { top(current, frames); Spacer(); bottom(current) }.opacity(fade(120, 1)) }
         }
         .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { drag in
             if abs(drag.translation.height) > abs(drag.translation.width) * 1.5 || pull != 0 { pull = max(0, drag.translation.height) }
@@ -48,13 +60,19 @@ struct PostPager: View {
         .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear)
         .onAppear {
             guard posts.isEmpty else { return }
-            posts = shown.posts
+            (posts, after) = (shown.posts, shown.after)
             at = self.frames.first { $0.post.id == shown.start }?.id
             try? AVAudioSession.sharedInstance().setCategory(.playback)
         }
         .onChange(of: at) { told = 0; paused = false }
+        .onChange(of: at, initial: true) {
+            guard shown.story, let frame = frames.first(where: { $0.id == at }) else { return }
+            Watched.shared.mark(frame.post.username, frame.post.takenAt)
+            if frame.post.username == posts.last?.username { fetchNext() }
+        }
         .task(id: at) { await complete(at) }
-        .task(id: "\(at ?? "") \(paused)") { await tell() }
+        .task(id: "\(at ?? "") \(paused) \(held)") { await tell() }
+        .animation(.easeOut(duration: 0.15), value: held)
         .sensoryFeedback(.selection, trigger: at)
     }
 
@@ -69,9 +87,27 @@ struct PostPager: View {
         } catch { if let error = AppError.of(error) { problems[frame.post.id] = error } }
     }
 
+    /// Instagram often sends the neighbours along, so this mostly costs no request.
+    private func fetchNext() {
+        guard !fetching, let person = after.first else { return }
+        fetching = true
+        Task {
+            var found: [MediaPost] = []
+            do { found = try await Hub.shared.media.instagram.stories(person.username); after.removeFirst() } catch {
+                // Whoever was told to stop does not go on with somebody else.
+                if let error = AppError.of(error), error.kind == .DELETED { after.removeFirst() } else { after = [] }
+            }
+            fetching = false
+            posts += found.filter { new in !posts.contains { $0.id == new.id } }
+            if found.isEmpty { return after.isEmpty ? (hasty ? dismiss() : ()) : fetchNext() }
+            _ = Hub.shared.pages.visitStories(.INSTAGRAM, person.username, found)
+            if hasty { hasty = false; next(1) }
+        }
+    }
+
     /// Five seconds for a picture; a video tells its end itself.
     private func tell() async {
-        guard shown.story, !paused, let frame = frames.first(where: { $0.id == at }), frame.item.type == .IMAGE else { return }
+        guard shown.story, !paused, !held, let frame = frames.first(where: { $0.id == at }), frame.item.type == .IMAGE else { return }
         while told < 1 {
             guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
             told += 0.01
@@ -81,7 +117,7 @@ struct PostPager: View {
 
     private func next(_ step: Int) {
         guard let i = frames.firstIndex(where: { $0.id == at }) else { return }
-        guard frames.indices.contains(i + step) else { if step > 0 { dismiss() }; return }
+        guard frames.indices.contains(i + step) else { if step > 0 { if fetching { hasty = true } else { dismiss() } }; return }
         withAnimation(still ? nil : .easeInOut(duration: 0.25)) { at = frames[i + step].id }
     }
 
@@ -90,25 +126,31 @@ struct PostPager: View {
         ZStack {
             if item.type == .VIDEO, let file, let url = URL(string: file.url), front {
                 Remote(address: item.poster ?? item.thumbnail, side: 1200, fit: true)
-                Clip(url: url, paused: paused || pull > 0, muted: muted, loops: !shown.story) { told = $0 } onEnd: { if shown.story { next(1) } }
+                Clip(url: url, paused: paused || held || pull > 0, muted: muted, loops: !shown.story) { told = $0 } onEnd: { if shown.story { next(1) } }
             } else if item.type == .VIDEO || item.variants.isEmpty {
                 Remote(address: item.poster ?? item.thumbnail, side: 1200, fit: true)
                 if front, item.variants.isEmpty, problems[frame.post.id] == nil { ProgressView().controlSize(.large).tint(.white).padding(20).background(.ultraThinMaterial, in: .circle) }
             } else {
                 // The one for the grid is there already; the large one lies over it once it has come.
                 Remote(address: item.thumbnail, side: 480, fit: true)
-                Zoom { Remote(address: big(item), side: 2600, fit: true) }
+                // Stories are tapped through fast, which must not be taken for the two taps that enlarge.
+                Zoom(onTap: hide) { Remote(address: big(item), side: 2600, fit: true) }.allowsHitTesting(!shown.story)
             }
             if let problem = problems[frame.post.id] { Problem(error: problem, platform: frame.post.platform) { Task { await complete(frame.id) } }.background(.ultraThinMaterial, in: .rect(cornerRadius: 28)).padding(24) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
         .onTapGesture { place in
+            guard !held else { return } // the lifted finger is no tap
             let width = UIScreen.main.bounds.width
             if shown.story { place.x < width * 0.3 ? next(-1) : place.x > width * 0.7 ? next(1) : (paused.toggle()) }
-            else if item.type == .VIDEO { paused.toggle() } else { withAnimation(.easeOut(duration: 0.2)) { bare.toggle() } }
+            else if item.type == .VIDEO { paused.toggle() }
         }
+        // Has to stay outside of the tap: further in it keeps every touch to itself.
+        .onHold { on in if shown.story { if on { held = true } else { Task { try? await Task.sleep(for: .seconds(0.12)); held = false } } } }
         .accessibilityLabel(item.type == .VIDEO ? "Video của \(frame.post.username)" : "Ảnh của \(frame.post.username)")
     }
+
+    private func hide() { withAnimation(.easeOut(duration: 0.2)) { bare.toggle() } }
 
     /// Large enough for the screen; the original is only fetched to be saved.
     private func big(_ item: MediaItem) -> String? { (item.variants.last { $0.width >= 1080 } ?? item.variants.first)?.url }
@@ -117,8 +159,8 @@ struct PostPager: View {
         VStack(spacing: 10) {
             if shown.story {
                 HStack(spacing: 4) {
-                    let index = frames.firstIndex { $0.id == frame.id } ?? 0
-                    ForEach(Array(frames.enumerated()), id: \.element.id) { i, _ in
+                    let mine = frames.filter { $0.post.username == frame.post.username }, index = mine.firstIndex { $0.id == frame.id } ?? 0
+                    ForEach(Array(mine.enumerated()), id: \.element.id) { i, _ in
                         GeometryReader { area in
                             Capsule().fill(.white.opacity(0.3)).overlay(alignment: .leading) { Capsule().fill(.white).frame(width: area.size.width * (i < index ? 1 : i == index ? told : 0)) }
                         }
@@ -146,18 +188,7 @@ struct PostPager: View {
 
     private func menu(_ frame: Frame) -> some View {
         Menu {
-            if frame.item.variants.count > 1 {
-                Menu("Chọn kích cỡ", systemImage: "rectangle.compress.vertical") {
-                    ForEach(frame.item.variants, id: \.url) { size in
-                        Button("\(size.name ?? "Mặc định")\(size.size > 0 ? ", " + Say.size(size.size) : "")") { router.queued(downloads.enqueue([DownloadTask(frame.item, size)])) }
-                    }
-                }
-            }
-            if frame.item.type == .VIDEO { Button("Chỉ tải âm thanh", systemImage: "waveform") { router.queued(downloads.enqueue([DownloadTask(frame.item, frame.item.variants.first { $0.audioURL == nil } ?? frame.item.variants.first, extractAudio: true)])) } }
-            if let audio = frame.post.audio { Button("Tải nhạc của bài", systemImage: "music.note") { router.queued(downloads.enqueue([DownloadTask(audio, audio.variants.first)])) } }
-            if !frame.post.caption.isEmpty { Button("Chép caption", systemImage: "text.quote") { UIPasteboard.general.string = frame.post.caption; router.say("Đã chép caption") } }
-            Button("Chép link", systemImage: "link") { UIPasteboard.general.string = frame.post.sourceURL; router.say("Đã chép link") }
-            if let url = URL(string: frame.post.sourceURL) { Link(destination: url) { Label("Mở trong \(frame.post.platform.label)", systemImage: "arrow.up.forward.app") } }
+            PostMenu(post: frame.post, item: frame.item)
         } label: { Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel("Thêm")
     }
 
@@ -239,13 +270,16 @@ struct Clip: UIViewRepresentable {
     static func dismantleUIView(_ stage: Stage, coordinator: ()) { stage.stop() }
 }
 
-/// Lets two fingers or a double tap look closer.
+/// Lets two fingers or a double tap look closer. It keeps touches from the views around it, so it tells about a single tap itself.
 struct Zoom<Content: View>: UIViewRepresentable {
+    let onTap: () -> Void
     @ViewBuilder let content: Content
 
     final class Holder: NSObject, UIScrollViewDelegate {
         let host: UIHostingController<Content>
-        init(_ content: Content) { host = UIHostingController(rootView: content) }
+        var onTap: () -> Void
+        init(_ content: Content, _ onTap: @escaping () -> Void) { (host, self.onTap) = (UIHostingController(rootView: content), onTap) }
+        @objc func once() { onTap() }
         func viewForZooming(in view: UIScrollView) -> UIView? { host.view }
         @objc func twice(_ tap: UITapGestureRecognizer) {
             guard let view = tap.view as? UIScrollView else { return }
@@ -257,7 +291,7 @@ struct Zoom<Content: View>: UIViewRepresentable {
         func scrollViewDidZoom(_ view: UIScrollView) { view.isScrollEnabled = view.zoomScale > 1.01 }
     }
 
-    func makeCoordinator() -> Holder { Holder(content) }
+    func makeCoordinator() -> Holder { Holder(content, onTap) }
     func makeUIView(context: Context) -> UIScrollView {
         let view = UIScrollView(), inner = context.coordinator.host.view!
         view.delegate = context.coordinator
@@ -274,7 +308,10 @@ struct Zoom<Content: View>: UIViewRepresentable {
         let twice = UITapGestureRecognizer(target: context.coordinator, action: #selector(Holder.twice))
         twice.numberOfTapsRequired = 2
         view.addGestureRecognizer(twice)
+        let once = UITapGestureRecognizer(target: context.coordinator, action: #selector(Holder.once))
+        once.require(toFail: twice)
+        view.addGestureRecognizer(once)
         return view
     }
-    func updateUIView(_ view: UIScrollView, context: Context) { context.coordinator.host.rootView = content }
+    func updateUIView(_ view: UIScrollView, context: Context) { (context.coordinator.host.rootView, context.coordinator.onTap) = (content, onTap) }
 }

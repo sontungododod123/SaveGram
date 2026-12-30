@@ -9,6 +9,9 @@ enum Route: Hashable {
     case changes
     case queue
     case people(followers: Bool)
+    case album(LibraryView.Album)
+    case history
+    case clean
 }
 
 enum Tab: Hashable { case home, instagram, library, settings }
@@ -24,7 +27,10 @@ enum Tab: Hashable { case home, instagram, library, settings }
     private(set) var note: Note?
     struct Note: Equatable { let id = UUID(); var text: String; var symbol: String; var bad = false }
     /// Posts to look at in full, and the one to begin with.
-    struct Shown: Identifiable { let id = UUID(); var posts: [MediaPost]; var start: String; var story = false }
+    /// `after` are those whose stories come next.
+    struct Shown: Identifiable { let id = UUID(); var posts: [MediaPost]; var start: String; var story = false; var after: [Person] = [] }
+    /// The person asked for the copied link while the app was not in front, where it cannot be read.
+    @ObservationIgnored private var wantsCopied = false
 
     func push(_ route: Route, in tab: Tab? = nil) {
         if let tab { self.tab = tab }
@@ -39,6 +45,18 @@ enum Tab: Hashable { case home, instagram, library, settings }
         Task { try? await Task.sleep(for: .seconds(2.6)); if note == new { withAnimation { note = nil } } }
     }
     func queued(_ count: Int) { count > 0 ? say("Đã thêm \(count) file vào hàng đợi", "arrow.down.circle.fill") : say("Tất cả đã được tải trước đó") }
+
+    /// iOS asks the person before it hands the copied text over.
+    func takeCopied(now: Bool? = nil) {
+        guard now ?? (UIApplication.shared.applicationState == .active) else {
+            wantsCopied = true
+            Task { try? await Task.sleep(for: .seconds(0.7)); if UIApplication.shared.applicationState == .active { becameActive() } } // it may have been in front all along
+            return
+        }
+        guard UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs, let text = UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString else { return say("Chưa có link nào được chép", "doc.on.clipboard", bad: true) }
+        open(text, .shared)
+    }
+    func becameActive() { if wantsCopied { wantsCopied = false; takeCopied(now: true) } }
 
     /// Links that came from outside, or were pasted.
     func open(_ text: String, _ hub: Hub) {
@@ -56,7 +74,14 @@ enum Tab: Hashable { case home, instagram, library, settings }
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        TakeCopied.act = { SaveGramApp.router.takeCopied() }
         return true
+    }
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { SceneDelegate.open(item) }
+        let scene = UISceneConfiguration(name: nil, sessionRole: session.role)
+        scene.delegateClass = SceneDelegate.self
+        return scene
     }
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler: @escaping () -> Void) {
         Hub.shared.fetcher.onSettled = {
@@ -65,8 +90,29 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let changes = response.notification.request.content.userInfo["open"] as? String == "changes"
-        await MainActor.run { if changes { SaveGramApp.router.push(.changes, in: .home) } }
+        let place = response.notification.request.content.userInfo["open"] as? String
+        await MainActor.run {
+            switch place {
+            case "changes": SaveGramApp.router.push(.changes, in: .home)
+            case "queue": SaveGramApp.router.push(.queue, in: .home)
+            case "library": SaveGramApp.router.tab = .library
+            default: break
+            }
+        }
+    }
+}
+
+/// What a long press on the icon of the app offers.
+final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ scene: UIWindowScene, performActionFor item: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) { Self.open(item); completionHandler(true) }
+    static func open(_ item: UIApplicationShortcutItem) {
+        let router = SaveGramApp.router
+        switch item.type {
+        case "copied": router.takeCopied(now: false)
+        case "library": router.tab = .library
+        case "changes": router.push(.changes, in: .home)
+        default: break
+        }
     }
 }
 
@@ -75,10 +121,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     @Environment(\.scenePhase) private var phase
     @MainActor static let router = Router()
     private let hub = Hub.shared
+    @State private var opening = Hub.shared.settings.now.curtain && !UIAccessibility.isReduceMotionEnabled
 
     var body: some Scene {
         WindowGroup {
-            Root().environment(Self.router).environment(hub.settings).environment(hub.accounts).environment(hub.downloads).environment(hub.pages)
+            Root().overlay { if opening { Curtain { opening = false } } }.environment(Self.router).environment(hub.settings).environment(hub.accounts).environment(hub.downloads).environment(hub.pages)
                 .environment(hub.gallery).environment(hub.updates).environment(\.accent, hub.settings.now.accent).environment(\.locale, Say.vietnamese)
                 .tint(hub.settings.now.accent.tint).preferredColorScheme(hub.settings.now.theme.scheme)
                 .onOpenURL { url in
@@ -91,6 +138,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             switch now {
             case .active:
                 hub.downloads.pump()
+                Self.router.becameActive()
                 Task { await hub.updates.look(); await hub.checkDue() }
             case .background:
                 hub.flush()
@@ -143,6 +191,9 @@ private struct Stack<Content: View>: View {
                 case .changes: ChangesView()
                 case .queue: QueueView()
                 case .people(let followers): PeopleView(followers: followers)
+                case .album(let album): LibraryView(album: album)
+                case .history: HistoryView()
+                case .clean: CleanView()
                 }
             }
         }

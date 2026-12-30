@@ -1,8 +1,22 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
-@main struct LiveBundle: WidgetBundle { var body: some Widget { DownloadLive() } }
+@main struct LiveBundle: WidgetBundle {
+    var body: some Widget {
+        DownloadLive()
+        if #available(iOS 18, *) { CopiedControl() }
+    }
+}
+
+/// A button for the Control Center, the lock screen and the action button.
+@available(iOS 18, *) struct CopiedControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.savegram.copied") { ControlWidgetButton(action: TakeCopied()) { Label("Tải link đã chép", systemImage: "arrow.down.circle.fill") } }
+            .displayName("Tải link đã chép").description("Mở link bạn vừa chép trong SaveGram.")
+    }
+}
 
 private let violet = Color(red: 0.55, green: 0.40, blue: 1)
 

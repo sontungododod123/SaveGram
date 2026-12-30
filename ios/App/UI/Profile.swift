@@ -9,12 +9,17 @@ struct Filter: Equatable {
     var popular = false
     /// Has to be in the caption; accents and capitals make no difference.
     var text = ""
-    var on: Bool { type != nil || unsaved || !text.isEmpty }
+    /// Days, both included.
+    var from: Date?
+    var to: Date?
+    var on: Bool { type != nil || unsaved || !text.isEmpty || from != nil || to != nil }
 
     func apply(_ posts: [MediaPost], saved: Set<String>) -> [MediaPost] {
-        let words = text.trimmingCharacters(in: .whitespaces).plain
+        let words = text.trimmingCharacters(in: .whitespaces).plain, calendar = Calendar.here
+        let first = from.map { Int(calendar.startOfDay(for: $0).timeIntervalSince1970) }, last = to.flatMap { calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0)) }.map { Int($0.timeIntervalSince1970) }
         let fitting = posts.filter { post in
             (type == nil || post.items.contains { $0.type == type || $0.index < 0 }) && (!unsaved || !post.saved(in: saved)) && (words.isEmpty || post.caption.plain.has(words))
+                && (first == nil || post.takenAt >= first!) && (last == nil || post.takenAt < last!)
         }
         if popular { return fitting.stable { $0.popularity > $1.popularity } }
         // Lists come newest first. Facebook leaves the dates out, and then turning the list round is what helps.
@@ -47,6 +52,8 @@ extension Array {
     var selecting = false
     var selected = Set<String>()
     var plan: Plan?
+    /// What is in the highlights that were opened to download all of them, by their ids.
+    private(set) var opened: [String: [MediaPost]] = [:]
 
     @ObservationIgnored private let hub: Hub
     @ObservationIgnored private var scan: Task<Void, Never>?
@@ -60,7 +67,7 @@ extension Array {
     func refresh() async {
         round += 1
         let mine = round
-        (error, lists, highlights, visible) = (nil, [:], [], [])
+        (error, lists, highlights, visible, opened) = (nil, [:], [], [], [:])
         do {
             let found = try await hub.media.of(platform).profile(username) { [weak self] glimpse in if self?.round == mine { self?.profile = glimpse } }
             guard mine == round else { return }
@@ -109,7 +116,6 @@ extension Array {
         visible = filter.apply(list.posts, saved: hub.downloads.saved)
     }
 
-    func toggle(_ post: MediaPost) { if selected.remove(post.id) == nil { selected.insert(post.id) } }
     func selectAll() { selected = selected.count == visible.count ? [] : Set(visible.map(\.id)) }
     func selectFresh() { tab = .posts; filter = Filter(); selecting = true; selected = Set(visible.map(\.id)).intersection(fresh) }
 
@@ -121,16 +127,33 @@ extension Array {
             let tab = tab
             scanning = true
             while lists[tab]?.loading == true, !Task.isCancelled { try? await Task.sleep(for: .seconds(0.2)) }
-            while !Task.isCancelled, visible.count < limit, await load(tab) {}
-            scanning = false
+            if tab == .highlights { await openHighlights() } else { while !Task.isCancelled, visible.count < limit, !pastTheDates, await load(tab) {} }
             guard !Task.isCancelled else { return }
+            scanning = false
             offer(limit)
         }
     }
-    func stopAndOffer() { stopScan(); if !visible.isEmpty { offer() } }
+    /// Lists go from new to old, so further down there is nothing left that the dates let through. A few posts, as old ones can be stuck to the top.
+    private var pastTheDates: Bool {
+        guard let from = filter.from, list.posts.count > 12 else { return false }
+        return list.posts.suffix(6).allSatisfy { $0.takenAt > 0 && $0.takenAt < Int(from.timeIntervalSince1970) }
+    }
+
+    /// One after the other. One that cannot be read must not spoil the rest, a limit or a missing network does.
+    private func openHighlights() async {
+        for one in highlights where opened[one.id] == nil && !Task.isCancelled {
+            guard let target = LinkParser.parse(platform.highlightURL(one.id)) else { continue }
+            do { opened[one.id] = try await hub.media.of(platform).extract(target) } catch {
+                guard let error = AppError.of(error) else { return }
+                if [.DELETED, .PARSE, .UNKNOWN].contains(error.kind) { opened[one.id] = [] } else { lists[.highlights]?.error = error; return }
+            }
+        }
+    }
+    func stopAndOffer() { stopScan(); if tab == .highlights ? !opened.isEmpty : !visible.isEmpty { offer() } }
     private func stopScan() { scan?.cancel(); scan = nil; scanning = false }
     /// The newest, whichever way round they are shown. Of the most popular ones, those.
     private func offer(_ limit: Int = .max) {
+        if tab == .highlights { plan = hub.downloads.plan(highlights.flatMap { opened[$0.id] ?? [] }.unique(\.id)); return }
         let posts = filter.oldestFirst && !filter.popular ? visible.suffix(limit) : visible.prefix(limit)
         plan = hub.downloads.plan(Array(posts), type: filter.type)
     }
@@ -149,6 +172,7 @@ struct ProfileView: View {
     let platform: Platform, username: String
     @State private var model: ProfileModel
     @State private var searching = false
+    @State private var dating = false
     @State private var high = true
     @Environment(Router.self) private var router
     @Environment(Pages.self) private var pages
@@ -170,6 +194,7 @@ struct ProfileView: View {
         .toolbar(model.selecting ? .hidden : .automatic, for: .tabBar)
         .safeAreaInset(edge: .bottom) { if model.selecting { selection } else if model.scanning { scanning } }
         .sheet(item: Bindable(model).plan) { plan in PlanSheet(plan: plan) { model.selecting = false; model.selected = [] } }
+        .sheet(isPresented: $dating) { DatesSheet(filter: Bindable(model).filter) }
         .task(id: router.logins) { if model.profile == nil || model.error != nil || model.list.error != nil { await model.refresh() } }
         .animation(.easeOut(duration: 0.2), value: model.selecting)
     }
@@ -178,9 +203,9 @@ struct ProfileView: View {
         ToolbarItem(placement: .topBarTrailing) {
             if model.selecting { Button("Xong") { model.selecting = false; model.selected = [] }.tint(high ? .white : nil) } else {
                 Menu {
-                    if model.tab != .highlights {
+                    if model.tab == .highlights { if !model.highlights.isEmpty { Button("Tải tất cả highlight", systemImage: "square.and.arrow.down.on.square") { model.planAll() } } } else {
                         Button("Tải tất cả", systemImage: "square.and.arrow.down.on.square") { model.planAll() }
-                        if model.tab != .story { Button("Tải 30 bài mới nhất", systemImage: "30.square") { model.planAll(30) } }
+                        if model.tab != .story { Menu(model.filter.popular ? "Tải bài nổi bật nhất" : "Tải bài mới nhất", systemImage: "clock.arrow.circlepath") { ForEach([10, 30, 100, 300], id: \.self) { count in Button("\(count) bài") { model.planAll(count) } } } }
                         Button("Chọn từng bài", systemImage: "checkmark.circle") { model.selecting = true }
                     }
                     if let url = URL(string: platform == .TIKTOK ? "\(platform.home)@\(username)" : platform.home + username) { ShareLink(item: url) { Label("Chia sẻ trang", systemImage: "square.and.arrow.up") } }
@@ -256,11 +281,16 @@ struct ProfileView: View {
                 }
                 Chip(title: "Chưa tải", symbol: "arrow.down.circle", on: model.filter.unsaved) { model.filter.unsaved.toggle() }
                 Chip(title: "Cũ trước", symbol: "arrow.up.arrow.down", on: model.filter.oldestFirst) { model.filter.oldestFirst.toggle(); model.filter.popular = false }
+                if model.tab != .story, model.list.posts.contains(where: { $0.takenAt > 0 }) { Chip(title: dates, symbol: "calendar", on: model.filter.from != nil || model.filter.to != nil) { dating = true } }
                 if model.list.posts.contains(where: { $0.popularity > 0 }) { Chip(title: "Nổi bật", symbol: "flame.fill", on: model.filter.popular) { model.filter.popular.toggle(); model.filter.oldestFirst = false } }
             }
             .padding(.horizontal, 16)
         }
         if searching { TextField("Tìm trong caption", text: $model.filter.text).textFieldStyle(.plain).autocorrectionDisabled().padding(.horizontal, 18).frame(minHeight: 46).background(Paint.quiet, in: .capsule).padding(.horizontal, 16) }
+        if model.filter.on, model.list.cursor != nil || !model.filter.text.isEmpty { Text("\(model.visible.count) trong \(model.list.posts.count) bài đã xem").font(.footnote).foregroundStyle(.secondary).monospacedDigit().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22) }
+    }
+    private var dates: String {
+        switch (model.filter.from, model.filter.to) { case (nil, nil): "Ngày"; case (let from?, nil): "Từ \(Say.day(from))"; case (nil, let to?): "Đến \(Say.day(to))"; case (let from?, let to?): "\(Say.day(from)) – \(Say.day(to))" }
     }
 
     @ViewBuilder private var content: some View {
@@ -276,8 +306,8 @@ struct ProfileView: View {
             }
             .padding(.horizontal, 16).padding(.top, 12)
         } else {
-            Grid3(posts: model.visible, story: model.tab == .story, fresh: model.fresh.union(model.freshStories), selecting: model.selecting, selected: model.selected,
-                  onToggle: model.toggle, onHold: { model.selecting = true; model.selected = [$0.id] }, onEnd: { if !model.scanning { model.more() } })
+            Grid3(posts: model.visible, story: model.tab == .story, fresh: model.fresh.union(model.freshStories), selecting: model.selecting, selected: Bindable(model).selected, counted: model.filter.popular,
+                  onHold: { model.selecting = true; model.selected = [$0.id] }, onEnd: { if !model.scanning { model.more() } })
         }
         if let error = list.error { Problem(error: error, platform: platform) { model.more() } }
         else if list.loading { ProgressView().padding(30) }
@@ -297,10 +327,34 @@ struct ProfileView: View {
     private var scanning: some View {
         HStack(spacing: 14) {
             ProgressView()
-            VStack(alignment: .leading) { Text("Đã thấy \(model.visible.count) bài").font(.headline).monospacedDigit().contentTransition(.numericText()); Text("Lướt chậm để không bị giới hạn").font(.caption).foregroundStyle(.secondary) }
+            VStack(alignment: .leading) { Text(model.tab == .highlights ? "Đang mở highlight \(min(model.opened.count + 1, model.highlights.count))/\(model.highlights.count)" : "Đã thấy \(model.visible.count) bài").font(.headline).monospacedDigit().contentTransition(.numericText()); Text("Lướt chậm để không bị giới hạn").font(.caption).foregroundStyle(.secondary) }
             Spacer()
-            Button("Dừng và tải") { model.stopAndOffer() }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            Button("Dừng và tải") { model.stopAndOffer() }.filled()
         }
         .padding(16).glass(.rect(cornerRadius: 26)).padding(.horizontal, 12).padding(.bottom, 8)
+    }
+}
+
+/// Only posts from some days.
+private struct DatesSheet: View {
+    @Binding var filter: Filter
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach([("7 ngày qua", 7), ("30 ngày qua", 30), ("1 năm qua", 365)], id: \.1) { name, days in Button(name) { (filter.from, filter.to) = (Calendar.here.date(byAdding: .day, value: -days, to: .now), nil); dismiss() } }
+                }
+                Section {
+                    Toggle("Từ ngày", isOn: Binding { filter.from != nil } set: { filter.from = $0 ? Calendar.here.date(byAdding: .month, value: -1, to: .now) : nil })
+                    if filter.from != nil { DatePicker("Từ", selection: Binding { filter.from ?? .now } set: { filter.from = $0 }, in: ...(filter.to ?? .now), displayedComponents: .date) }
+                    Toggle("Đến ngày", isOn: Binding { filter.to != nil } set: { filter.to = $0 ? .now : nil })
+                    if filter.to != nil { DatePicker("Đến", selection: Binding { filter.to ?? .now } set: { filter.to = $0 }, in: (filter.from ?? .distantPast)...Date.now, displayedComponents: .date) }
+                }
+                if filter.from != nil || filter.to != nil { Button("Bỏ lọc ngày", role: .destructive) { (filter.from, filter.to) = (nil, nil); dismiss() } }
+            }
+            .navigationTitle("Ngày đăng").navigationBarTitleDisplayMode(.inline).toolbar { Button("Xong") { dismiss() }.fontWeight(.bold) }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

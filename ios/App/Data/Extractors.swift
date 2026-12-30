@@ -275,6 +275,9 @@ extension Profile {
     }
 
     func stories(_ username: String) async throws -> [MediaPost] {
+        #if DEBUG
+        if Demo.on { return Demo.stories(username) }
+        #endif
         if let near = neighbours[username.lowercased()], near.fresh { return near.value }
         let all = try await reels("stories/\(username)/") { InstagramParser.reels($0) }
         neighbours = neighbours.filter { $0.value.fresh }

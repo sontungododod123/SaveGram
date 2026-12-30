@@ -3,11 +3,13 @@ import Foundation
 import Network
 import Observation
 import UIKit
+import UserNotifications
 
 /// The queue and the history. Works through the waiting rows with a few at a time.
 @MainActor @Observable final class Downloads {
     /// Oldest first, so ids go up.
-    private(set) var tasks: [DownloadTask] = []
+    private(set) var tasks: [DownloadTask] = [] { didSet { sorted = nil } }
+    @ObservationIgnored private var sorted: [DownloadTask]?
     private(set) var progress: [Int: Progress] = [:]
     /// What was ever saved, also when it is gone from the phone since.
     private(set) var saved: Set<String> = []
@@ -15,6 +17,9 @@ import UIKit
     private(set) var wifi = true
     /// Saved and failed since the queue was empty the last time.
     private(set) var round = (saved: 0, failed: 0)
+    /// Bytes in the last second.
+    private(set) var speed = 0
+    @ObservationIgnored private var moved = (bytes: 0, since: Date.now)
 
     @ObservationIgnored private let media: Media
     @ObservationIgnored private let settings: Settings
@@ -32,6 +37,8 @@ import UIKit
     @ObservationIgnored private var ready = false
     /// Called with the whole queue whenever it has changed, for the Dynamic Island.
     @ObservationIgnored var onChange: () -> Void = {}
+    /// Called when nothing is left to do.
+    @ObservationIgnored var onIdle: () -> Void = {}
 
     init(_ media: Media, _ settings: Settings, _ saver: Saver, _ fetcher: Fetcher, _ jar: Jar, disk: Disk<[DownloadTask]>) {
         (self.media, self.settings, self.saver, self.fetcher, self.jar, self.disk) = (media, settings, saver, fetcher, jar, disk)
@@ -40,6 +47,9 @@ import UIKit
         saved = Set(tasks.filter { $0.status == .DONE }.map(\.mediaKey))
         fetcher.onProgress = { [weak self] name, bytes, total in
             guard let self, let id = Int(name.before(".")), !name.hasSuffix(".sound") else { return }
+            moved.bytes += max(0, bytes - (progress[id]?.bytes ?? bytes))
+            let passed = -moved.since.timeIntervalSinceNow
+            if passed > 1 { speed = passed < 5 ? Int(Double(moved.bytes) / passed) : 0; moved = (0, .now) }
             progress[id] = Progress(bytes: bytes, total: total)
         }
     }
@@ -66,7 +76,18 @@ import UIKit
     // MARK: What the screens see
 
     var active: [DownloadTask] { tasks.filter(\.open) }
-    var history: [DownloadTask] { tasks.filter { $0.status == .DONE && !$0.hidden }.sorted { $0.finishedAt > $1.finishedAt } }
+    var history: [DownloadTask] {
+        let all = tasks
+        if let sorted { return sorted }
+        let new = all.filter { $0.status == .DONE && !$0.hidden }.sorted { $0.finishedAt > $1.finishedAt }
+        sorted = new
+        return new
+    }
+    /// The rows of a post whose files are all still here. Nobody has to be asked about it then.
+    func known(_ platform: Platform, _ post: String) -> [DownloadTask] {
+        let rows = tasks.filter { $0.status == .DONE && $0.platform == platform && $0.postId == post }
+        return rows.isEmpty || !missing(Set(rows.map(\.mediaKey))).isEmpty ? [] : rows
+    }
     var waitsForWifi: Bool { settings.now.wifiOnly && !wifi && online }
     /// How much of the queue is done, 0 to 1. Nil when there is nothing to do.
     var share: Double? {
@@ -130,6 +151,8 @@ import UIKit
         }
         changed()
         pump()
+        // Quiet notices need no question: they tell that the files are there while the app is not in front.
+        if count > 0 { Task { let center = UNUserNotificationCenter.current(); if await center.notificationSettings().authorizationStatus == .notDetermined { _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge, .provisional]) } } }
         return count
     }
 
@@ -152,6 +175,8 @@ import UIKit
         pump()
     }
     func removeAll() { for task in tasks where task.open { remove(task.id) } }
+    /// Takes a row out of the history. It still counts as saved.
+    func hide(_ id: Int) { edit(id) { $0.hidden = true } }
     func clearHistory() { for i in tasks.indices where tasks[i].status == .DONE { tasks[i].hidden = true }; changed() }
     /// The files were deleted in the app.
     func thrown(_ ids: Set<Int>) { for i in tasks.indices where ids.contains(tasks[i].id) { tasks[i].thrown = true }; changed() }
@@ -196,6 +221,7 @@ import UIKit
                 jobs[next.id] = nil
                 progress[next.id] = nil
                 pump()
+                if share == nil { speed = 0; onIdle() }
             }
         }
         // Looking things up needs the app itself, for as long as iOS lets it.

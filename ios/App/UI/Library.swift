@@ -1,151 +1,322 @@
-import AVKit
 import Photos
 import QuickLook
 import SwiftUI
 
-/// Everything the app has saved that is still on the iPhone.
+/// Everything the app has saved that is still on the iPhone, or with `album` what is there of one page.
 struct LibraryView: View {
+    struct Album: Hashable { var platform: Platform; var username: String }
+    var album: Album?
     @Environment(Downloads.self) private var downloads
     @Environment(Gallery.self) private var gallery
+    @Environment(Settings.self) private var settings
+    @Environment(Pages.self) private var pages
     @Environment(Router.self) private var router
     @Environment(\.accent) private var accent
     @State private var type: MediaType?
-    @State private var platform: Platform?
     @State private var liked = false
     @State private var text = ""
+    @AppStorage("order") private var order = Order.page
+    @AppStorage("inside") private var inside = Order.month
     @State private var picking = false
     @State private var picked = Set<Int>()
-    @State private var open: Int?
+    @State private var open: Opened?
     @State private var listen: URL?
     @State private var sharing: Shared?
+    @State private var flow: Flow?
+    @State private var looking = false
+    @State private var gone = false
     @State private var busy = false
-    struct Shared: Identifiable { let id = UUID(); var urls: [URL] }
+    @Namespace private var space
+    private struct Opened: Identifiable { var id: Int; var rows: [DownloadTask] }
+    private struct Flow: Identifiable { let id = UUID(); var rows: [DownloadTask] }
 
-    private var rows: [DownloadTask] {
-        let words = text.trimmingCharacters(in: .whitespaces).plain
-        return downloads.history.filter { row in
-            !row.thrown && (type == nil || row.type == type) && (platform == nil || row.platform == platform)
-                && (words.isEmpty || row.username.plain.has(words) || row.caption.plain.has(words))
-                && (row.assetId.map { gallery.assets[$0].map { !liked || $0.isFavorite } ?? false } ?? (!liked && row.file.map { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) } ?? false))
-        }
-    }
+    private var sorted: Order { album != nil ? inside : picking && order == .page ? .month : order } // files are chosen, not pages
+    private var columns: Int { [2, 3, 4, 6][settings.now.cells] }
 
     var body: some View {
-        let rows = rows, pictures = rows.filter { $0.type != .AUDIO }, sounds = rows.filter { $0.type == .AUDIO }
+        // Everything of this screen, what passes the filters, and that in groups.
+        let all = Library.here(album.map { one in downloads.history.filter { $0.platform == one.platform && $0.username.lowercased() == one.username.lowercased() } } ?? downloads.history, gallery)
+        let words = text.trimmingCharacters(in: .whitespaces).plain
+        let rows = all.filter { row in (type == nil || row.type == type) && (!liked || isLiked(row)) && row.has(words) }
+        let groups = shelves(rows, sorted), order = groups.flatMap(\.files)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                filters
+            LazyVStack(alignment: .leading, spacing: 18) {
+                if !all.isEmpty {
+                    if words.isEmpty { summary(all) }
+                    if !words.isEmpty { tags(all, words) }
+                    if words.isEmpty, album == nil, !picking { tools(all) }
+                    bar(order)
+                }
                 if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited {
                     Text("App chỉ được xem một phần thư viện Ảnh, nên file cũ có thể không hiện ở đây.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20)
                 }
-                if !sounds.isEmpty {
-                    VStack(spacing: 0) { ForEach(sounds) { row in SoundRow(row: row, picked: picking ? picked.contains(row.id) : nil) { picking ? toggle(row) : (listen = row.file) } } }
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
-                    ForEach(pictures) { row in cell(row) }
-                }
+                if sorted == .page { albums(groups) } else { ForEach(groups) { shelf($0, order) } }
             }
-            .padding(.top, 4)
+            .padding(.vertical, 8)
         }
-        .overlay { if rows.isEmpty { empty } }
-        .navigationTitle("Thư viện").searchable(text: $text, prompt: "Tên người đăng hoặc caption")
-        .toolbar {
-            if !rows.isEmpty || picking {
-                ToolbarItem(placement: .topBarTrailing) { Button(picking ? "Xong" : "Chọn") { withAnimation { picking.toggle(); picked = [] } } }
-            }
+        .onPinch { step in
+            guard sorted != .page else { return }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { settings.now.cells = min(3, max(0, settings.now.cells - step)) }
         }
+        .sensoryFeedback(.selection, trigger: settings.now.cells)
+        .overlay { if rows.isEmpty { empty(all.isEmpty) } }
+        .navigationTitle(album.map { "@" + $0.username } ?? "Thư viện").navigationBarTitleDisplayMode(album == nil ? .automatic : .inline)
+        .searchable(text: $text, prompt: "Tên, caption, #hashtag hoặc tên file")
+        .toolbar { bars(all) }
         .toolbar(picking ? .hidden : .automatic, for: .tabBar)
-        .safeAreaInset(edge: .bottom) { if picking { actions(rows) } }
+        .safeAreaInset(edge: .bottom) { if picking { actions(order) } }
         .task(id: downloads.history.count) { await gallery.look(for: downloads.history.compactMap(\.assetId)) }
-        .fullScreenCover(item: Binding { open.map { Opened(id: $0) } } set: { open = $0?.id }) { one in
-            AssetPager(rows: pictures, start: one.id)
-        }
+        .fullScreenCover(item: $open) { one in AssetPager(rows: one.rows, start: one.id, space: space) }
+        .fullScreenCover(item: $flow) { FeedView(rows: $0.rows) }
+        .fullScreenCover(isPresented: $looking) { RecapView(period: period) }
         .quickLookPreview($listen)
         .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
+        .alert("Lấy lại file đã xoá", isPresented: $gone) {
+            Button("Mở app Ảnh") { if let url = URL(string: "photos-redirect://") { UIApplication.shared.open(url) } }
+            Button("Đóng", role: .cancel) {}
+        } message: { Text("iPhone giữ ảnh và video đã xoá trong 30 ngày, và chỉ app Ảnh mới mở lại được: vào Bộ sưu tập, Tiện ích, Đã xoá gần đây.") }
     }
-    private struct Opened: Identifiable { var id: Int }
 
-    private var filters: some View {
+    private func isLiked(_ row: DownloadTask) -> Bool { row.assetId.flatMap { gallery.assets[$0]?.isFavorite } ?? false }
+    private func toggle(_ row: DownloadTask) { if picked.remove(row.id) == nil { picked.insert(row.id) } }
+    private func stop() { withAnimation { picking = false; picked = [] } }
+
+    // MARK: Above the files
+
+    /// How much there is, and of what. The parts are buttons that show only their kind.
+    private func summary(_ all: [DownloadTask]) -> some View {
+        let used = Dictionary(grouping: all, by: \.type).mapValues { $0.reduce(0) { $0 + $1.totalBytes } }, total = used.values.reduce(0, +), kinds = [MediaType.IMAGE, .VIDEO, .AUDIO].filter { used[$0] != nil }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                if let album { Avatar(address: pages.page(album.platform, album.username)?.avatarUrl ?? all.first?.thumbnailUrl, platform: album.platform, size: 54) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Say.size(total)).font(.system(.largeTitle, weight: .black)).monospacedDigit().contentTransition(.numericText())
+                    Text("\(Say.number(all.count)) file" + (album == nil && Self.free > 0 ? ", iPhone còn trống \(Say.size(Self.free))" : "")).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if let album { Button("Mở trang") { router.push(.profile(album.platform, album.username)) }.buttonStyle(.bordered).buttonBorderShape(.capsule) }
+            }
+            GeometryReader { area in
+                let room = area.size.width - CGFloat(max(0, kinds.count - 1)) * 2
+                HStack(spacing: 2) {
+                    ForEach(kinds, id: \.self) { kind in
+                        // Never so narrow that it cannot be seen.
+                        Rectangle().fill(kind.paint.opacity(type == nil || type == kind ? 1 : 0.25)).frame(width: max(6, room * CGFloat(used[kind] ?? 0) / CGFloat(max(1, total))))
+                    }
+                }
+            }
+            .frame(height: 12).clipShape(.capsule).accessibilityHidden(true).animation(.easeOut(duration: 0.25), value: type)
+            HStack(spacing: 8) {
+                ForEach(kinds, id: \.self) { kind in
+                    Button { withAnimation(.easeOut(duration: 0.2)) { type = type == kind ? nil : kind } } label: {
+                        HStack(spacing: 8) {
+                            RoundedRectangle(cornerRadius: 3).fill(kind.paint).frame(width: 12, height: 12)
+                            VStack(alignment: .leading, spacing: 0) { Text(kind.label).font(.subheadline.weight(.semibold)); Text(Say.size(used[kind] ?? 0)).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        .padding(.horizontal, 12).frame(minHeight: 48).background(type == kind ? Paint.quiet : .clear, in: .rect(cornerRadius: 14)).contentShape(.rect)
+                    }
+                    .buttonStyle(Press()).accessibilityAddTraits(type == kind ? .isSelected : [])
+                }
+            }
+            .padding(.leading, -12)
+        }
+        .padding(.horizontal, 20)
+    }
+    private static var free: Int { ((try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage).flatMap { $0 }).map(Int.init) ?? 0 }
+
+    /// Hashtags that fit what is being typed.
+    @ViewBuilder private func tags(_ all: [DownloadTask], _ words: String) -> some View {
+        let word = words.hasPrefix("#") ? String(words.dropFirst()) : words
+        let found = all.flatMap { hashtags($0.caption) }.filter { $0.plain.has(word) && $0.plain != words }.grouped { $0.lowercased() }.stable { $0.all.count > $1.all.count }.prefix(10)
+        if !found.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { ForEach(found, id: \.key) { tag in Chip(title: tag.all[0], on: false) { text = tag.all[0] } } }.padding(.horizontal, 16) }
+        }
+    }
+
+    private var period: Period { .at(.now) }
+
+    @ViewBuilder private func tools(_ all: [DownloadTask]) -> some View {
+        let count = downloads.tasks.filter { $0.status == .DONE && (period.from.ms..<period.end.ms).contains($0.finishedAt) }.count, new = settings.now.recapSeen != period.key && count >= Recap.enough
+        if new {
+            Button { looking = true } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Nhìn lại \(period.words)").font(.title2.weight(.black))
+                    Text("Bạn đã lưu \(Say.number(count)) file").font(.subheadline.weight(.medium)).opacity(0.9)
+                }
+                .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                .background { ZStack { accent.field.base; RadialGradient(colors: [accent.field.two.opacity(0.8), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 220); RadialGradient(colors: [accent.field.one.opacity(0.6), .clear], center: .topTrailing, startRadius: 0, endRadius: 160) } }
+                .clipShape(.rect(cornerRadius: 24, style: .continuous))
+            }
+            .buttonStyle(Press()).padding(.horizontal, 16)
+        }
+        HStack(spacing: 10) {
+            tool("Dọn nhanh", "sparkles") { router.push(.clean) }
+            if !new, count >= Recap.enough { tool("Nhìn lại", "calendar") { looking = true } }
+            tool("Lịch sử", "clock.arrow.circlepath") { router.push(.history) }
+        }
+        .padding(.horizontal, 16)
+    }
+    private func tool(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) { Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.tint); Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8) }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(Paint.quiet, in: .rect(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(Press())
+    }
+
+    private func bar(_ rows: [DownloadTask]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Chip(title: "Ảnh", symbol: "photo", on: type == .IMAGE) { type = type == .IMAGE ? nil : .IMAGE }
-                Chip(title: "Video", symbol: "video.fill", on: type == .VIDEO) { type = type == .VIDEO ? nil : .VIDEO }
-                Chip(title: "Âm thanh", symbol: "waveform", on: type == .AUDIO) { type = type == .AUDIO ? nil : .AUDIO }
-                Chip(title: "Yêu thích", symbol: "heart.fill", on: liked) { liked.toggle() }
-                ForEach(Platform.allCases) { one in Chip(title: one.label, symbol: one.symbol, on: platform == one) { platform = platform == one ? nil : one } }
+                Button { flow = Flow(rows: rows) } label: { Label("Lướt", systemImage: "play.fill").font(.subheadline.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 16).frame(minHeight: 36).background(accent.field.base, in: .capsule).frame(minHeight: 44).contentShape(.rect) }
+                    .buttonStyle(Press()).disabled(rows.isEmpty)
+                Menu {
+                    Picker("Sắp xếp", selection: album == nil ? $order : $inside) { ForEach(album == nil ? Order.allCases : [.month, .size], id: \.self) { Label($0.label, systemImage: $0.symbol).tag($0) } }
+                    if sorted != .page { Picker("Cỡ ô", selection: Bindable(settings).now.cells) { ForEach(0..<4, id: \.self) { Text("\([2, 3, 4, 6][$0]) cột").tag($0) } } }
+                } label: { HStack(spacing: 6) { Image(systemName: sorted.symbol).imageScale(.small); Text(sorted.label); Image(systemName: "chevron.down").font(.caption2.weight(.bold)) }.font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minHeight: 36).foregroundStyle(Color.primary).background(Paint.quiet, in: .capsule).frame(minHeight: 44).contentShape(.rect) }
+                Chip(title: "Yêu thích", symbol: "heart.fill", on: liked) { withAnimation(.easeOut(duration: 0.2)) { liked.toggle() } }
             }
             .padding(.horizontal, 16)
         }
     }
 
-    private func toggle(_ row: DownloadTask) { if picked.remove(row.id) == nil { picked.insert(row.id) } }
-
-    private func cell(_ row: DownloadTask) -> some View {
-        let on = picked.contains(row.id), asset = row.assetId.flatMap { gallery.assets[$0] }
-        return Button { picking ? toggle(row) : (open = row.id) } label: {
-            Saved(asset: asset).aspectRatio(1, contentMode: .fit)
-                .overlay(alignment: .bottomTrailing) { if let asset, asset.mediaType == .video { Length(seconds: Int(asset.duration.rounded())).padding(6) } }
-                .overlay(alignment: .bottomLeading) { if asset?.isFavorite == true { Image(systemName: "heart.fill").font(.footnote).foregroundStyle(Paint.heart).shadow(radius: 2).padding(8) } }
-                .overlay { if on { Rectangle().fill(accent.field.base.opacity(0.35)) } }
-                .overlay(alignment: .topLeading) { if picking { Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).symbolRenderingMode(.palette).foregroundStyle(.white, on ? accent.field.base : .black.opacity(0.25)).padding(6) } }
+    @ToolbarContentBuilder private func bars(_ all: [DownloadTask]) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if picking { Button("Xong") { stop() } } else if !all.isEmpty {
+                Menu {
+                    Button("Lịch sử tải", systemImage: "clock.arrow.circlepath") { router.push(.history) }
+                    Button("Lấy lại file đã xoá", systemImage: "trash.slash") { gone = true }
+                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Thêm")
+                Button("Chọn") { withAnimation { picking = true } }
+            } else { Button { router.push(.history) } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Lịch sử tải") }
         }
-        .buttonStyle(Press()).accessibilityLabel("\(row.type == .VIDEO ? "Video" : "Ảnh") của \(row.username)").accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private var empty: some View {
-        let none = downloads.history.isEmpty
-        return ContentUnavailableView {
+    // MARK: The files
+
+    private func albums(_ groups: [Shelf]) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 20) {
+            ForEach(groups) { one in
+                Button { if let first = one.files.first { router.push(.album(.init(platform: first.platform, username: first.username))) } } label: { AlbumCard(shelf: one, avatar: one.files.first.flatMap { pages.page($0.platform, $0.username)?.avatarUrl }) }.buttonStyle(Press())
+                    .contextMenu {
+                        Button("Lướt", systemImage: "play.fill") { flow = Flow(rows: one.files) }
+                        Button("Chia sẻ \(one.files.count) file", systemImage: "square.and.arrow.up") { share(one.files) }
+                        Button("Xoá \(one.files.count) file", systemImage: "trash", role: .destructive) { Task { _ = await Library.delete(one.files, gallery, downloads) } }
+                    }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder private func shelf(_ one: Shelf, _ order: [DownloadTask]) -> some View {
+        let pictures = one.files.filter { $0.type != .AUDIO }, sounds = one.files.filter { $0.type == .AUDIO }
+        VStack(alignment: .leading, spacing: 10) {
+            if !one.title.isEmpty {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 1) { Text(one.title).font(.title3.weight(.heavy)).accessibilityAddTraits(.isHeader); Text("\(one.files.count) file, \(Say.size(one.bytes))").font(.footnote).foregroundStyle(.secondary) }
+                    Spacer()
+                    if picking {
+                        let ids = Set(one.files.map(\.id)), whole = ids.isSubset(of: picked)
+                        Button(whole ? "Bỏ chọn" : "Chọn hết") { picked = whole ? picked.subtracting(ids) : picked.union(ids) }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            if !sounds.isEmpty { VStack(spacing: 0) { ForEach(sounds) { row in SoundRow(row: row, picked: picking ? picked.contains(row.id) : nil) { picking ? toggle(row) : (listen = row.file) } } } }
+            if !pictures.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns), spacing: 2) { ForEach(pictures) { cell($0, order) } }
+                    .stroke(pictures.map(\.id), columns: columns, ratio: 1, on: picking, picked: $picked)
+            }
+        }
+    }
+
+    private func cell(_ row: DownloadTask, _ order: [DownloadTask]) -> some View {
+        let on = picked.contains(row.id), asset = row.assetId.flatMap { gallery.assets[$0] }, small = columns > 4
+        return Button { picking ? toggle(row) : (open = Opened(id: row.id, rows: order.filter { $0.type != .AUDIO })) } label: {
+            Saved(asset: asset, side: columns < 3 ? 700 : 400).aspectRatio(1, contentMode: .fit)
+                .overlay(alignment: .bottomTrailing) { if !small, let asset, asset.mediaType == .video { Length(seconds: Int(asset.duration.rounded())).padding(6) } }
+                .overlay(alignment: .bottomLeading) { if asset?.isFavorite == true { Image(systemName: "heart.fill").font(small ? .caption2 : .footnote).foregroundStyle(Paint.heart).shadow(radius: 2).padding(small ? 4 : 8) } }
+                .overlay { if on { Rectangle().fill(accent.field.base.opacity(0.35)) } }
+                .overlay(alignment: .topLeading) { if picking { PickMark(on: on) } }
+        }
+        .buttonStyle(Press()).zoomSource(row.id, space)
+        .contextMenu {
+            if !picking {
+                Button("Chọn", systemImage: "checkmark.circle") { withAnimation { picking = true; picked = [row.id] } }
+                Button("Chia sẻ", systemImage: "square.and.arrow.up") { share([row]) }
+                if let asset { Button(asset.isFavorite ? "Bỏ thích" : "Yêu thích", systemImage: asset.isFavorite ? "heart.slash" : "heart") { Task { await gallery.like(asset, !asset.isFavorite) } } }
+                Button("Mở trang @\(row.username)", systemImage: "person.crop.circle") { router.push(.profile(row.platform, row.username)) }
+                Button("Xoá", systemImage: "trash", role: .destructive) { Task { _ = await Library.delete([row], gallery, downloads) } }
+            }
+        }
+        .accessibilityLabel("\(row.type == .VIDEO ? "Video" : "Ảnh") của \(row.username)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func empty(_ none: Bool) -> some View {
+        ContentUnavailableView {
             Label(none ? "Chưa tải gì" : "Không có file nào khớp", systemImage: none ? "square.stack" : "line.3.horizontal.decrease.circle")
-        } description: { Text(none ? "Ảnh và video bạn tải sẽ hiện ở đây, và nằm trong album SaveGram của app Ảnh." : "Có thể file đã bị xoá khỏi app Ảnh.") } actions: {
-            if none { Button("Dán link đầu tiên") { router.tab = .home }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule) }
+        } description: { Text(none ? "Ảnh và video bạn tải sẽ hiện ở đây, và nằm trong album \(Saver.album) của app Ảnh." : "Thử bỏ bớt bộ lọc hoặc tìm từ khác.") } actions: {
+            if none, album == nil { Button("Dán link đầu tiên") { router.tab = .home }.filled() }
         }
     }
 
     private func actions(_ rows: [DownloadTask]) -> some View {
-        let mine = rows.filter { picked.contains($0.id) }
+        let mine = rows.filter { picked.contains($0.id) }, assets = mine.compactMap { $0.assetId.flatMap { gallery.assets[$0] } }, like = assets.contains { !$0.isFavorite }
         return HStack(spacing: 10) {
-            BigButton(title: mine.isEmpty ? "Chưa chọn file nào" : "Chia sẻ \(mine.count) file", symbol: "square.and.arrow.up", busy: busy) {
-                Task { busy = true; let urls = await files(mine); busy = false; if urls.isEmpty { router.say("Không đọc được file", "exclamationmark.triangle.fill", bad: true) } else { sharing = Shared(urls: urls) } }
-            }
-            Button { Task { if await delete(mine) { picking = false; picked = [] } } } label: { Image(systemName: "trash").font(.headline).foregroundStyle(.red).frame(width: 52, height: 52).background(Paint.quiet, in: .circle) }.buttonStyle(Press()).accessibilityLabel("Xoá")
+            BigButton(title: mine.isEmpty ? "Chưa chọn file nào" : "Chia sẻ \(mine.count) file, \(Say.size(mine.reduce(0) { $0 + $1.totalBytes }))", symbol: "square.and.arrow.up", busy: busy) { share(mine) }
+            round(like || assets.isEmpty ? "heart" : "heart.slash", like ? "Yêu thích" : "Bỏ thích") { Task { await gallery.like(assets, like); router.say(like ? "Đã thêm vào Yêu thích" : "Đã bỏ khỏi Yêu thích", "heart.fill"); stop() } }.disabled(assets.isEmpty)
+            round("trash", "Xoá", .red) { Task { if await Library.delete(mine, gallery, downloads) { stop() } } }
         }
         .disabled(mine.isEmpty).opacity(mine.isEmpty ? 0.5 : 1).padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
     }
-
-    private func files(_ rows: [DownloadTask]) async -> [URL] {
-        var urls: [URL] = []
-        for row in rows { if let url = await Library.file(row, gallery) { urls.append(url) } }
-        return urls
-    }
-    private func delete(_ rows: [DownloadTask]) async -> Bool { await Library.delete(rows, gallery, downloads) }
-}
-
-@MainActor enum Library {
-    /// The file itself, for other apps.
-    static func file(_ row: DownloadTask, _ gallery: Gallery) async -> URL? {
-        if let file = row.file { return file }
-        guard let asset = row.assetId.flatMap({ gallery.assets[$0] }) else { return nil }
-        let parts = PHAssetResource.assetResources(for: asset)
-        guard let part = parts.first(where: { $0.type == .photo || $0.type == .video }) ?? parts.first else { return nil }
-        let folder = URL.temporaryDirectory.appending(path: "share-\(row.id)"), url = folder.appending(path: FileNamer.sanitize(row.fileName ?? part.originalFilename)), options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = true
-        try? FileManager.default.removeItem(at: folder)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        do { try await PHAssetResourceManager.default().writeData(for: part, toFile: url, options: options); return url } catch { return nil }
+    private func round(_ symbol: String, _ label: String, _ color: Color = .primary, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.headline).foregroundStyle(color).frame(width: 52, height: 52).background(Paint.quiet, in: .circle) }.buttonStyle(Press()).accessibilityLabel(label)
     }
 
-    static func delete(_ rows: [DownloadTask], _ gallery: Gallery, _ downloads: Downloads) async -> Bool {
-        let assets = rows.compactMap { $0.assetId.flatMap { gallery.assets[$0] } }
-        if !assets.isEmpty { guard await gallery.delete(assets) else { return false } }
-        for row in rows { if let file = row.file { try? FileManager.default.removeItem(at: file) } }
-        downloads.thrown(Set(rows.map(\.id)))
-        return true
+    private func share(_ rows: [DownloadTask]) {
+        Task { busy = true; let urls = await Library.files(rows, gallery); busy = false; if urls.isEmpty { router.say("Không đọc được file", "exclamationmark.triangle.fill", bad: true) } else { sharing = Shared(urls: urls) } }
     }
 }
 
-private struct SoundRow: View {
+extension Order {
+    var label: String { switch self { case .page: "Theo trang"; case .month: "Theo tháng"; case .size: "Nặng nhất" } }
+    var symbol: String { switch self { case .page: "person.crop.square"; case .month: "calendar"; case .size: "arrow.down.to.line" } }
+}
+extension MediaType {
+    var label: String { switch self { case .IMAGE: "Ảnh"; case .VIDEO: "Video"; case .AUDIO: "Âm thanh" } }
+    /// Apart from each other also for those who see colours differently, on white and on black.
+    var paint: Color { switch self { case .IMAGE: Color(light: 0x6D4AFF, dark: 0x9B82FF); case .VIDEO: Color(light: 0xE8590C, dark: 0xE8702F); case .AUDIO: Color(light: 0x008A78, dark: 0x1FAE9C) } }
+}
+
+private struct AlbumCard: View {
+    let shelf: Shelf
+    let avatar: String?
+    @Environment(Gallery.self) private var gallery
+    var body: some View {
+        let covers = Array(shelf.files.filter { $0.type != .AUDIO }.prefix(3))
+        VStack(alignment: .leading, spacing: 8) {
+            Color.clear.aspectRatio(1.05, contentMode: .fit).overlay {
+                GeometryReader { area in
+                    HStack(spacing: 2) {
+                        if covers.isEmpty { Rectangle().fill(shelf.platform?.field.base ?? .gray).overlay { Image(systemName: "waveform").font(.largeTitle.weight(.bold)).foregroundStyle(.white) } }
+                        if let first = covers.first { cover(first, 700) }
+                        if covers.count == 3 { VStack(spacing: 2) { cover(covers[1], 300); cover(covers[2], 300) }.frame(width: (area.size.width - 2) / 3) }
+                    }
+                }
+            }
+            .clipShape(.rect(cornerRadius: 18, style: .continuous))
+            HStack(spacing: 8) {
+                if let platform = shelf.platform { if let avatar { Avatar(address: avatar, platform: platform, size: 26) } else { Image(systemName: platform.symbol).font(.footnote.weight(.bold)).foregroundStyle(platform.tint).frame(width: 20) } }
+                VStack(alignment: .leading, spacing: 1) { Text(shelf.title).font(.headline).lineLimit(1); Text("\(shelf.files.count) file, \(Say.size(shelf.bytes))").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+        }
+        .contentShape(.rect).accessibilityElement(children: .combine)
+    }
+    private func cover(_ row: DownloadTask, _ side: CGFloat) -> some View { Saved(asset: row.assetId.flatMap { gallery.assets[$0] }, side: side) }
+}
+
+struct SoundRow: View {
     let row: DownloadTask
-    let picked: Bool?
+    var picked: Bool?
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -158,123 +329,5 @@ private struct SoundRow: View {
             .padding(.horizontal, 20).padding(.vertical, 8).contentShape(.rect)
         }
         .buttonStyle(Press())
-    }
-}
-
-struct ShareSheet: UIViewControllerRepresentable {
-    let urls: [URL]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: urls, applicationActivities: nil) }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-/// Saved pictures and videos in full.
-struct AssetPager: View {
-    let rows: [DownloadTask]
-    let start: Int
-    @Environment(\.dismiss) private var dismiss
-    @Environment(Gallery.self) private var gallery
-    @Environment(Downloads.self) private var downloads
-    @Environment(Router.self) private var router
-    @State private var at: Int?
-    @State private var bare = false
-    @State private var sharing: LibraryView.Shared?
-    @State private var pull: CGFloat = 0
-
-    var body: some View {
-        // What is deleted here leaves the pages, too.
-        let left = rows.filter { $0.assetId.map { gallery.assets[$0] != nil } ?? false }, row = left.first { $0.id == at }
-        ZStack {
-            Color.black.opacity(fade(500, 0.6)).ignoresSafeArea()
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 0) {
-                    ForEach(left) { one in
-                        AssetPage(asset: one.assetId.flatMap { gallery.assets[$0] }, front: one.id == at).containerRelativeFrame([.horizontal, .vertical]).onTapGesture { withAnimation(.easeOut(duration: 0.2)) { bare.toggle() } }
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea().offset(y: pull)
-            if let row, !bare { chrome(row).opacity(fade(120, 1)) }
-        }
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { if abs($0.translation.height) > abs($0.translation.width) * 1.5 || pull > 0 { pull = max(0, $0.translation.height) } }
-            .onEnded { drag in if pull > 120 { dismiss() } else { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { pull = 0 } } })
-        .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear)
-        .onAppear { if at == nil { at = start }; try? AVAudioSession.sharedInstance().setCategory(.playback) }
-        .onChange(of: left.count) { _, count in if count == 0 { dismiss() } else if !left.contains(where: { $0.id == at }) { at = left.first?.id } }
-        .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
-    }
-
-    /// From 1 down to `1 - most` as the page is pulled away.
-    private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, abs(Double(pull)) / distance) }
-
-    private func chrome(_ row: DownloadTask) -> some View {
-        let asset = row.assetId.flatMap { gallery.assets[$0] }
-        return VStack {
-            HStack(spacing: 12) {
-                button("xmark", "Đóng") { dismiss() }
-                VStack(alignment: .leading, spacing: 1) { Text("@" + row.username).font(.headline).lineLimit(1); Text(row.takenAt > 0 ? Say.day(Date(timeIntervalSince1970: TimeInterval(row.takenAt))) : row.platform.label).font(.caption).opacity(0.8) }
-                Spacer()
-            }
-            Spacer()
-            HStack(spacing: 14) {
-                button("square.and.arrow.up", "Chia sẻ") { Task { if let url = await Library.file(row, gallery) { sharing = .init(urls: [url]) } } }
-                button(asset?.isFavorite == true ? "heart.fill" : "heart", "Yêu thích") { if let asset { Task { await gallery.like(asset, !asset.isFavorite) } } }
-                if row.type == .VIDEO { button("waveform", "Tách âm thanh") { Task { await sound(row) } } }
-                button("person.crop.circle", "Mở trang") { dismiss(); router.push(.profile(row.platform, row.username)) }
-                Spacer()
-                button("trash", "Xoá") { Task { _ = await Library.delete([row], gallery, downloads) } }
-            }
-        }
-        .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 6)
-    }
-    private func button(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(.headline).frame(width: 46, height: 46).glass(.circle) }.accessibilityLabel(label)
-    }
-
-    private func sound(_ row: DownloadTask) async {
-        let key = MediaItem.key(row.platform, row.postId, row.itemIndex, .AUDIO)
-        if downloads.tasks.contains(where: { $0.mediaKey == key && $0.status == .DONE && $0.file.map { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) } == true }) { return router.say("Đã có âm thanh của video này") }
-        guard let video = await Library.file(row, gallery) else { return }
-        let out = URL.temporaryDirectory.appending(path: "sound-\(row.id).m4a")
-        do {
-            try await Saver.sound(of: AVURLAsset(url: video), to: out)
-            var made = row
-            (made.mediaKey, made.type, made.extractAudio, made.finishedAt, made.hidden) = (key, .AUDIO, true, Date.now.ms, false)
-            made.totalBytes = (try? out.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            let saved = try await Hub.shared.saver.publish(out, .m4a, made, template: Hub.shared.settings.now.nameTemplate)
-            (made.fileName, made.outputUri) = (saved.name, saved.uri)
-            downloads.made(made)
-            router.say("Đã tách âm thanh")
-        } catch { router.say((AppError.of(error) ?? AppError(.UNKNOWN)).kind.text, "exclamationmark.triangle.fill", bad: true) }
-    }
-}
-
-private struct AssetPage: View {
-    let asset: PHAsset?
-    let front: Bool
-    @State private var image: UIImage?
-    @State private var player: AVPlayer?
-    var body: some View {
-        ZStack {
-            if let player, front { VideoPlayer(player: player).onAppear { player.play() }.onDisappear { player.pause() } }
-            else if let image { Zoom { Image(uiImage: image).resizable().aspectRatio(contentMode: .fit) } } else { ProgressView().tint(.white) }
-        }
-        .task(id: "\(asset?.localIdentifier ?? "") \(front)") {
-            guard let asset else { return }
-            if asset.mediaType == .video {
-                guard front else { player = nil; return }
-                let options = PHVideoRequestOptions()
-                options.isNetworkAccessAllowed = true
-                let item = await withCheckedContinuation { (done: CheckedContinuation<AVPlayerItem?, Never>) in PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { item, _ in done.resume(returning: item) } }
-                if !Task.isCancelled, let item { player = AVPlayer(playerItem: item) }
-            } else if image == nil {
-                let options = PHImageRequestOptions()
-                options.deliveryMode = .highQualityFormat
-                options.isNetworkAccessAllowed = true
-                image = await withCheckedContinuation { done in
-                    PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 2600, height: 2600), contentMode: .aspectFit, options: options) { image, _ in done.resume(returning: image) }
-                }
-            }
-        }
     }
 }

@@ -131,6 +131,13 @@ struct BigButton: View {
     }
 }
 
+/// Filled with the colour of the app. The tint is a light one on black, where white words on it could not be read.
+private struct Filled: ViewModifier {
+    @Environment(\.accent) private var accent
+    func body(content: Content) -> some View { content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(accent.field.base) }
+}
+extension View { func filled() -> some View { modifier(Filled()) } }
+
 /// A button on a coloured block.
 struct FieldButton: View {
     let title: String, symbol: String
@@ -181,9 +188,9 @@ struct Problem: View {
             Text(error.kind.text).multilineTextAlignment(.center).foregroundStyle(.secondary)
             if let until = error.retryAt, until > .now { Text("Thử lại được sau \(Text(until, style: .relative))").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
             HStack(spacing: 10) {
-                if error.kind.loginHelps, let platform { Button("Đăng nhập \(platform.label)") { router.login = platform }.buttonStyle(.borderedProminent) }
+                if error.kind.loginHelps, let platform { Button("Đăng nhập \(platform.label)") { router.login = platform }.filled() }
                 if error.detail == "no access to Photos" {
-                    Button("Mở Cài đặt") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(.borderedProminent)
+                    Button("Mở Cài đặt") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }.filled()
                 }
                 if !error.kind.hopeless { Button("Thử lại", action: retry).buttonStyle(.bordered) }
             }
@@ -213,6 +220,11 @@ enum Say {
     static func length(_ seconds: Int) -> String { Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)) }
     static func ago(_ date: Date) -> String { date.formatted(.relative(presentation: .named).locale(vietnamese)) }
     static func ago(seconds: Int) -> String { ago(Date(timeIntervalSince1970: TimeInterval(seconds))) }
+    /// To a tenth of a second.
+    static func exact(_ seconds: Double) -> String { Duration.seconds(max(0, seconds)).formatted(.time(pattern: .minuteSecond(padMinuteToLength: 1, fractionalSecondsLength: 1))) }
+    static func moment(_ date: Date) -> String { date.formatted(.dateTime.day().month().year().hour().minute().locale(vietnamese)) }
+    static func clock(_ date: Date) -> String { date.formatted(.dateTime.hour().minute().locale(vietnamese)) }
+    static func nearDay(_ date: Date) -> String { Calendar.here.isDateInToday(date) ? "Hôm nay" : Calendar.here.isDateInYesterday(date) ? "Hôm qua" : day(date) }
     static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month().year().locale(vietnamese)) }
 }
 

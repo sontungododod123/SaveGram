@@ -1,1 +1,1 @@
-Bản iPhone đầu tiên: xem và tải từ TikTok, Instagram, Facebook thẳng vào app Ảnh.
+Đủ tính năng như bản Android: thư viện theo trang và theo tháng, Lướt, Dọn nhanh, Nhìn lại, Lịch sử, cắt video, lưu khung hình, bỏ tiếng. Riêng iPhone có video thu nhỏ, AirPlay và nút Tải link đã chép trong Trung tâm điều khiển.

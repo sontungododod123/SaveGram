@@ -10,7 +10,7 @@ struct SettingsView: View {
     @Environment(Router.self) private var router
     @State private var leaving: Account?
     @State private var looking = false
-    @State private var sharing: LibraryView.Shared?
+    @State private var sharing: Shared?
     @State private var clearing = false
 
     var body: some View {
@@ -20,6 +20,7 @@ struct SettingsView: View {
             accountSection
             Section("Giao diện") {
                 Picker("Nền", selection: $settings.now.theme) { Text("Theo iPhone").tag(ThemeMode.SYSTEM); Text("Sáng").tag(ThemeMode.LIGHT); Text("Tối").tag(ThemeMode.DARK) }
+                Toggle("Hiệu ứng khi mở app", isOn: $settings.now.curtain)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Màu")
                     HStack(spacing: 0) {
@@ -33,14 +34,16 @@ struct SettingsView: View {
                     }
                 }
             }
-            Section("Tải xuống") {
+            Section {
+                LabeledContent("Album trong app Ảnh") { TextField("SaveGram", text: $settings.now.folder).multilineTextAlignment(.trailing).submitLabel(.done) }
                 Picker("Chất lượng", selection: $settings.now.quality) { Text("Cao nhất").tag(Quality.BEST); Text("720p").tag(Quality.HD720); Text("Nhẹ nhất").tag(Quality.SMALLEST) }
                 Stepper("Tải cùng lúc: \(settings.now.parallel)", value: $settings.now.parallel, in: 1...6)
                 Toggle("Chỉ tải bằng Wi-Fi", isOn: $settings.now.wifiOnly).onChange(of: settings.now.wifiOnly) { downloads.pump() }
                 Toggle("Tải ngay khi mở link", isOn: $settings.now.autoDownloadOnShare)
                 Toggle("Giữ logo TikTok", isOn: $settings.now.watermark)
                 NavigationLink("Tên file") { NameView() }
-            }
+                Button("Lịch sử tải") { router.push(.history) }
+            } header: { Text("Tải xuống") } footer: { Text("Đổi tên album chỉ áp dụng cho file tải từ lúc này. Album cũ vẫn còn.") }
             Section {
                 Picker("Tự xem trang đã ghim", selection: $settings.now.watchHours) { Text("Tắt").tag(0); ForEach([1, 3, 6, 12, 24], id: \.self) { Text("Mỗi \($0) giờ").tag($0) } }
                 Toggle("Xem cả story", isOn: $settings.now.checkStories)
@@ -56,7 +59,7 @@ struct SettingsView: View {
                 NavigationLink("Sao lưu và khôi phục") { BackupView() }
                 Button("Xoá lịch sử tải") { clearing = true }
             }
-            Section("Ứng dụng") {
+            Section {
                 LabeledContent("Phiên bản", value: Updates.version)
                 Button { Task { looking = true; let ok = await updates.look(asked: true); looking = false; router.say(ok ? updates.newer == nil ? "Bạn đang dùng bản mới nhất" : "Có bản mới" : "Không kiểm tra được, hãy thử lại", ok ? "checkmark.circle.fill" : "wifi.slash", bad: !ok) } } label: {
                     HStack { Text("Kiểm tra bản mới"); Spacer(); if looking { ProgressView() } }
@@ -64,7 +67,7 @@ struct SettingsView: View {
                 Button("Xoá bộ nhớ đệm ảnh") { Pictures.shared.clear(); router.say("Đã xoá") }
                 Toggle("Ghi nhật ký lỗi", isOn: $settings.now.debugLog)
                 if settings.now.debugLog { Button("Gửi nhật ký") { if FileManager.default.fileExists(atPath: AppLog.file.path(percentEncoded: false)) { sharing = .init(urls: [AppLog.file]) } else { router.say("Nhật ký còn trống", "doc", bad: true) } } }
-            }
+            } header: { Text("Ứng dụng") } footer: { Text("SaveGram chỉ dành cho mục đích cá nhân. Hãy tôn trọng bản quyền của chủ nội dung: chỉ tải nội dung của bạn hoặc khi được cho phép, và không đăng lại nếu chưa được đồng ý. Ứng dụng không liên kết với TikTok, Instagram hay Facebook.").padding(.top, 12) }
         }
         .navigationTitle("Cài đặt")
         .confirmationDialog("Đăng xuất \(leaving?.username ?? "")?", isPresented: Binding { leaving != nil } set: { if !$0 { leaving = nil } }, titleVisibility: .visible, presenting: leaving) { account in
@@ -82,7 +85,7 @@ struct SettingsView: View {
                     Image(systemName: account.platform.symbol).font(.footnote.weight(.bold)).foregroundStyle(.white).frame(width: 36, height: 36).background(account.platform.field.base, in: .circle)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(account.username).font(.headline)
-                        Text(account.expired ? "Phiên đã hết hạn, hãy đăng nhập lại" : account.active ? "Đang dùng" : "Bấm để dùng").font(.footnote).foregroundStyle(account.expired ? .red : .secondary)
+                        Text(account.expired ? "Phiên đã hết hạn, hãy đăng nhập lại" : !account.active ? "Bấm để dùng" : Hub.shared.gate.resting(account.platform).map { "Đang nghỉ, dùng lại được lúc \(Say.clock($0))" } ?? "Đang dùng").font(.footnote).foregroundStyle(account.expired ? .red : .secondary)
                     }
                     Spacer()
                     if account.active { Image(systemName: account.expired ? "exclamationmark.circle.fill" : "checkmark.circle.fill").foregroundStyle(account.expired ? .red : Paint.good) }
@@ -121,7 +124,7 @@ private struct BackupView: View {
     @State private var withAccounts = false
     @State private var password = ""
     @State private var busy = false
-    @State private var sharing: LibraryView.Shared?
+    @State private var sharing: Shared?
     @State private var choosing = false
     @State private var waiting: Data?
     @State private var wrong = false

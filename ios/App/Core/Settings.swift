@@ -6,6 +6,8 @@ enum Accent: String, Codable, CaseIterable { case VIOLET, LAGOON, FOREST, EMBER,
 
 /// The names are those of the Android app, so that a backup can go from one phone to the other.
 struct AppSettings: Codable, Equatable {
+    /// The album in Photos.
+    var folder = "SaveGram"
     var nameTemplate = FileNamer.defaultTemplate
     var parallel = 3
     var quality = Quality.BEST
@@ -23,6 +25,14 @@ struct AppSettings: Codable, Equatable {
     var checkStories = false
     /// The app looks at the pinned pages by itself, this many hours apart. 0 turns it off.
     var watchHours = 3
+    /// The feed goes on to the next post by itself.
+    var feedAuto = false
+    /// How large the pictures in the library are, from the largest, 0, on.
+    var cells = 1
+    /// The month or year that was looked back at last.
+    var recapSeen = ""
+    /// The app opens with a short animation.
+    var curtain = true
     var locked = false
     /// Links the person looked up, latest first.
     var searches: [String] = []
@@ -43,6 +53,7 @@ struct AppSettings: Codable, Equatable {
         }
         var settings = (try? decode(all)) ?? AppSettings()
         settings.parallel = min(max(settings.parallel, 1), 6)
+        settings.cells = min(max(settings.cells, 0), 3)
         settings.coolDownMinutes = min(max(settings.coolDownMinutes, 1), 120)
         return settings
     }

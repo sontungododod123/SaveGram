@@ -83,12 +83,13 @@ struct Remote: View {
 struct Saved: View {
     let asset: PHAsset?
     var side: CGFloat = 400
+    var fit = false
     @State private var image: UIImage?
     nonisolated private static let manager = PHCachingImageManager()
 
     var body: some View {
         Color.clear.overlay {
-            if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: .fill) } else { Rectangle().fill(Paint.quiet) }
+            if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill) } else if !fit { Rectangle().fill(Paint.quiet) }
         }
         .clipped().contentShape(.rect)
         .task(id: asset?.localIdentifier) {
@@ -98,7 +99,7 @@ struct Saved: View {
             options.resizeMode = .fast
             options.isNetworkAccessAllowed = true
             let stream = AsyncStream<UIImage> { next in
-                let id = Self.manager.requestImage(for: asset, targetSize: CGSize(width: side, height: side), contentMode: .aspectFill, options: options) { image, info in
+                let id = Self.manager.requestImage(for: asset, targetSize: CGSize(width: side, height: side), contentMode: fit ? .aspectFit : .aspectFill, options: options) { image, info in
                     if let image { next.yield(image) }
                     if info?[PHImageResultIsDegradedKey] as? Bool != true { next.finish() }
                 }

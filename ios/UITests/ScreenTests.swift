@@ -28,17 +28,129 @@ final class ScreenTests: XCTestCase {
         XCTAssert(allow.waitForExistence(timeout: 240))
         allow.tap()
         tab("Thư viện")
-        let picture = app.buttons["Ảnh của nasa"].firstMatch
-        XCTAssert(picture.waitForExistence(timeout: 90))
+        XCTAssert(starting("18 file", in: app.staticTexts).waitForExistence(timeout: 120))
         Thread.sleep(forTimeInterval: 3)
-        shoot("8b-library-full")
+        shoot("8b-library-pages")
+
+        app.buttons.matching(NSPredicate(format: "label CONTAINS '@nasa'")).firstMatch.tap()
+        let picture = app.buttons["Ảnh của nasa"].firstMatch
+        XCTAssert(picture.waitForExistence(timeout: 10))
+        shoot("8c-library-page")
         picture.tap()
-        XCTAssert(app.buttons["Yêu thích"].waitForExistence(timeout: 10))
-        Thread.sleep(forTimeInterval: 1)
-        shoot("8c-library-viewer")
-        app.buttons["Đóng"].tap()
+        XCTAssert(app.buttons["Công cụ"].waitForExistence(timeout: 10))
+        shoot("8d-library-viewer")
+        tapPicture(hides: app.buttons["Công cụ"])
+        app.buttons["Thông tin"].tap()
+        XCTAssert(app.navigationBars["Thông tin"].waitForExistence(timeout: 5))
+        shoot("8e-library-info")
+        app.swipeDown(velocity: .fast)
+        close()
         XCTAssert(picture.waitForExistence(timeout: 5))
+
+        app.buttons["Video của nasa"].firstMatch.tap()
+        XCTAssert(app.buttons["Dừng"].waitForExistence(timeout: 15))
+        shoot("8f-library-video")
+        tapPicture(hides: app.buttons["Công cụ"])
+        app.buttons["Công cụ"].tap()
+        app.buttons["Cắt video"].tap()
+        let end = app.otherElements["Kết thúc"].exists ? app.otherElements["Kết thúc"] : app.descendants(matching: .any)["Kết thúc"]
+        XCTAssert(end.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        end.press(forDuration: 0.1, thenDragTo: app.staticTexts["Cắt video"].firstMatch.exists ? app.descendants(matching: .any)["Bắt đầu"] : end)
+        shoot("8g-cut")
+        starting("Lưu đoạn").tap()
+        XCTAssert(app.buttons["Công cụ"].waitForExistence(timeout: 30))
+        close()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssert(starting("19 file", in: app.staticTexts).waitForExistence(timeout: 20)) // the part that was cut out
+        app.buttons["Theo trang"].tap()
+        app.buttons["Theo tháng"].tap()
+        XCTAssert(picture.waitForExistence(timeout: 10))
+        shoot("8h-library-months")
+        app.buttons["Chọn"].tap()
+        // One stroke takes the whole row.
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS ' của '"))
+        row.element(boundBy: 0).press(forDuration: 0.05, thenDragTo: row.element(boundBy: 2))
+        XCTAssert(starting("Chia sẻ 3 file").waitForExistence(timeout: 5))
+        shoot("8i-library-stroke")
+        app.buttons["Xong"].tap()
+
+        app.buttons["Lướt"].tap()
+        XCTAssert(app.buttons["Đăng lại"].waitForExistence(timeout: 10))
+        shoot("8j-feed")
+        close()
+
+        app.buttons["Dọn nhanh"].tap()
+        let twins = app.buttons.matching(NSPredicate(format: "label CONTAINS 'File trùng nhau' AND label CONTAINS '1 file'")).firstMatch
+        XCTAssert(twins.waitForExistence(timeout: 30))
+        shoot("8k-clean")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'File nặng nhất'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["Còn 19 file"].waitForExistence(timeout: 5))
+        app.buttons["Xoá"].tap()
+        XCTAssert(app.staticTexts["Còn 18 file"].waitForExistence(timeout: 5))
+        shoot("8l-clean-cards")
+        app.buttons["Giữ"].tap()
+        XCTAssert(app.staticTexts["Còn 17 file"].waitForExistence(timeout: 5))
+        app.buttons["Xong"].tap()
+        XCTAssert(app.staticTexts["Xoá 1 file này?"].waitForExistence(timeout: 5))
+        shoot("8m-clean-review")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        starting("Nhìn lại").tap()
+        XCTAssert(app.buttons["Đóng"].waitForExistence(timeout: 10))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        for name in ["8n-recap-cover", "8o-recap-amount", "8p-recap-page", "8q-recap-time", "8r-recap-tags"] { Thread.sleep(forTimeInterval: 1); shoot(name); right.tap() }
+        XCTAssert(app.buttons["Chia sẻ"].waitForExistence(timeout: 5))
+        shoot("8s-recap-sum")
+        close()
+
+        app.buttons["Lịch sử"].tap()
+        XCTAssert(app.navigationBars["Lịch sử tải"].waitForExistence(timeout: 5))
+        shoot("8t-history")
+        tab("Tải")
+        app.buttons["Đã hiểu"].tap()
+        app.swipeUp()
+        XCTAssert(starting("Ảnh vừa tải của").waitForExistence(timeout: 5))
+        shoot("8u-home-recent")
     }
+
+    /// One tap takes the buttons away, the next brings them back.
+    private func tapPicture(hides button: XCUIElement) {
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.tap()
+        XCTAssert(button.waitForNonExistence(timeout: 5))
+        middle.tap()
+        XCTAssert(button.waitForExistence(timeout: 5))
+    }
+
+    /// Stories go on with the next person by themselves.
+    @MainActor func testStories() {
+        tab("Instagram")
+        app.buttons["Story của nasa"].tap()
+        XCTAssert(app.staticTexts["@nasa"].waitForExistence(timeout: 10))
+        shoot("7c-story")
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        right.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        right.tap()
+        XCTAssert(app.staticTexts["@vietnam.travel"].waitForExistence(timeout: 6))
+        shoot("7d-story-next")
+        close()
+        XCTAssert(app.buttons["Đang theo dõi"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testOpening() {
+        app.terminate()
+        app.launchArguments = ["-demo", "-curtain"]
+        app.launch()
+        shoot("0-opening")
+        app.buttons["Cài đặt"].firstMatch.tap()
+        XCTAssert(app.navigationBars["Cài đặt"].waitForExistence(timeout: 15))
+    }
+
+    private func starting(_ words: String, in kind: XCUIElementQuery? = nil) -> XCUIElement { (kind ?? app.buttons).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch }
+    private func close() { app.buttons["Đóng"].firstMatch.tap(); Thread.sleep(forTimeInterval: 0.6) }
 
     @MainActor func testScreens() {
         XCTAssert(app.staticTexts["SaveGram"].waitForExistence(timeout: 20))
@@ -50,6 +162,12 @@ final class ScreenTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bình minh'")).firstMatch.tap()
         XCTAssert(app.buttons["Đóng"].waitForExistence(timeout: 10))
         shoot("3-viewer")
+        app.buttons["Đóng"].tap()
+        // The second post is a picture.
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bình minh'")).element(boundBy: 1).tap()
+        XCTAssert(app.buttons["Đóng"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        tapPicture(hides: app.buttons["Đóng"])
         app.buttons["Đóng"].tap()
         app.buttons["more"].firstMatch.tap()
         app.buttons["Chọn từng bài"].tap()
@@ -83,9 +201,15 @@ final class ScreenTests: XCTestCase {
         XCTAssert(field.waitForExistence(timeout: 20))
         field.tap()
         field.typeText("https://www.instagram.com/p/C1abcdef/")
+        shoot("a-link-typed")
         app.buttons["look"].tap()
         XCTAssert(app.buttons["Tải 3 file"].waitForExistence(timeout: 10))
         shoot("a-result")
+        app.buttons["Thêm"].firstMatch.tap()
+        app.buttons["Chọn từng file"].tap()
+        app.buttons["Chọn file 2"].tap()
+        XCTAssert(app.buttons["Tải 1 file"].waitForExistence(timeout: 5))
+        shoot("a-result-choose")
     }
 
     @MainActor func testLoginPageOpens() {

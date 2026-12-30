@@ -12,5 +12,8 @@ struct OpenLink: AppIntent {
 }
 
 struct SaveGramShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] { AppShortcut(intent: OpenLink(), phrases: ["Mở link bằng \(.applicationName)"], shortTitle: "Mở link", systemImageName: "arrow.down.circle.fill") }
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: TakeCopied(), phrases: ["Tải link đã chép bằng \(.applicationName)"], shortTitle: "Tải link đã chép", systemImageName: "doc.on.clipboard.fill")
+        AppShortcut(intent: OpenLink(), phrases: ["Mở link bằng \(.applicationName)"], shortTitle: "Mở link", systemImageName: "arrow.down.circle.fill")
+    }
 }

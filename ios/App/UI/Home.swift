@@ -12,14 +12,23 @@ struct HomeView: View {
     @State private var plan: Plan?
     @FocusState private var typing: Bool
     @State private var high = true
+    @State private var open: Int?
+    @State private var clip = false
+    @AppStorage("clip") private var clipSeen = 0
+    @AppStorage("news") private var news = ""
+    @Environment(Gallery.self) private var gallery
+    @Environment(\.scenePhase) private var phase
+    @Namespace private var space
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 header.tellsTop($high)
-                if let newer = updates.newer { NewVersion(release: newer) }
+                if let newer = updates.newer { NewVersion(release: newer) } else if news != Updates.version { NewsCard { withAnimation { news = Updates.version } } }
+                resting
                 if !downloads.active.isEmpty { queue }
                 if !pages.all.isEmpty { pinned }
+                recent
                 if !settings.now.searches.isEmpty { searches }
                 if pages.all.isEmpty && settings.now.searches.isEmpty { hints }
             }
@@ -33,10 +42,60 @@ struct HomeView: View {
             }
         }
         .coloredTop(high)
+        .onAppear { if news.isEmpty, downloads.tasks.isEmpty, pages.all.isEmpty { news = Updates.version } } // nothing is new to somebody new
+        .task(id: downloads.history.count) { await gallery.look(for: downloads.history.compactMap(\.assetId)) }
+        .task(id: phase) { if phase == .active { await feel() } }
+        .fullScreenCover(item: Binding { open.map { Opened(id: $0) } } set: { open = $0?.id }) { AssetPager(rows: latest, start: $0.id, space: space) }
         .confirmationDialog("@\(asked ?? "") ở đâu?", isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, titleVisibility: .visible) {
             ForEach(Platform.allCases) { platform in Button(platform.label) { if let asked { router.push(.profile(platform, asked)) } } }
         }
         .sheet(item: $plan) { plan in PlanSheet(plan: plan) { pages.visitAll() } }
+    }
+
+    private struct Opened: Identifiable { var id: Int }
+    private var latest: [DownloadTask] { Library.here(Array(downloads.history.lazy.filter { $0.type != .AUDIO }.prefix(14)), gallery) }
+
+    /// Whether a link was copied. iOS tells that much without showing what it is, and without asking.
+    private func feel() async {
+        let board = UIPasteboard.general
+        guard board.changeCount != clipSeen else { clip = false; return }
+        let found = try? await board.detectedPatterns(for: [\.probableWebURL])
+        withAnimation { clip = found?.isEmpty == false }
+    }
+
+    /// What was typed, as the app understands it.
+    private var guess: (words: String, platform: Platform?)? {
+        let all = LinkParser.findAll(text).compactMap(LinkParser.parse)
+        guard let first = all.first else { return nil }
+        return all.count > 1 ? ("\(all.count) link sẵn sàng", nil) : (first.words, first.platform)
+    }
+
+    @ViewBuilder private var resting: some View {
+        ForEach(Platform.allCases) { platform in
+            if let until = Hub.shared.gate.resting(platform) { Label("\(platform.label) đang nghỉ, dùng lại được lúc \(Say.clock(until))", systemImage: "hourglass").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 24) }
+        }
+    }
+
+    @ViewBuilder private var recent: some View {
+        let rows = latest
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionTitle("Vừa tải xong") { Button("Thư viện") { router.tab = .library } }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(rows) { row in
+                            let asset = row.assetId.flatMap { gallery.assets[$0] }
+                            Button { open = row.id } label: {
+                                Saved(asset: asset, side: 400).frame(width: 108, height: 144).overlay(alignment: .bottomTrailing) { if let asset, asset.mediaType == .video { Length(seconds: Int(asset.duration.rounded())).padding(6) } }.clipShape(.rect(cornerRadius: 16, style: .continuous))
+                            }
+                            .buttonStyle(Press()).zoomSource(row.id, space).accessibilityLabel("\(row.type.label) vừa tải của \(row.username)")
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .frame(height: 144)
+            }
+        }
     }
 
     private var header: some View {
@@ -50,9 +109,11 @@ struct HomeView: View {
                 if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.gray) }.frame(width: 36, height: 44).accessibilityLabel("Xoá") }
             }
             .padding(.leading, 18).padding(.trailing, 8).frame(minHeight: 54).background(.white, in: .rect(cornerRadius: 27, style: .continuous))
+            if let guess { Label(guess.words, systemImage: guess.platform?.symbol ?? "link").font(.subheadline.weight(.semibold)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 34).background((guess.platform?.field.base ?? .black.opacity(0.25)), in: .capsule).transition(.opacity.combined(with: .move(edge: .top))) }
+            else if clip, text.isEmpty { Label("Bạn vừa chép một link, bấm Dán để xem", systemImage: "arrow.turn.left.down").font(.subheadline.weight(.semibold)) }
             HStack(spacing: 10) {
                 // This button is drawn by iOS, which is why it may read the clipboard without asking.
-                PasteButton(payloadType: String.self) { found in Task { @MainActor in if let all = found.first { router.open(all, .shared) } } }
+                PasteButton(payloadType: String.self) { found in Task { @MainActor in clipSeen = UIPasteboard.general.changeCount; clip = false; if let all = found.first { router.open(all, .shared) } } }
                     .buttonBorderShape(.capsule).tint(.white.opacity(0.24)).controlSize(.large)
                 Button(action: go) {
                     Label("Xem", systemImage: "arrow.right").labelStyle(.titleAndIcon).font(.headline).foregroundStyle(accent.field.base)
@@ -61,6 +122,7 @@ struct HomeView: View {
                 .buttonStyle(Press()).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).opacity(text.isEmpty ? 0.6 : 1).accessibilityIdentifier("look")
             }
         }
+        .animation(.easeOut(duration: 0.2), value: guess?.words)
         .foregroundStyle(.white).padding(20).padding(.bottom, 8)
         .background { FieldBackground(field: accent.field) }
     }
@@ -79,7 +141,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     let open = downloads.active, failed = open.filter { $0.status == .FAILED }.count, going = open.count - failed
                     Text(going > 0 ? "\(going) file đang chờ tải" : "\(failed) file bị lỗi").font(.headline)
-                    Text(!downloads.online ? "Đang chờ mạng" : downloads.waitsForWifi ? "Đang chờ Wi-Fi" : failed > 0 && going > 0 ? "\(failed) file bị lỗi" : "Bấm để xem hàng đợi").font(.subheadline).foregroundStyle(.secondary)
+                    Text(!downloads.online ? "Đang chờ mạng" : downloads.waitsForWifi ? "Đang chờ Wi-Fi" : failed > 0 && going > 0 ? "\(failed) file bị lỗi" : downloads.speed > 0 ? "\(Say.size(downloads.speed)) mỗi giây" : "Bấm để xem hàng đợi").monospacedDigit().contentTransition(.numericText()).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
@@ -92,7 +154,7 @@ struct HomeView: View {
     private var pinned: some View {
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle("Trang đã ghim") {
-                if let checking = pages.checking { Text("\(checking.done + 1)/\(checking.of)").foregroundStyle(.secondary).monospacedDigit() } else { Button("Tìm bài mới") { Task { await check() } } }
+                if let checking = pages.checking { HStack(spacing: 12) { Text("\(checking.done + 1)/\(checking.of)").foregroundStyle(.secondary).monospacedDigit(); Button("Dừng") { pages.stop() } } } else { Button("Tìm bài mới") { Task { await check() } } }
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
@@ -169,13 +231,7 @@ private struct SearchRow: View {
         .padding(.horizontal, 22).frame(minHeight: 48).contentShape(.rect)
     }
     private var target: LinkTarget? { LinkParser.parse(link) }
-    private var platform: Platform? {
-        switch target {
-        case .post(let p, _, _, _), .story(let p, _, _), .profile(let p, _), .shortLink(let p, _): p
-        case .highlight: .INSTAGRAM
-        default: nil
-        }
-    }
+    private var platform: Platform? { target?.platform }
     private var title: String {
         switch target {
         case .profile(_, let name), .story(.INSTAGRAM, let name, _), .story(.TIKTOK, let name, _), .handle(let name): "@" + name
@@ -192,7 +248,7 @@ private struct PinnedFace: View {
     @Environment(Router.self) private var router
     @Environment(Pages.self) private var pages
     var body: some View {
-        let new = page.fresh + page.freshStories
+        let new = pages.newOn(page), name = page.username.allSatisfy(\.isNumber) && !page.name.isEmpty ? page.name : page.username
         Button { router.push(.profile(page.platform, page.username)) } label: {
             VStack(spacing: 6) {
                 Avatar(address: page.avatarUrl, platform: page.platform, size: 66, ring: new > 0 || page.freshStories > 0 ? true : false)
@@ -206,11 +262,25 @@ private struct PinnedFace: View {
                         Image(systemName: page.platform.symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 22, height: 22)
                             .background(page.platform.field.base, in: .circle).overlay { Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2) }
                     }
-                Text(page.username).font(.caption.weight(.medium)).lineLimit(1).frame(width: 78)
+                Text(name).font(.caption.weight(.medium)).lineLimit(1).frame(width: 78)
             }
         }
-        .buttonStyle(Press()).accessibilityElement(children: .ignore).accessibilityLabel("\(page.username), \(page.platform.label)" + (new > 0 ? ", \(new) mục mới" : "")).accessibilityAddTraits(.isButton)
+        .buttonStyle(Press()).accessibilityElement(children: .ignore).accessibilityLabel("\(name), \(page.platform.label)" + (new > 0 ? ", \(new) mục mới" : "")).accessibilityAddTraits(.isButton)
         .contextMenu { Button("Bỏ ghim", systemImage: "pin.slash", role: .destructive) { withAnimation { pages.unpin(page.platform, page.username) } } }
+    }
+}
+
+/// What this version can do that the one before could not. Shown once.
+private struct NewsCard: View {
+    let close: () -> Void
+    private static let lines = [("square.stack.fill", "Thư viện theo trang, theo tháng, và màn Lướt"), ("scissors", "Cắt video, lưu khung hình, tách hoặc bỏ tiếng"), ("sparkles", "Dọn nhanh và Nhìn lại"), ("switch.2", "Nút Tải link đã chép trong Trung tâm điều khiển")]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Có gì mới trong \(Updates.version)").font(.headline)
+            ForEach(Self.lines, id: \.0) { symbol, line in HStack(alignment: .firstTextBaseline, spacing: 12) { Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint).frame(width: 24); Text(line).font(.subheadline) } }
+            Button("Đã hiểu", action: close).filled().padding(.top, 2)
+        }
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Paint.quiet, in: .rect(cornerRadius: 22, style: .continuous)).padding(.horizontal, 16)
     }
 }
 
@@ -222,7 +292,7 @@ struct NewVersion: View {
             Text("Có bản \(release.version)").font(.headline)
             if !release.notes.isEmpty { Text(release.notes).font(.subheadline).foregroundStyle(.secondary) }
             Text("iPhone không cho app tự thay chính nó. Hãy tải file IPA mới rồi cài đè bằng Sideloadly, dữ liệu vẫn còn.").font(.footnote).foregroundStyle(.secondary)
-            Button("Mở trang tải") { open(Updates.page) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.top, 4)
+            Button("Mở trang tải") { open(Updates.page) }.filled().padding(.top, 4)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Paint.quiet, in: .rect(cornerRadius: 22, style: .continuous)).padding(.horizontal, 16)
     }
