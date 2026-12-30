@@ -19,8 +19,8 @@ import XCTest
         let end = Date.now + seconds
         while downloads.active.contains(where: { $0.status != .FAILED }), .now < end { try? await Task.sleep(for: .milliseconds(100)) }
     }
-    /// `place` puts the file where a transfer would have left it, as that is where the queue looks first.
-    private func place(_ data: Data, _ name: String) throws { try data.write(to: Fetcher.done(name)) }
+    /// Puts the file of the first row where a transfer would have left it, as that is where the queue looks first.
+    private func place(_ data: Data, _ part: String, _ downloads: Downloads) throws { try data.write(to: Fetcher.done("\(downloads.tasks[0].id).\(part)")) }
 
     private func picture() -> Data { UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).jpegData(withCompressionQuality: 0.9) { UIColor.purple.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 64, height: 64)) } }
 
@@ -53,8 +53,8 @@ import XCTest
 
     func testPictureGoesToPhotos() async throws {
         let downloads = queue(), id = UUID().uuidString
-        try place(picture(), "1.part")
         XCTAssertEqual(downloads.begin(downloads.plan([MediaPost(platform: .INSTAGRAM, id: id, username: "nasa", sourceURL: "", items: [item(id, .IMAGE)])])), 1)
+        try place(picture(), "part", downloads)
         await downloads.start()
         await finish(downloads)
         let row = try XCTUnwrap(downloads.tasks.first)
@@ -62,7 +62,7 @@ import XCTest
         let asset = try XCTUnwrap(PHAsset.fetchAssets(withLocalIdentifiers: [try XCTUnwrap(row.assetId)], options: nil).firstObject)
         XCTAssertEqual(asset.creationDate?.timeIntervalSince1970, 1_700_000_000)
         XCTAssertEqual(PHAssetResource.assetResources(for: asset).first?.originalFilename, row.fileName)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: Fetcher.done("1.part").path(percentEncoded: false)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Fetcher.done("\(row.id).part").path(percentEncoded: false)))
         // Known from now on, also after the app was closed.
         XCTAssertEqual(downloads.enqueue([DownloadTask(item(id, .IMAGE), nil)]), 0)
         // In the one album for all.
@@ -74,9 +74,9 @@ import XCTest
 
     func testSoundAndPictureAreJoined() async throws {
         let downloads = queue(), id = UUID().uuidString, film = try await film(), sound = try sound()
-        try place(Data(contentsOf: film), "1.part")
-        try place(Data(contentsOf: sound), "1.sound")
         downloads.enqueue([DownloadTask(item(id, .VIDEO, audio: "https://localhost/never"), item(id, .VIDEO, audio: "https://localhost/never").variants[0])])
+        try place(Data(contentsOf: film), "part", downloads)
+        try place(Data(contentsOf: sound), "sound", downloads)
         await downloads.start()
         await finish(downloads)
         let row = try XCTUnwrap(downloads.tasks.first)
@@ -95,8 +95,8 @@ import XCTest
 
     func testErrorPageIsNotSaved() async throws {
         let downloads = queue()
-        try place(Data("<html>nope</html>".utf8), "1.part")
         downloads.enqueue([DownloadTask(item("x", .IMAGE), item("x", .IMAGE).variants[0])])
+        try place(Data("<html>nope</html>".utf8), "part", downloads)
         await downloads.start()
         await finish(downloads)
         XCTAssertEqual(downloads.tasks.first?.status, .FAILED)
@@ -118,10 +118,14 @@ import XCTest
         downloads.enqueue([DownloadTask(item("a", .IMAGE), nil), DownloadTask(item("b", .VIDEO), nil)])
         downloads.pauseAll()
         XCTAssertEqual(downloads.tasks.map(\.status), [.PAUSED, .PAUSED])
-        downloads.remove(1)
-        XCTAssertEqual(downloads.tasks.map(\.id), [2])
+        let ids = downloads.tasks.map(\.id)
+        downloads.remove(ids[0])
+        XCTAssertEqual(downloads.tasks.map(\.id), [ids[1]])
         downloads.removeAll()
         XCTAssertTrue(downloads.active.isEmpty)
+        // The next one must not take over what a removed one has left of its file.
+        downloads.enqueue([DownloadTask(item("c", .IMAGE), nil)])
+        XCTAssertGreaterThan(downloads.tasks[0].id, ids[1])
     }
 
     func testPlanSkipsWhatIsSaved() {

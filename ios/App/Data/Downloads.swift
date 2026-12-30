@@ -97,6 +97,10 @@ import UIKit
 
     // MARK: Changes
 
+    /// Never one that was used since the app was started: what a removed row has left of its file must not end up in another one.
+    private func newId() -> Int { Self.lastId = max(Self.lastId, tasks.last?.id ?? 0) + 1; return Self.lastId }
+    private static var lastId = 0
+
     private func index(_ id: Int) -> Int? {
         var low = 0, high = tasks.count
         while low < high { let mid = (low + high) / 2; if tasks[mid].id < id { low = mid + 1 } else { high = mid } }
@@ -118,10 +122,9 @@ import UIKit
         }
         let known = Set(tasks.filter(\.open).map(\.mediaKey)).union(saved)
         if share == nil { round = (0, 0) }
-        var next = (tasks.last?.id ?? 0) + 1, count = 0
+        var count = 0
         for var task in new where !known.contains(task.mediaKey) {
-            task.id = next
-            next += 1
+            task.id = newId()
             count += 1
             tasks.append(task)
         }
@@ -155,16 +158,15 @@ import UIKit
     /// Something that was made of a saved file, such as its sound.
     func made(_ task: DownloadTask) {
         var task = task
-        task.id = (tasks.last?.id ?? 0) + 1
+        task.id = newId()
         tasks.append(task)
         changed()
     }
     /// Rows of a backup. Returns how many were new.
     func restore(_ rows: [DownloadTask]) -> Int {
-        var next = (tasks.last?.id ?? 0) + 1, count = 0
+        var count = 0
         for var row in rows where !saved.contains(row.mediaKey) {
-            (row.id, row.status, row.error, row.url, row.audioUrl, row.outputUri, row.ahead) = (next, .DONE, nil, "", nil, nil, false)
-            next += 1
+            (row.id, row.status, row.error, row.url, row.audioUrl, row.outputUri, row.ahead) = (newId(), .DONE, nil, "", nil, nil, false)
             count += 1
             saved.insert(row.mediaKey)
             tasks.append(row)
