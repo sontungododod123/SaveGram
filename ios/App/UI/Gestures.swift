@@ -107,7 +107,7 @@ struct PullAway: ViewModifier {
     /// Up to here nothing happens when the finger is lifted.
     static let far: CGFloat = 64
     @Binding var pull: CGFloat
-    /// Whether it closes: from iOS 18 on the system does that for pages that grew out of a picture.
+    /// Whether it closes. The system's own way for pages that grew out of a picture does not begin next to this gesture.
     var on = true
     /// Something is enlarged, and the finger moves it about.
     var near = false
@@ -182,7 +182,7 @@ struct Skips: ViewModifier {
         }
         .overlay(alignment: side < 0 ? .leading : .trailing) {
             Image(systemName: side < 0 ? "gobackward.5" : "goforward.5").font(.system(size: 46, weight: .semibold)).foregroundStyle(.white).shadow(radius: 8)
-                .keyframeAnimator(initialValue: Now(), trigger: count) { symbol, now in symbol.rotationEffect(.degrees(now.turn * side)).scaleEffect(now.size).opacity(now.seen) } keyframes: { _ in
+                .keyframeAnimator(initialValue: Now(), trigger: count) { [side] symbol, now in symbol.rotationEffect(.degrees(now.turn * side)).scaleEffect(now.size).opacity(now.seen) } keyframes: { _ in
                     KeyframeTrack(\.seen) { LinearKeyframe(1, duration: 0.08); LinearKeyframe(1, duration: 0.35); LinearKeyframe(0, duration: 0.2) }
                     KeyframeTrack(\.size) { SpringKeyframe(1, duration: 0.3, spring: .bouncy) }
                     KeyframeTrack(\.turn) { SpringKeyframe(40, duration: 0.2); SpringKeyframe(0, duration: 0.3) }
@@ -242,6 +242,8 @@ extension View { func pulse() -> some View { modifier(Pulse()) } }
 
 /// The messages of the app. Every page that covers the whole screen needs them for itself, as it covers those below it, too.
 private struct Notes: ViewModifier {
+    /// Free space above, where a page has its buttons.
+    let below: CGFloat
     @Environment(Router.self) private var router
     @State private var lift: CGFloat = 0
     func body(content: Content) -> some View {
@@ -257,12 +259,12 @@ private struct Notes: ViewModifier {
                 .onTapGesture { note.queue ? router.showQueue() : router.hush() }
                 .gesture(DragGesture(minimumDistance: 6).onChanged { lift = min(6, $0.translation.height) }.onEnded { if $0.translation.height < -12 { router.hush() } else { withAnimation(.spring(response: 0.3)) { lift = 0 } } })
                 .onAppear { lift = 0 }
-                .padding(.horizontal, 24).padding(.top, 4).transition(.move(edge: .top).combined(with: .opacity)).accessibilityHidden(true)
+                .padding(.horizontal, 24).padding(.top, 4 + below).transition(.move(edge: .top).combined(with: .opacity)).accessibilityHidden(true)
             }
         }
     }
 }
-extension View { func notes() -> some View { modifier(Notes()) } }
+extension View { func notes(below: CGFloat = 0) -> some View { modifier(Notes(below: below)) } }
 
 private struct SpaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
 extension EnvironmentValues {

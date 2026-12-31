@@ -47,8 +47,8 @@ struct AssetPager: View {
             UpHint(pull: pull, symbol: "info", words: "xem thông tin")
             if held, playing.going { Label("2×", systemImage: "forward.fill").font(.subheadline.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 9).glass().frame(maxHeight: .infinity, alignment: .top).padding(.top, 70) }
         }
-        .modifier(PullAway(pull: $pull, on: !(Self.zooms && space != nil), near: near, up: { telling = row }) { dismiss() })
-        .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear).notes()
+        .modifier(PullAway(pull: $pull, near: near, up: { telling = row }) { dismiss() })
+        .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear).interactiveDismissDisabled().notes(below: 56)
         .modifier(ZoomTo(id: at ?? start, space: space))
         .onAppear { if at == nil { at = start }; try? AVAudioSession.sharedInstance().setCategory(.playback) }
         .onDisappear { playing.stop() }
@@ -56,13 +56,12 @@ struct AssetPager: View {
         .onChange(of: left.count) { _, count in if count == 0 { dismiss() } else if !left.contains(where: { $0.id == at }) { at = left.first?.id } }
         .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
         .sheet(item: $telling) { row in InfoSheet(row: row, asset: row.assetId.flatMap { gallery.assets[$0] }) }
-        .fullScreenCover(item: $cutting) { row in CutView(row: row).notes() }
+        .fullScreenCover(item: $cutting) { row in CutView(row: row).notes(below: 44) }
         .onChange(of: cutting) { _, now in if now != nil { playing.pause() } }
         .sensoryFeedback(.selection, trigger: at)
     }
     private func tapped() { if !held { withAnimation(.easeOut(duration: 0.2)) { bare.toggle() } } }
     /// From iOS 18 on the system itself lets go of the page, and it shrinks into its cell.
-    private static var zooms: Bool { if #available(iOS 18, *) { return true }; return false }
 
     /// From 1 down to `1 - most` as the page is pulled away.
     private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, max(0, Double(pull)) / distance) }

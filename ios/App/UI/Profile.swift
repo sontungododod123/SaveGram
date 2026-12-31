@@ -281,10 +281,13 @@ struct ProfileView: View {
         let step = shift < 0 ? 1 : -1
         return VStack(spacing: 0) { content }.frame(maxWidth: .infinity, minHeight: 420, alignment: .top).offset(x: shift)
             .background(alignment: shift < 0 ? .topTrailing : .topLeading) {
-                if shift != 0, let next = neighbour(step) { Text(label(next)).font(.headline).foregroundStyle(.secondary).fixedSize().opacity(min(1, abs(shift) / 90)).padding(.horizontal, 18).padding(.top, 40).accessibilityHidden(true) }
+                if shift != 0, let next = neighbour(step) { nameplate(label(next), seen: Double(min(1, abs(shift) / 90))) }
             }
             .background { SidePan(may: { !model.selecting && !model.scanning && model.error == nil && neighbour($0) != nil }, move: { shift = $0 }, end: turned) }
             .sensoryFeedback(.selection, trigger: tab)
+    }
+    private func nameplate(_ name: String, seen: Double) -> some View {
+        Text(name).font(Font.headline).foregroundStyle(.secondary).fixedSize().opacity(seen).padding(.horizontal, 18).padding(.top, 40).accessibilityHidden(true)
     }
     private func turned(_ way: CGFloat, _ speed: CGFloat) {
         let width = UIScreen.main.bounds.width, step = way < 0 ? 1 : -1

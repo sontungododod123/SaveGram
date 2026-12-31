@@ -184,7 +184,7 @@ struct Root: View {
         .modifier(TabBar(tells: downloads.active.contains { $0.status == .QUEUED || $0.status == .RUNNING } && router.paths[router.tab]?.last != .queue && !(router.tab == .home && router.paths[.home]?.isEmpty != false)))
         .notes().environment(\.space, space)
         .sheet(item: $router.login) { platform in LoginView(platform: platform) }
-        .fullScreenCover(item: $router.viewer) { shown in PostPager(shown: shown, space: space).notes() }
+        .fullScreenCover(item: $router.viewer) { shown in PostPager(shown: shown, space: space).notes(below: 56) }
         .sensoryFeedback(.selection, trigger: router.tab)
     }
 }

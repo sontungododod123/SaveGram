@@ -35,7 +35,6 @@ struct PostPager: View {
     /// From 1 down to `1 - most` as the page is pulled away.
     private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, max(0, Double(pull)) / distance) }
     /// The page grew out of a picture, and the system lets it shrink back when it is pulled down.
-    private var zooms: Bool { if #available(iOS 18, *) { return shown.from != nil && space != nil }; return false }
 
     private struct Frame: Identifiable { var post: MediaPost; var item: MediaItem; var id: String { "\(post.platform.rawValue) \(post.id) \(max(0, item.index))" } }
     private var frames: [Frame] { posts.flatMap { post in post.items.map { Frame(post: post, item: $0) } } }
@@ -70,8 +69,8 @@ struct PostPager: View {
             if !bare, !held, let current { VStack(spacing: 0) { top(current, frames); Spacer(); bottom(current) }.opacity(pull < 0 ? 0 : fade(120, 1)).animation(.easeOut(duration: 0.15), value: pull < 0) }
             if let current { UpHint(pull: pull, symbol: "arrow.down", words: current.item.type == .VIDEO ? "tải video" : "tải ảnh") }
         }
-        .modifier(PullAway(pull: $pull, on: !zooms, near: near || wide, up: { if let item = current?.item { save([item]) } }) { dismiss() })
-        .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear)
+        .modifier(PullAway(pull: $pull, near: near || wide, up: { if let item = current?.item { save([item]) } }) { dismiss() })
+        .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear).interactiveDismissDisabled()
         .modifier(ZoomTo(id: origin(current), space: space))
         .onAppear {
             guard posts.isEmpty else { return }

@@ -53,7 +53,7 @@ struct FeedView: View {
         .scaleEffect(1 - min(0.15, pull / 1200))
         // Above the first post there is nothing more, so pulling it down leaves.
         .modifier(PullAway(pull: $pull, on: at == posts.first?.id) { dismiss() })
-        .preferredColorScheme(.dark).statusBarHidden().presentationBackground(.clear).notes()
+        .preferredColorScheme(.dark).statusBarHidden().presentationBackground(.clear).notes(below: 56)
         .onAppear {
             guard posts.isEmpty else { return }
             posts = Self.posts(rows)

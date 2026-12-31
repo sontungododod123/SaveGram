@@ -21,6 +21,8 @@ final class ScreenTests: XCTestCase {
         let button = app.tabBars.buttons[name].firstMatch
         if !button.waitForExistence(timeout: 2) || !button.isHittable { app.swipeDown() }
         button.tap()
+        // The first tap on a phone that was just made gets lost at times.
+        if !button.isSelected { Thread.sleep(forTimeInterval: 2); if !button.isSelected { button.tap() } }
     }
     private func drag(_ from: (Double, Double), _ to: (Double, Double)) {
         app.coordinate(withNormalizedOffset: CGVector(dx: from.0, dy: from.1)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to.0, dy: to.1)))
@@ -88,8 +90,9 @@ final class ScreenTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-demo", "-going"]
         app.launch()
-        XCTAssert(starting("2 file đang chờ").waitForExistence(timeout: 20) || starting("3 file đang chờ").exists)
+        XCTAssert(starting("3 file đang chờ").waitForExistence(timeout: 20))
         tab("Cài đặt")
+        XCTAssert(app.navigationBars["Cài đặt"].waitForExistence(timeout: 5))
         shoot("e-going")
         for _ in 0..<4 { app.swipeUp() }
         shoot("e-settings-bottom")
@@ -140,7 +143,9 @@ final class ScreenTests: XCTestCase {
         XCTAssert(app.navigationBars["Thông tin"].waitForExistence(timeout: 5))
         shoot("8e-library-info")
         app.swipeDown(velocity: .fast)
-        close()
+        Thread.sleep(forTimeInterval: 1)
+        drag((0.5, 0.3), (0.5, 0.85))
+        XCTAssert(app.buttons["Công cụ"].waitForNonExistence(timeout: 5))
         XCTAssert(picture.waitForExistence(timeout: 5))
 
         app.buttons["Video của nasa"].firstMatch.tap()
@@ -273,7 +278,10 @@ final class ScreenTests: XCTestCase {
         XCTAssert(app.buttons["Tải xuống"].waitForExistence(timeout: 5))
         shoot("5-plan")
         app.swipeDown(velocity: .fast)
+        XCTAssert(app.buttons["Tải xuống"].waitForNonExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.6)
         app.buttons["Xong"].firstMatch.tap()
+        XCTAssert(app.buttons["Xong"].waitForNonExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
 
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Thông báo'")).firstMatch.tap()

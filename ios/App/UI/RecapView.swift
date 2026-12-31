@@ -54,7 +54,7 @@ struct RecapView: View {
         })
         .offset(y: pull).scaleEffect(1 - min(0.15, pull / 1500))
         .modifier(PullAway(pull: $pull) { dismiss() })
-        .preferredColorScheme(.dark).statusBarHidden().presentationBackground(.clear).notes()
+        .preferredColorScheme(.dark).statusBarHidden().presentationBackground(.clear).notes(below: 72)
         .task {
             recap = Recap(downloads.tasks, period) { row in row.assetId.flatMap { gallery.assets[$0]?.isFavorite } ?? false }
             guard let recap else { return dismiss() }

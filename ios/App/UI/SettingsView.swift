@@ -36,7 +36,7 @@ struct SettingsView: View {
     @ViewBuilder private var fetching: some View {
         @Bindable var settings = settings
         Section {
-            LabeledContent { TextField("SaveGram", text: $settings.now.folder).multilineTextAlignment(.trailing).submitLabel(.done) } label: { Tile("Album trong app Ảnh", "photo.on.rectangle", .pink) }
+            LabeledContent { TextField("SaveGram", text: $settings.now.folder).multilineTextAlignment(.trailing).submitLabel(.done) } label: { Tile("Album Ảnh", "photo.on.rectangle", .pink) }
             Picker(selection: $settings.now.quality) { Text("Cao nhất").tag(Quality.BEST); Text("720p").tag(Quality.HD720); Text("Nhẹ nhất").tag(Quality.SMALLEST) } label: { Tile("Chất lượng", "sparkles.tv.fill", .indigo) }
             Stepper(value: $settings.now.parallel, in: 1...6) { Tile("Tải cùng lúc: \(settings.now.parallel)", "square.stack.3d.down.right.fill", .teal) }
             Toggle(isOn: $settings.now.wifiOnly) { Tile("Chỉ tải bằng Wi-Fi", "wifi", .blue) }.onChange(of: settings.now.wifiOnly) { downloads.pump() }
