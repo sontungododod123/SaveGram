@@ -52,7 +52,7 @@ import SwiftUI
             guard let first = all.first else { throw AppError(.DELETED) }
             let seen = Watched.shared.until(person)
             _ = Hub.shared.pages.visitStories(.INSTAGRAM, person.username, all)
-            router.viewer = .init(posts: all, start: (all.first { $0.takenAt > seen } ?? first).id, story: true, after: Array((tray ?? []).drop { $0.id != person.id }.dropFirst()))
+            router.viewer = .init(posts: all, start: (all.first { $0.takenAt > seen } ?? first).id, story: true, after: Array((tray ?? []).drop { $0.id != person.id }.dropFirst())) { post, _ in "tray \(post.username.lowercased())" }
         } catch { if let error = AppError.of(error) { router.say(error.kind.text, "exclamationmark.triangle.fill", bad: true) } }
     }
 }
@@ -79,6 +79,7 @@ struct InstagramView: View {
     /// The post in the middle of the screen.
     @State private var middle: String?
     @Environment(Downloads.self) private var downloads
+    @Environment(\.space) private var space
 
     var body: some View {
         let account = accounts.active(.INSTAGRAM)
@@ -87,8 +88,8 @@ struct InstagramView: View {
                 if let account { header(account).tellsTop($high) } else { welcome.tellsTop($high) }
                 if let error = model.trayError { Problem(error: error, platform: .INSTAGRAM) { Task { await model.refresh() } } }
                 if account != nil, model.trayError?.kind != .RATE_LIMITED {
-                    ForEach(model.posts) { post in PostCard(post: post, all: model.posts, feed: true, plays: post.id == middle && mayPlay).id(post.id).onAppear { if post.id == model.posts.suffix(3).first?.id { Task { await model.more() } } } }
-                    if let error = model.feedError { Problem(error: error, platform: .INSTAGRAM) { Task { await model.retry() } } } else if model.loading { ProgressView().controlSize(.large).padding(30) }
+                    ForEach(model.posts) { post in PostCard(post: post, all: model.posts, scope: "feed", feed: true, plays: post.id == middle && mayPlay).id(post.id).onAppear { if post.id == model.posts.suffix(3).first?.id { Task { await model.more() } } } }
+                    if let error = model.feedError { Problem(error: error, platform: .INSTAGRAM) { Task { await model.retry() } } } else if model.loading { if model.posts.isEmpty { FeedWaiting() } else { ProgressView().controlSize(.large).padding(30) } }
                     else if model.ended, !model.posts.isEmpty { VStack(spacing: 12) { Text("Bạn đã xem hết").font(.headline); Button("Tải lại bảng tin") { Task { await model.refresh() } }.buttonStyle(.bordered).buttonBorderShape(.capsule) }.padding(24) }
                 }
             }
@@ -124,7 +125,7 @@ struct InstagramView: View {
                                     Text(person.username).font(.caption).lineLimit(1).frame(width: 80)
                                 }
                             }
-                            .buttonStyle(Press()).accessibilityLabel("Story của \(person.username)")
+                            .buttonStyle(Press()).zoomSource("tray \(person.username.lowercased())", space).accessibilityLabel("Story của \(person.username)")
                             .contextMenu { Button("Mở trang", systemImage: "person.crop.circle") { router.push(.profile(.INSTAGRAM, person.username)) } }
                         }
                     }
@@ -143,6 +144,17 @@ struct InstagramView: View {
             Text("Mật khẩu chỉ nhập trên trang của Instagram, app không thấy.").font(.footnote).opacity(0.85)
         }
         .foregroundStyle(.white).padding(22).padding(.vertical, 16).background { FieldBackground(field: Platform.INSTAGRAM.field) }
+    }
+}
+
+/// Where the first posts will be.
+private struct FeedWaiting: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) { Circle().frame(width: 36, height: 36); Capsule().frame(width: 130, height: 14); Spacer() }.padding(.horizontal, 4)
+            RoundedRectangle(cornerRadius: 20, style: .continuous).frame(height: 420)
+        }
+        .foregroundStyle(Paint.quiet).pulse().padding(.horizontal, 16).accessibilityElement().accessibilityLabel("Đang tải bảng tin")
     }
 }
 
@@ -171,7 +183,9 @@ struct PeopleView: View {
                     }
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain).onAppear { if person.id == people.last?.id, next != nil, !loading, error == nil { Task { await load(next) } } }
+                .buttonStyle(.plain)
+                .swipeActions(edge: .leading) { let pinned = pages.page(.INSTAGRAM, person.username) != nil; Button(pinned ? "Bỏ ghim" : "Ghim", systemImage: pinned ? "pin.slash.fill" : "pin.fill") { pin(person, pinned) }.tint(pinned ? .gray : Platform.INSTAGRAM.field.base) }
+                .onAppear { if person.id == people.last?.id, next != nil, !loading, error == nil { Task { await load(next) } } }
             }
             if let error { Problem(error: error, platform: .INSTAGRAM) { Task { await load(next) } }.listRowSeparator(.hidden) } else if loading { ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden) }
         }

@@ -174,8 +174,12 @@ struct ProfileView: View {
     @State private var searching = false
     @State private var dating = false
     @State private var high = true
+    /// How far the posts have been pulled aside, towards those of the next tab.
+    @State private var shift: CGFloat = 0
     @Environment(Router.self) private var router
     @Environment(Pages.self) private var pages
+    @Environment(\.space) private var space
+    @Environment(\.accessibilityReduceMotion) private var still
 
     init(platform: Platform, username: String) {
         (self.platform, self.username) = (platform, username)
@@ -183,14 +187,22 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                header.tellsTop($high)
-                if let error = model.error { Problem(error: error, platform: platform) { Task { await model.refresh() } } } else if model.profile != nil { tabs; content } else { ProgressView().controlSize(.large).frame(minHeight: 260) }
+        ScrollViewReader { list in
+            ScrollView {
+                LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
+                    header.tellsTop($high)
+                    if let error = model.error { Problem(error: error, platform: platform) { Task { await model.refresh() } } }
+                    else if model.profile != nil {
+                        Color.clear.frame(height: 0).id("tabs")
+                        Section { above; posts(of: model.tab) } header: { tabs }
+                    } else { GridWaiting().padding(.top, 72) }
+                }
             }
+            // Another tab begins with its first posts, not somewhere in the middle.
+            .onChange(of: model.tab) { if !high { list.scrollTo("tabs", anchor: .top) } }
         }
         .refreshable { await model.refresh() }
-        .toolbar { toolbar }.coloredTop(high).navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbar }.coloredTop(high).navigationTitle("@" + username).navigationBarTitleDisplayMode(.inline)
         .toolbar(model.selecting ? .hidden : .automatic, for: .tabBar)
         .safeAreaInset(edge: .bottom) { if model.selecting { selection } else if model.scanning { scanning } }
         .sheet(item: Bindable(model).plan) { plan in PlanSheet(plan: plan) { model.selecting = false; model.selected = [] } }
@@ -200,6 +212,8 @@ struct ProfileView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        // The coloured block says the name as long as it is there.
+        ToolbarItem(placement: .principal) { Text("@" + (model.profile?.username ?? username)).font(.headline).lineLimit(1).opacity(high ? 0 : 1).offset(y: high ? 8 : 0).animation(.easeOut(duration: 0.2), value: high).accessibilityHidden(high) }
         ToolbarItem(placement: .topBarTrailing) {
             if model.selecting { Button("Xong") { model.selecting = false; model.selected = [] }.tint(high ? .white : nil) } else {
                 Menu {
@@ -218,7 +232,7 @@ struct ProfileView: View {
         let profile = model.profile, pinned = pages.page(platform, username) != nil
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 16) {
-                Remote(address: profile?.avatar, side: 300).frame(width: 88, height: 88).clipShape(.circle).overlay { Circle().stroke(.white, lineWidth: 3) }
+                Remote(address: profile?.avatar ?? pages.page(platform, username)?.avatarUrl, side: 300).frame(width: 88, height: 88).clipShape(.circle).overlay { Circle().stroke(.white, lineWidth: 3) }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(profile.map { $0.name.isEmpty ? "@" + $0.username : $0.name } ?? "@" + username).font(.title2.weight(.heavy)).lineLimit(2)
                     Label("@" + (profile?.username ?? username), systemImage: platform.symbol).font(.subheadline).opacity(0.9).lineLimit(1)
@@ -249,11 +263,42 @@ struct ProfileView: View {
         Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) }
     }
 
+    /// Stays at the top while the posts scroll under it.
     private var tabs: some View {
-        VStack(spacing: 12) {
-            if platform.tabs.count > 1 {
-                Picker("Mục", selection: Bindable(model).tab) { ForEach(platform.tabs, id: \.self) { Text(label($0)).tag($0) } }.pickerStyle(.segmented).padding(.horizontal, 16)
+        Picker("Mục", selection: Bindable(model).tab) { ForEach(platform.tabs, id: \.self) { Text(label($0)).tag($0) } }.pickerStyle(.segmented)
+            .padding(.horizontal, 16).padding(.top, high ? 16 : 8).padding(.bottom, 10).background { if !high { Rectangle().fill(.bar).padding(.top, -1) } }.animation(.easeOut(duration: 0.2), value: high)
+    }
+
+    /// The tab next to this one, if there is one on that side.
+    private func neighbour(_ step: Int) -> ProfileTab? {
+        let all = platform.tabs
+        guard let i = all.firstIndex(of: model.tab), all.indices.contains(i + step) else { return nil }
+        return all[i + step]
+    }
+    /// The posts follow the finger. Far enough they make room for those of the next tab, which come in from the other side.
+    private func posts(of tab: ProfileTab) -> some View {
+        let step = shift < 0 ? 1 : -1
+        return VStack(spacing: 0) { content }.frame(maxWidth: .infinity, minHeight: 420, alignment: .top).offset(x: shift)
+            .background(alignment: shift < 0 ? .topTrailing : .topLeading) {
+                if shift != 0, let next = neighbour(step) { Text(label(next)).font(.headline).foregroundStyle(.secondary).fixedSize().opacity(min(1, abs(shift) / 90)).padding(.horizontal, 18).padding(.top, 40).accessibilityHidden(true) }
             }
+            .background { SidePan(may: { !model.selecting && model.error == nil && neighbour($0) != nil }, move: { shift = $0 }, end: turned) }
+            .sensoryFeedback(.selection, trigger: tab)
+    }
+    private func turned(_ way: CGFloat, _ speed: CGFloat) {
+        let width = UIScreen.main.bounds.width, step = way < 0 ? 1 : -1
+        guard way != 0, let next = neighbour(step), abs(way) > width * 0.3 || abs(speed) > 500 && (speed < 0) == (way < 0) else { return withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { shift = 0 } }
+        guard !still else { shift = 0; model.tab = next; return }
+        withAnimation(.easeOut(duration: 0.14)) { shift = way < 0 ? -width : width } completion: {
+            (model.tab, shift) = (next, way < 0 ? width : -width)
+            // The new posts have to be drawn over there before they can come in.
+            Task { try? await Task.sleep(for: .milliseconds(20)); withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) { shift = 0 } }
+        }
+    }
+
+    /// What is new, and the filters.
+    private var above: some View {
+        VStack(spacing: 12) {
             if !model.fresh.isEmpty, !model.selecting, model.tab == .posts {
                 Button { model.selectFresh() } label: {
                     HStack { Text("\(model.fresh.count) bài mới từ lần trước"); Spacer(); Text("Chọn").fontWeight(.bold) }.font(.subheadline.weight(.semibold)).foregroundStyle(Paint.onNews)
@@ -263,7 +308,7 @@ struct ProfileView: View {
             }
             if model.tab != .highlights { filters }
         }
-        .padding(.top, 16).padding(.bottom, 8)
+        .padding(.top, 2).padding(.bottom, 8)
     }
 
     private func label(_ tab: ProfileTab) -> String {
@@ -301,7 +346,7 @@ struct ProfileView: View {
                     Button { router.push(.highlight(platform, one)) } label: {
                         VStack(spacing: 8) { Avatar(address: one.cover, platform: platform, size: 84); Text(one.title.isEmpty ? "Highlight" : one.title).font(.footnote.weight(.medium)).lineLimit(1) }
                     }
-                    .buttonStyle(Press())
+                    .buttonStyle(Press()).zoomSource("highlight \(one.id)", space)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 12)
@@ -310,7 +355,7 @@ struct ProfileView: View {
                   onHold: { model.selecting = true; model.selected = [$0.id] }, onEnd: { if !model.scanning { model.more() } })
         }
         if let error = list.error { Problem(error: error, platform: platform) { model.more() } }
-        else if list.loading { ProgressView().padding(30) }
+        else if list.loading { if list.posts.isEmpty, model.tab != .highlights { GridWaiting() } else { ProgressView().padding(30) } }
         else if list.started, list.cursor == nil, model.tab == .highlights ? model.highlights.isEmpty : model.visible.isEmpty {
             ContentUnavailableView(model.filter.on ? "Không có bài nào khớp" : model.tab == .story ? "Chưa có story nào" : "Chưa có gì ở đây", systemImage: model.filter.on ? "line.3.horizontal.decrease.circle" : "tray").padding(.top, 20)
         } else if list.started, list.cursor != nil, model.visible.count < 9 { Button("Xem thêm") { model.more() }.buttonStyle(.bordered).buttonBorderShape(.capsule).padding(24) }

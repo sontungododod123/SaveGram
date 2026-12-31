@@ -14,60 +14,15 @@ struct SettingsView: View {
     @State private var clearing = false
 
     var body: some View {
-        @Bindable var settings = settings
         Form {
             if let newer = updates.newer { NewVersion(release: newer).listRowInsets(.init()).listRowBackground(Color.clear).padding(.horizontal, -16) }
             accountSection
-            Section("Giao diện") {
-                Picker("Nền", selection: $settings.now.theme) { Text("Theo iPhone").tag(ThemeMode.SYSTEM); Text("Sáng").tag(ThemeMode.LIGHT); Text("Tối").tag(ThemeMode.DARK) }
-                Toggle("Hiệu ứng khi mở app", isOn: $settings.now.curtain)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Màu")
-                    HStack(spacing: 0) {
-                        ForEach(Accent.allCases, id: \.self) { accent in
-                            Button { withAnimation { settings.now.accent = accent } } label: {
-                                Circle().fill(LinearGradient(colors: [accent.field.base, accent.field.two], startPoint: .center, endPoint: .bottomTrailing)).frame(width: 34, height: 34)
-                                    .overlay { if settings.now.accent == accent { Image(systemName: "checkmark").font(.footnote.weight(.black)).foregroundStyle(.white) } }.frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
-                            }
-                            .buttonStyle(.plain).accessibilityLabel(accent.label).accessibilityAddTraits(settings.now.accent == accent ? .isSelected : [])
-                        }
-                    }
-                }
-            }
-            Section {
-                LabeledContent("Album trong app Ảnh") { TextField("SaveGram", text: $settings.now.folder).multilineTextAlignment(.trailing).submitLabel(.done) }
-                Picker("Chất lượng", selection: $settings.now.quality) { Text("Cao nhất").tag(Quality.BEST); Text("720p").tag(Quality.HD720); Text("Nhẹ nhất").tag(Quality.SMALLEST) }
-                Stepper("Tải cùng lúc: \(settings.now.parallel)", value: $settings.now.parallel, in: 1...6)
-                Toggle("Chỉ tải bằng Wi-Fi", isOn: $settings.now.wifiOnly).onChange(of: settings.now.wifiOnly) { downloads.pump() }
-                Toggle("Tải ngay khi mở link", isOn: $settings.now.autoDownloadOnShare)
-                Toggle("Giữ logo TikTok", isOn: $settings.now.watermark)
-                NavigationLink("Tên file") { NameView() }
-                Button("Lịch sử tải") { router.push(.history) }
-            } header: { Text("Tải xuống") } footer: { Text("Đổi tên album chỉ áp dụng cho file tải từ lúc này. Album cũ vẫn còn.") }
-            Section {
-                Picker("Tự xem trang đã ghim", selection: $settings.now.watchHours) { Text("Tắt").tag(0); ForEach([1, 3, 6, 12, 24], id: \.self) { Text("Mỗi \($0) giờ").tag($0) } }
-                Toggle("Xem cả story", isOn: $settings.now.checkStories)
-            } header: { Text("Trang đã ghim") } footer: { Text("iPhone tự quyết định lúc nào cho app chạy nền, nên giờ chỉ là tương đối. App luôn xem lại khi bạn mở nó.") }
-            Section {
-                Toggle("Không dùng tài khoản cho nội dung công khai", isOn: $settings.now.guestOnly)
-                Stepper("Nghỉ \(settings.now.coolDownMinutes) phút khi bị giới hạn", value: $settings.now.coolDownMinutes, in: 5...120, step: 5)
-            } header: { Text("Giữ an toàn tài khoản") } footer: { Text("Khi nền tảng báo quá nhiều yêu cầu, app ngừng dùng tài khoản trong khoảng này. Đặt ngắn hơn thì dễ bị giới hạn lại.") }
-            Section("Riêng tư") {
-                Toggle("Khoá bằng Face ID hoặc mật mã", isOn: Binding { settings.now.locked } set: { on in
-                    if !on { settings.now.locked = false } else { Task { if await Door.proves() { settings.now.locked = true } else { router.say("iPhone chưa có mật mã, hoặc bạn đã huỷ", "lock.open.fill", bad: true) } } }
-                })
-                NavigationLink("Sao lưu và khôi phục") { BackupView() }
-                Button("Xoá lịch sử tải") { clearing = true }
-            }
-            Section {
-                LabeledContent("Phiên bản", value: Updates.version)
-                Button { Task { looking = true; let ok = await updates.look(asked: true); looking = false; router.say(ok ? updates.newer == nil ? "Bạn đang dùng bản mới nhất" : "Có bản mới" : "Không kiểm tra được, hãy thử lại", ok ? "checkmark.circle.fill" : "wifi.slash", bad: !ok) } } label: {
-                    HStack { Text("Kiểm tra bản mới"); Spacer(); if looking { ProgressView() } }
-                }
-                Button("Xoá bộ nhớ đệm ảnh") { Pictures.shared.clear(); router.say("Đã xoá") }
-                Toggle("Ghi nhật ký lỗi", isOn: $settings.now.debugLog)
-                if settings.now.debugLog { Button("Gửi nhật ký") { if FileManager.default.fileExists(atPath: AppLog.file.path(percentEncoded: false)) { sharing = .init(urls: [AppLog.file]) } else { router.say("Nhật ký còn trống", "doc", bad: true) } } }
-            } header: { Text("Ứng dụng") } footer: { Text("SaveGram chỉ dành cho mục đích cá nhân. Hãy tôn trọng bản quyền của chủ nội dung: chỉ tải nội dung của bạn hoặc khi được cho phép, và không đăng lại nếu chưa được đồng ý. Ứng dụng không liên kết với TikTok, Instagram hay Facebook.").padding(.top, 12) }
+            fetching
+            watching
+            safety
+            privacy
+            looks
+            about
         }
         .navigationTitle("Cài đặt")
         .confirmationDialog("Đăng xuất \(leaving?.username ?? "")?", isPresented: Binding { leaving != nil } set: { if !$0 { leaving = nil } }, titleVisibility: .visible, presenting: leaving) { account in
@@ -76,6 +31,81 @@ struct SettingsView: View {
         .confirmationDialog("Xoá lịch sử tải?", isPresented: $clearing, titleVisibility: .visible) { Button("Xoá lịch sử", role: .destructive) { downloads.clearHistory() } } message: { Text("Thư viện trong app sẽ trống. File trong app Ảnh không bị xoá.") }
         .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
         .onChange(of: settings.now.watchHours) { _, hours in if hours > 0 { Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) } } }
+    }
+
+    @ViewBuilder private var fetching: some View {
+        @Bindable var settings = settings
+        Section {
+            LabeledContent { TextField("SaveGram", text: $settings.now.folder).multilineTextAlignment(.trailing).submitLabel(.done) } label: { Tile("Album trong app Ảnh", "photo.on.rectangle", .pink) }
+            Picker(selection: $settings.now.quality) { Text("Cao nhất").tag(Quality.BEST); Text("720p").tag(Quality.HD720); Text("Nhẹ nhất").tag(Quality.SMALLEST) } label: { Tile("Chất lượng", "sparkles.tv.fill", .indigo) }
+            Stepper(value: $settings.now.parallel, in: 1...6) { Tile("Tải cùng lúc: \(settings.now.parallel)", "square.stack.3d.down.right.fill", .teal) }
+            Toggle(isOn: $settings.now.wifiOnly) { Tile("Chỉ tải bằng Wi-Fi", "wifi", .blue) }.onChange(of: settings.now.wifiOnly) { downloads.pump() }
+            Toggle(isOn: $settings.now.autoDownloadOnShare) { Tile("Tải ngay khi mở link", "bolt.fill", .orange) }
+            Toggle(isOn: $settings.now.watermark) { Tile("Giữ logo TikTok", "music.note", Color(uiColor: .darkGray)) }
+            NavigationLink { NameView() } label: { Tile("Tên file", "character.cursor.ibeam", .brown) }
+            NavigationLink(value: Route.history) { Tile("Lịch sử tải", "clock.arrow.circlepath", .indigo) }
+        } header: { Text("Tải xuống") } footer: { Text("Đổi tên album chỉ áp dụng cho file tải từ lúc này. Album cũ vẫn còn.") }
+    }
+
+    @ViewBuilder private var watching: some View {
+        @Bindable var settings = settings
+        Section {
+            Picker(selection: $settings.now.watchHours) { Text("Tắt").tag(0); ForEach([1, 3, 6, 12, 24], id: \.self) { Text("Mỗi \($0) giờ").tag($0) } } label: { Tile("Tự xem trang", "pin.fill", .orange) }
+            Toggle(isOn: $settings.now.checkStories) { Tile("Xem cả story", "circle.dashed", .pink) }
+        } header: { Text("Trang đã ghim") } footer: { Text("iPhone tự quyết định lúc nào cho app chạy nền, nên giờ chỉ là tương đối. App luôn xem lại khi bạn mở nó.") }
+    }
+
+    @ViewBuilder private var safety: some View {
+        @Bindable var settings = settings
+        Section {
+            Toggle(isOn: $settings.now.guestOnly) { Tile("Không dùng tài khoản cho nội dung công khai", "person.fill.xmark", .gray) }
+            Stepper(value: $settings.now.coolDownMinutes, in: 5...120, step: 5) { Tile("Nghỉ \(settings.now.coolDownMinutes) phút khi bị giới hạn", "hourglass", .red) }
+        } header: { Text("Giữ an toàn tài khoản") } footer: { Text("Khi nền tảng báo quá nhiều yêu cầu, app ngừng dùng tài khoản trong khoảng này. Đặt ngắn hơn thì dễ bị giới hạn lại.") }
+    }
+
+    @ViewBuilder private var privacy: some View {
+        @Bindable var settings = settings
+        Section("Riêng tư") {
+            Toggle(isOn: Binding { settings.now.locked } set: { on in
+                if !on { settings.now.locked = false } else { Task { if await Door.proves() { settings.now.locked = true } else { router.say("iPhone chưa có mật mã, hoặc bạn đã huỷ", "lock.open.fill", bad: true) } } }
+            }) { Tile("Khoá bằng Face ID hoặc mật mã", "faceid", .green) }
+            NavigationLink { BackupView() } label: { Tile("Sao lưu và khôi phục", "externaldrive.fill", .teal) }
+            Button("Xoá lịch sử tải", role: .destructive) { clearing = true }
+        }
+    }
+
+    @ViewBuilder private var looks: some View {
+        @Bindable var settings = settings
+        Section("Giao diện") {
+            Picker(selection: $settings.now.theme) { Text("Theo iPhone").tag(ThemeMode.SYSTEM); Text("Sáng").tag(ThemeMode.LIGHT); Text("Tối").tag(ThemeMode.DARK) } label: { Tile("Nền", "circle.lefthalf.filled", Color(uiColor: .darkGray)) }
+            Toggle(isOn: $settings.now.curtain) { Tile("Hiệu ứng khi mở app", "wand.and.stars", .purple) }
+            NavigationLink { GestureHelp() } label: { Tile("Thao tác vuốt và chạm", "hand.draw.fill", .orange) }
+            VStack(alignment: .leading, spacing: 12) {
+                Tile("Màu", "paintpalette.fill", .pink)
+                HStack(spacing: 0) {
+                    ForEach(Accent.allCases, id: \.self) { accent in
+                        Button { withAnimation { settings.now.accent = accent } } label: {
+                            Circle().fill(LinearGradient(colors: [accent.field.base, accent.field.two], startPoint: .center, endPoint: .bottomTrailing)).frame(width: 34, height: 34)
+                                .overlay { if settings.now.accent == accent { Image(systemName: "checkmark").font(.footnote.weight(.black)).foregroundStyle(.white) } }.frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(accent.label).accessibilityAddTraits(settings.now.accent == accent ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var about: some View {
+        @Bindable var settings = settings
+        Section {
+            LabeledContent { Text(Updates.version) } label: { Tile("Phiên bản", "info", .blue) }
+            Button { Task { looking = true; let ok = await updates.look(asked: true); looking = false; router.say(ok ? updates.newer == nil ? "Bạn đang dùng bản mới nhất" : "Có bản mới" : "Không kiểm tra được, hãy thử lại", ok ? "checkmark.circle.fill" : "wifi.slash", bad: !ok) } } label: {
+                HStack { Text("Kiểm tra bản mới"); Spacer(); if looking { ProgressView() } }
+            }
+            Button("Xoá bộ nhớ đệm ảnh") { Pictures.shared.clear(); router.say("Đã xoá") }
+            Toggle(isOn: $settings.now.debugLog) { Tile("Ghi nhật ký lỗi", "ladybug.fill", .gray) }
+            if settings.now.debugLog { Button("Gửi nhật ký") { if FileManager.default.fileExists(atPath: AppLog.file.path(percentEncoded: false)) { sharing = .init(urls: [AppLog.file]) } else { router.say("Nhật ký còn trống", "doc", bad: true) } } }
+        } header: { Text("Ứng dụng") } footer: { Text("SaveGram chỉ dành cho mục đích cá nhân. Hãy tôn trọng bản quyền của chủ nội dung: chỉ tải nội dung của bạn hoặc khi được cho phép, và không đăng lại nếu chưa được đồng ý. Ứng dụng không liên kết với TikTok, Instagram hay Facebook.").padding(.top, 12) }
     }
 
     private var accountSection: some View {
@@ -98,6 +128,41 @@ struct SettingsView: View {
             }
             Menu { ForEach(Platform.allCases) { one in Button(one.label, systemImage: one.symbol) { router.login = one } } } label: { Label("Thêm tài khoản", systemImage: "plus.circle.fill").frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
         } header: { Text("Tài khoản") } footer: { Text("Vuốt sang trái để đăng xuất. Phiên đăng nhập được mã hoá trong Keychain của iPhone này.") }
+    }
+}
+
+/// A row of the settings with its symbol on a small coloured square.
+private struct Tile: View {
+    let title: String, symbol: String, color: Color
+    init(_ title: String, _ symbol: String, _ color: Color) { (self.title, self.symbol, self.color) = (title, symbol, color) }
+    var body: some View {
+        Label { Text(title) } icon: { Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).frame(width: 29, height: 29).background(color.gradient, in: .rect(cornerRadius: 7, style: .continuous)) }
+    }
+}
+
+/// What the fingers can do. None of it can be seen on the screens themselves.
+private struct GestureHelp: View {
+    private static let parts: [(title: String, rows: [(symbol: String, what: String, does: String)])] = [
+        ("Trang cá nhân", [("arrow.left.and.right", "Vuốt ngang trên các bài", "Sang Reels, Story, Highlight"), ("hand.tap.fill", "Giữ một bài", "Xem trước, tải nhanh hoặc chọn"), ("square.grid.3x3.fill", "Đang chọn, vuốt ngang", "Chọn nhiều bài một lượt")]),
+        ("Khi xem bài", [("arrow.up", "Kéo lên", "Tải ngay"), ("arrow.down", "Kéo xuống", "Đóng"), ("goforward.5", "Bấm đúp nửa trái, phải", "Lùi hoặc tới 5 giây"), ("plus.magnifyingglass", "Chụm hai ngón hoặc bấm đúp ảnh", "Phóng to"), ("slider.horizontal.below.rectangle", "Kéo thanh thời gian", "Tới đoạn muốn xem")]),
+        ("Thư viện", [("arrow.up", "Kéo lên khi xem file", "Thông tin của file"), ("arrow.up.left.and.arrow.down.right", "Chụm hai ngón trên lưới", "Đổi cỡ ô"), ("forward.fill", "Giữ trên video", "Chạy nhanh gấp đôi"), ("heart.fill", "Bấm đúp trong màn Lướt", "Yêu thích")]),
+        ("Màn Tải", [("arrow.left", "Vuốt trái một dòng đã tìm", "Xoá dòng đó"), ("hand.point.up.left.fill", "Giữ rồi kéo trang đã ghim", "Đổi thứ tự"), ("arrow.right", "Hàng đợi, vuốt phải", "Tạm dừng, tiếp tục hoặc thử lại"), ("arrow.up", "Vuốt thông báo lên", "Cất thông báo đi")]),
+    ]
+    var body: some View {
+        List {
+            ForEach(Self.parts, id: \.title) { part in
+                Section(part.title) {
+                    ForEach(part.rows, id: \.what) { row in
+                        HStack(spacing: 16) {
+                            Image(systemName: row.symbol).font(.title3.weight(.semibold)).foregroundStyle(.tint).frame(width: 32)
+                            VStack(alignment: .leading, spacing: 2) { Text(row.what).font(.headline); Text(row.does).font(.subheadline).foregroundStyle(.secondary) }
+                        }
+                        .padding(.vertical, 3).accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Thao tác").navigationBarTitleDisplayMode(.inline)
     }
 }
 

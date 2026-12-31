@@ -25,10 +25,14 @@ enum Tab: Hashable { case home, instagram, library, settings }
     var logins = 0
     var viewer: Shown?
     private(set) var note: Note?
-    struct Note: Equatable { let id = UUID(); var text: String; var symbol: String; var bad = false }
+    struct Note: Equatable { let id = UUID(); var text: String; var symbol: String; var bad = false
+        /// Tapping it opens the queue.
+        var queue = false
+    }
     /// Posts to look at in full, and the one to begin with.
     /// `after` are those whose stories come next.
-    struct Shown: Identifiable { let id = UUID(); var posts: [MediaPost]; var start: String; var story = false; var after: [Person] = [] }
+    /// `item` is the file to begin with, and `from` names the picture on the screen below that belongs to a file: the page grows out of it.
+    struct Shown: Identifiable { let id = UUID(); var posts: [MediaPost]; var start: String; var item: Int?; var story = false; var after: [Person] = []; var from: ((MediaPost, MediaItem) -> String)? }
     /// The person asked for the copied link while the app was not in front, where it cannot be read.
     @ObservationIgnored private var wantsCopied = false
 
@@ -37,14 +41,27 @@ enum Tab: Hashable { case home, instagram, library, settings }
         paths[self.tab, default: []].append(route)
     }
 
-    func say(_ text: String, _ symbol: String = "checkmark.circle.fill", bad: Bool = false) {
-        let new = Note(text: text, symbol: symbol, bad: bad)
+    /// The page of somebody, unless it is where the person came from.
+    func open(_ platform: Platform, _ username: String) {
+        let route = Route.profile(platform, username)
+        if paths[tab]?.last != route { push(route) }
+    }
+    func showQueue() {
+        hush()
+        viewer = nil
+        if paths[.home]?.last == .queue { tab = .home } else { push(.queue, in: .home) }
+    }
+
+    func say(_ text: String, _ symbol: String = "checkmark.circle.fill", bad: Bool = false, queue: Bool = false) {
+        let new = Note(text: text, symbol: symbol, bad: bad, queue: queue)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { note = new }
         UINotificationFeedbackGenerator().notificationOccurred(bad ? .error : .success)
         UIAccessibility.post(notification: .announcement, argument: text)
-        Task { try? await Task.sleep(for: .seconds(2.6)); if note == new { withAnimation { note = nil } } }
+        Task { try? await Task.sleep(for: .seconds(queue ? 3.4 : 2.6)); if note == new { hush() } }
     }
-    func queued(_ count: Int) { count > 0 ? say("Đã thêm \(count) file vào hàng đợi", "arrow.down.circle.fill") : say("Tất cả đã được tải trước đó") }
+    func hush() { withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { note = nil } }
+    /// `waiting`: what was asked for is on its way already.
+    func queued(_ count: Int, waiting: Bool = false) { count == 0 && waiting ? say("Đang tải rồi", "arrow.down.circle.fill", queue: true) : count > 0 ? say("Đang tải \(count) file", "arrow.down.circle.fill", queue: true) : say("Tất cả đã được tải trước đó") }
 
     /// iOS asks the person before it hands the copied text over.
     func takeCopied(now: Bool? = nil) {
@@ -153,7 +170,7 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
 struct Root: View {
     @Environment(Router.self) private var router
     @Environment(Downloads.self) private var downloads
-    @Environment(Pages.self) private var pages
+    @Namespace private var space
 
     var body: some View {
         @Bindable var router = router
@@ -164,16 +181,37 @@ struct Root: View {
             Stack(tab: .library) { LibraryView() }.tabItem { Label("Thư viện", systemImage: "square.stack.fill") }.tag(Tab.library)
             Stack(tab: .settings) { SettingsView() }.tabItem { Label("Cài đặt", systemImage: "gearshape.fill") }.tag(Tab.settings)
         }
-        .overlay(alignment: .top) {
-            if let note = router.note {
-                Label(note.text, systemImage: note.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(note.bad ? Color.red : .primary)
-                    .padding(.horizontal, 18).padding(.vertical, 12).glass().shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-                    .padding(.horizontal, 24).padding(.top, 4).transition(.move(edge: .top).combined(with: .opacity)).accessibilityHidden(true)
-            }
-        }
+        .modifier(TabBar(tells: downloads.share != nil && router.paths[router.tab]?.last != .queue && !(router.tab == .home && router.paths[.home]?.isEmpty != false)))
+        .notes().environment(\.space, space)
         .sheet(item: $router.login) { platform in LoginView(platform: platform) }
-        .fullScreenCover(item: $router.viewer) { shown in PostPager(shown: shown) }
+        .fullScreenCover(item: $router.viewer) { shown in PostPager(shown: shown, space: space).notes() }
         .sensoryFeedback(.selection, trigger: router.tab)
+    }
+}
+
+/// From iOS 26 on the tab bar makes room while somebody scrolls down, and carries what is being downloaded wherever the home screen does not show it.
+private struct TabBar: ViewModifier {
+    let tells: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) { content.tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory(isEnabled: tells) { Going() } }
+        else if #available(iOS 26, *) { content.tabBarMinimizeBehavior(.onScrollDown) } else { content }
+    }
+
+    private struct Going: View {
+        @Environment(Router.self) private var router
+        @Environment(Downloads.self) private var downloads
+        var body: some View {
+            Button { router.showQueue() } label: {
+                HStack(spacing: 12) {
+                    Ring(share: downloads.share, size: 28)
+                    Text("Đang tải \(downloads.active.filter { $0.status == .QUEUED || $0.status == .RUNNING }.count) file").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(downloads.speed > 0 ? "\(Say.size(downloads.speed))/s" : (downloads.share ?? 0).formatted(.percent.precision(.fractionLength(0)))).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText())
+                }
+                .padding(.horizontal, 14).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -181,17 +219,18 @@ private struct Stack<Content: View>: View {
     let tab: Tab
     @ViewBuilder let content: Content
     @Environment(Router.self) private var router
+    @Environment(\.space) private var space
     var body: some View {
         NavigationStack(path: Binding { router.paths[tab] ?? [] } set: { router.paths[tab] = $0 }) {
             content.navigationDestination(for: Route.self) { route in
                 switch route {
                 case .links(let links): ResultView(links: links)
                 case .profile(let platform, let name): ProfileView(platform: platform, username: name)
-                case .highlight(let platform, let highlight): HighlightView(platform: platform, highlight: highlight)
+                case .highlight(let platform, let highlight): HighlightView(platform: platform, highlight: highlight).modifier(ZoomTo(id: "highlight \(highlight.id)", space: space))
                 case .changes: ChangesView()
                 case .queue: QueueView()
                 case .people(let followers): PeopleView(followers: followers)
-                case .album(let album): LibraryView(album: album)
+                case .album(let album): LibraryView(album: album).modifier(ZoomTo(id: "album \(album.platform.rawValue) \(album.username.lowercased())", space: space))
                 case .history: HistoryView()
                 case .clean: CleanView()
                 }

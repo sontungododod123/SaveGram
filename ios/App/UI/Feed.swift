@@ -27,6 +27,7 @@ struct FeedView: View {
     @State private var telling: DownloadTask?
     @State private var playing = Playing()
     @State private var music = Playing()
+    @State private var pull: CGFloat = 0
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -37,7 +38,7 @@ struct FeedView: View {
                         case .share: share(row)
                         case .repost: Repost.copy(row); router.say("Đã chép caption, dán vào ô nội dung", "doc.on.clipboard.fill"); share(row)
                         case .info: telling = row
-                        case .page: dismiss(); router.push(.profile(row.platform, row.username))
+                        case .page: dismiss(); router.open(row.platform, row.username)
                         case .delete: Task { if await Library.delete([row], gallery, downloads) { drop(row) } }
                         case .show: withAnimation { bare = false }
                         }
@@ -49,7 +50,10 @@ struct FeedView: View {
         }
         .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea().background(Color.black.ignoresSafeArea())
         .overlay(alignment: .top) { if !bare { top } }
-        .preferredColorScheme(.dark).statusBarHidden()
+        .scaleEffect(1 - min(0.15, pull / 1200))
+        // Above the first post there is nothing more, so pulling it down leaves.
+        .modifier(PullAway(pull: $pull, on: at == posts.first?.id) { dismiss() })
+        .preferredColorScheme(.dark).statusBarHidden().presentationBackground(.clear).notes()
         .onAppear {
             guard posts.isEmpty else { return }
             posts = Self.posts(rows)
@@ -134,13 +138,13 @@ private struct FeedPage: View {
                     KeyframeTrack(\.seen) { LinearKeyframe(1, duration: 0.05); LinearKeyframe(1, duration: 0.5); LinearKeyframe(0, duration: 0.25) }
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
-            if paused { Image(systemName: "play.fill").font(.system(size: 54)).foregroundStyle(.white.opacity(0.85)).shadow(radius: 10).allowsHitTesting(false) }
+            if paused { PlayMark().allowsHitTesting(false).transition(.scale(scale: 1.4).combined(with: .opacity)) }
             if held, playing.going { Label("2×", systemImage: "forward.fill").font(.subheadline.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 9).glass().frame(maxHeight: .infinity, alignment: .top).padding(.top, 74) }
             if !bare { chrome(row, asset).transition(.opacity) }
         }
         .contentShape(.rect)
         .onTapGesture(count: 2) { if let asset { beats += 1; Task { await gallery.like(asset, true) } } }
-        .onTapGesture { if held { return }; if bare { act(.show, row) } else { paused.toggle() } }
+        .onTapGesture { if held { return }; if bare { act(.show, row) } else { withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { paused.toggle() } } }
         .onHold { on in playing.hurry(on); if on { held = true } else { Task { try? await Task.sleep(for: .seconds(0.15)); held = false } } }
         .task(id: "\(front) \(row.id)") { await begin(row) }
         .task(id: "\(front) \(row.id) \(paused) \(auto) \(held)") { await wait(row) }
@@ -200,11 +204,8 @@ private struct FeedPage: View {
                     } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 48, height: 48).contentShape(.rect) }.accessibilityLabel("Thêm")
                 }
             }
-            if post.files.count > 1 {
-                HStack(spacing: 6) { ForEach(post.files) { file in Capsule().fill(.white.opacity(file.id == row.id ? 1 : 0.4)).frame(width: file.id == row.id ? 18 : 6, height: 6) } }
-                    .frame(maxWidth: .infinity).animation(.spring(response: 0.3), value: row.id).accessibilityElement().accessibilityLabel("File \((post.files.firstIndex { $0.id == row.id } ?? 0) + 1) trên \(post.files.count)")
-            }
-            if row.type == .VIDEO { ProgressView(value: playing.length > 0 ? min(1, max(0, playing.time / playing.length)) : 0).tint(.white).accessibilityHidden(true) }
+            if post.files.count > 1 { Dots(count: post.files.count, at: post.files.firstIndex { $0.id == row.id } ?? 0) }
+            if row.type == .VIDEO { Scrub(share: playing.length > 0 ? playing.time / playing.length : 0) { place, done in playing.scrub(!done); playing.seek(place * playing.length) } }
         }
         .foregroundStyle(.white).padding(.horizontal, 18).safeAreaPadding(.bottom, 24)
         .background { LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false) }

@@ -5,27 +5,45 @@ struct QueueView: View {
     @State private var sure = false
 
     var body: some View {
-        let rows = downloads.active
+        let rows = downloads.active, failed = rows.filter { $0.status == .FAILED }, going = rows.filter { $0.status == .RUNNING }, waiting = rows.filter { $0.status != .FAILED && $0.status != .RUNNING }
         List {
+            if !rows.isEmpty { head(rows).listRowSeparator(.hidden).listRowInsets(.init(top: 4, leading: 16, bottom: 12, trailing: 16)) }
             if downloads.waitsForWifi { Label("Đang chờ Wi-Fi. Bạn có thể tắt “Chỉ tải bằng Wi-Fi” trong Cài đặt.", systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.secondary) }
             else if !downloads.online { Label("Không có mạng. App tự tải tiếp khi có lại.", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary) }
-            ForEach(rows) { row in QueueRow(task: row, progress: downloads.progress[row.id]) }
+            part("Bị lỗi", failed)
+            part("Đang tải", going)
+            part("Đang chờ", waiting)
         }
-        .listStyle(.plain)
+        .listStyle(.plain).animation(.spring(response: 0.4, dampingFraction: 0.9), value: [failed.map(\.id), going.map(\.id), waiting.map(\.id)])
         .overlay { if rows.isEmpty { ContentUnavailableView("Hàng đợi trống", systemImage: "checkmark.circle", description: Text("File đã tải nằm trong Thư viện và app Ảnh.")) } }
-        .navigationTitle(rows.isEmpty ? "Hàng đợi" : "\(rows.count) file")
-        .toolbar {
-            if !rows.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Tiếp tục tất cả", systemImage: "play.fill") { downloads.resumeAll() }
-                        Button("Tạm dừng tất cả", systemImage: "pause.fill") { downloads.pauseAll() }
-                        Button("Huỷ tất cả", systemImage: "xmark", role: .destructive) { sure = true }
-                    } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Thêm")
+        .navigationTitle("Hàng đợi").navigationBarTitleDisplayMode(.inline)
+        .toolbar { if !rows.isEmpty { ToolbarItem(placement: .topBarTrailing) { Button("Huỷ hết") { sure = true } } } }
+        .confirmationDialog("Huỷ \(rows.count) file đang chờ?", isPresented: $sure, titleVisibility: .visible) { Button("Huỷ tất cả", role: .destructive) { downloads.removeAll() } }
+    }
+
+    /// How far everything is, and the two buttons for all of it.
+    private func head(_ rows: [DownloadTask]) -> some View {
+        let going = rows.contains { $0.status == .RUNNING || $0.status == .QUEUED }, resting = rows.contains { $0.status == .PAUSED || $0.status == .FAILED && $0.error?.hopeless != true }
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 16) {
+                Ring(share: downloads.share, paused: !going, size: 64)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(downloads.share.map { "\(Int($0 * 100))%" } ?? "Đang dừng").font(.title.weight(.heavy)).monospacedDigit().contentTransition(.numericText())
+                    Text("\(rows.count) file" + (going && downloads.speed > 0 ? ", \(Say.size(downloads.speed)) mỗi giây" : "")).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
+            HStack(spacing: 10) {
+                if going { all("Tạm dừng", "pause.fill") { downloads.pauseAll() } }
+                if resting { all(rows.contains { $0.status == .PAUSED } ? "Tiếp tục" : "Thử lại", "play.fill") { downloads.resumeAll() } }
+            }
         }
-        .confirmationDialog("Huỷ \(rows.count) file đang chờ?", isPresented: $sure, titleVisibility: .visible) { Button("Huỷ tất cả", role: .destructive) { downloads.removeAll() } }
+        .padding(18).background(Paint.quiet, in: .rect(cornerRadius: 24, style: .continuous))
+    }
+    private func all(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).lineLimit(1).frame(maxWidth: .infinity, minHeight: 46).background(Color(uiColor: .systemBackground), in: .capsule).contentShape(.capsule) }.buttonStyle(Press())
+    }
+    @ViewBuilder private func part(_ title: String, _ rows: [DownloadTask]) -> some View {
+        if !rows.isEmpty { Section { ForEach(rows) { row in QueueRow(task: row, progress: downloads.progress[row.id]) } } header: { Text(title).font(.headline).foregroundStyle(.primary) } }
     }
 }
 
@@ -34,6 +52,7 @@ private struct QueueRow: View {
     let progress: Progress?
     @Environment(Downloads.self) private var downloads
     var body: some View {
+        let going = task.status == .RUNNING || task.status == .QUEUED, other = going ? "Tạm dừng" : task.status == .FAILED ? "Thử lại" : "Tiếp tục", symbol = going ? "pause.fill" : task.status == .FAILED ? "arrow.clockwise" : "play.fill"
         HStack(spacing: 14) {
             Remote(address: task.thumbnailUrl, side: 200).frame(width: 54, height: 54).clipShape(.rect(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
@@ -42,12 +61,10 @@ private struct QueueRow: View {
                 Text(line).monospacedDigit().font(.footnote).foregroundStyle(task.status == .FAILED ? .red : .secondary).lineLimit(3)
             }
             Spacer(minLength: 0)
-            let going = task.status == .RUNNING || task.status == .QUEUED
-            Button { going ? downloads.pause(task.id) : downloads.resume(task.id) } label: {
-                Image(systemName: going ? "pause.fill" : task.status == .FAILED ? "arrow.clockwise" : "play.fill").frame(width: 44, height: 44).background(Paint.quiet, in: .circle)
-            }
-            .buttonStyle(Press()).accessibilityLabel(going ? "Tạm dừng" : task.status == .FAILED ? "Thử lại" : "Tiếp tục")
+            Button { going ? downloads.pause(task.id) : downloads.resume(task.id) } label: { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 44).background(Paint.quiet, in: .circle) }
+                .buttonStyle(Press()).accessibilityLabel(other)
         }
+        .swipeActions(edge: .leading) { Button(other, systemImage: symbol) { going ? downloads.pause(task.id) : downloads.resume(task.id) }.tint(going ? .orange : Paint.good) }
         .swipeActions { Button("Huỷ", systemImage: "xmark", role: .destructive) { downloads.remove(task.id) } }
     }
     private var line: String {

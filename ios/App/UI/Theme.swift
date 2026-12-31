@@ -120,12 +120,16 @@ struct Press: ButtonStyle {
 struct BigButton: View {
     let title: String, symbol: String
     var busy = false
+    /// How far what it began has come. The button fills up with it.
+    var share: Double?
     @Environment(\.accent) private var accent
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) { if busy { ProgressView().tint(.white) } else { Image(systemName: symbol) }; Text(title) }
-                .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52).background(accent.field.base, in: .capsule)
+            HStack(spacing: 8) { if busy { ProgressView().tint(.white) } else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }; Text(title).lineLimit(1).minimumScaleFactor(0.7).monospacedDigit().contentTransition(.numericText()) }
+                .font(.headline).foregroundStyle(.white).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 52)
+                .background { accent.field.base.overlay(alignment: .leading) { GeometryReader { area in Color.black.opacity(share == nil ? 0 : 0.28).frame(width: area.size.width * (1 - (share ?? 0))).frame(maxWidth: .infinity, alignment: .trailing) } }.clipShape(.capsule) }
+                .animation(.easeOut(duration: 0.3), value: share).animation(.easeOut(duration: 0.2), value: title)
         }
         .buttonStyle(Press()).disabled(busy)
     }
@@ -230,8 +234,8 @@ enum Say {
 
 extension View {
     /// The picture grows into the screen it opens, and can be pulled back. Only from iOS 18 on.
-    @ViewBuilder func zoomSource(_ id: some Hashable, _ space: Namespace.ID) -> some View {
-        if #available(iOS 18, *) { matchedTransitionSource(id: id, in: space) } else { self }
+    @ViewBuilder func zoomSource(_ id: some Hashable, _ space: Namespace.ID?) -> some View {
+        if #available(iOS 18, *), let space { matchedTransitionSource(id: id, in: space) } else { self }
     }
     @ViewBuilder func zoomTarget(_ id: some Hashable, _ space: Namespace.ID) -> some View {
         if #available(iOS 18, *) { navigationTransition(.zoom(sourceID: id, in: space)) } else { self }

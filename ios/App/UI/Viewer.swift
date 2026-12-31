@@ -19,6 +19,7 @@ struct AssetPager: View {
     @State private var busy = false
     @State private var pull: CGFloat = 0
     @State private var held = false
+    @State private var near = false
     @State private var playing = Playing()
 
     var body: some View {
@@ -29,26 +30,29 @@ struct AssetPager: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(left) { one in
-                        AssetPage(asset: one.assetId.flatMap { gallery.assets[$0] }, front: one.id == at, playing: playing, onTap: tapped).containerRelativeFrame([.horizontal, .vertical]).contentShape(.rect)
+                        AssetPage(asset: one.assetId.flatMap { gallery.assets[$0] }, front: one.id == at, playing: playing, onTap: tapped, onNear: { if one.id == at { near = $0 } }).containerRelativeFrame([.horizontal, .vertical]).contentShape(.rect)
+                            .modifier(Maybe(on: one.type == .VIDEO, then: Skips { playing.seek(playing.time + $0) }))
                             .onTapGesture { if one.type == .VIDEO { tapped() } }
                             .accessibilityElement().accessibilityLabel(one.type == .VIDEO ? "Video của \(one.username)" : "Ảnh của \(one.username)")
                     }
                 }
                 .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea().offset(y: pull)
+            .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea().offset(y: pull).scaleEffect(fade(2500, 0.15))
             .onHold { on in
                 playing.hurry(on)
                 if on { held = true } else { Task { try? await Task.sleep(for: .seconds(0.15)); held = false } } // the lifted finger is no tap
             }
-            if let row, !bare { chrome(row).opacity(fade(120, 1)).transition(.opacity) }
+            if let row, !bare { chrome(row).opacity(pull < 0 ? 0 : fade(120, 1)).animation(.easeOut(duration: 0.15), value: pull < 0).transition(.opacity) }
+            UpHint(pull: pull, symbol: "info", words: "xem thông tin")
             if held, playing.going { Label("2×", systemImage: "forward.fill").font(.subheadline.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 9).glass().frame(maxHeight: .infinity, alignment: .top).padding(.top, 70) }
         }
-        .modifier(PullAway(pull: $pull, on: !Self.zooms) { dismiss() })
-        .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear)
+        .modifier(PullAway(pull: $pull, on: !(Self.zooms && space != nil), near: near, up: { telling = row }) { dismiss() })
+        .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear).notes()
         .modifier(ZoomTo(id: at ?? start, space: space))
         .onAppear { if at == nil { at = start }; try? AVAudioSession.sharedInstance().setCategory(.playback) }
         .onDisappear { playing.stop() }
+        .onChange(of: at) { near = false }
         .onChange(of: left.count) { _, count in if count == 0 { dismiss() } else if !left.contains(where: { $0.id == at }) { at = left.first?.id } }
         .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
         .sheet(item: $telling) { row in InfoSheet(row: row, asset: row.assetId.flatMap { gallery.assets[$0] }) }
@@ -61,7 +65,7 @@ struct AssetPager: View {
     private static var zooms: Bool { if #available(iOS 18, *) { return true }; return false }
 
     /// From 1 down to `1 - most` as the page is pulled away.
-    private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, abs(Double(pull)) / distance) }
+    private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, max(0, Double(pull)) / distance) }
 
     private func chrome(_ row: DownloadTask) -> some View {
         let asset = row.assetId.flatMap { gallery.assets[$0] }
@@ -104,7 +108,7 @@ struct AssetPager: View {
             Section {
                 Button("Đăng lại", systemImage: "arrow.2.squarepath") { repost(row) }
                 if !row.caption.isEmpty { Button("Chép caption", systemImage: "text.quote") { UIPasteboard.general.string = row.caption; router.say("Đã chép caption") } }
-                Button("Mở trang @\(row.username)", systemImage: "person.crop.circle") { dismiss(); router.push(.profile(row.platform, row.username)) }
+                Button("Mở trang @\(row.username)", systemImage: "person.crop.circle") { dismiss(); router.open(row.platform, row.username) }
                 if let url = URL(string: row.sourceUrl) { Link(destination: url) { Label("Mở trong \(row.platform.label)", systemImage: "arrow.up.forward.app") } }
             }
         } label: { Group { if busy { ProgressView().tint(.white) } else { Image(systemName: "ellipsis").font(.headline) } }.frame(width: 46, height: 46).glass(.circle) }.disabled(busy).accessibilityLabel("Công cụ")
@@ -149,22 +153,10 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// Pulling a page down closes it. `pull` is how far it has come.
-struct PullAway: ViewModifier {
-    @Binding var pull: CGFloat
-    var on = true
-    let close: () -> Void
-    func body(content: Content) -> some View {
-        content.simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { drag in
-            if abs(drag.translation.height) > abs(drag.translation.width) * 1.5 || pull > 0 { pull = max(0, drag.translation.height) }
-        }.onEnded { drag in
-            if pull > 120 || pull > 20 && drag.predictedEndTranslation.height > 400 { close() } else { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { pull = 0 } }
-        }, including: on ? .all : .subviews)
-    }
-}
+/// The page grows out of the picture with this id, and shrinks back into it.
 struct ZoomTo: ViewModifier {
-    let id: Int, space: Namespace.ID?
-    func body(content: Content) -> some View { if let space { content.zoomTarget(id, space) } else { content } }
+    let id: AnyHashable?, space: Namespace.ID?
+    func body(content: Content) -> some View { if let id, let space { content.zoomTarget(id, space) } else { content } }
 }
 
 private struct AssetPage: View {
@@ -172,13 +164,14 @@ private struct AssetPage: View {
     let front: Bool
     let playing: Playing
     let onTap: () -> Void
+    let onNear: (Bool) -> Void
     @State private var image: UIImage?
     var body: some View {
         ZStack {
             if asset?.mediaType == .video {
                 Saved(asset: asset, side: 1200, fit: true)
                 if front { Screen(player: playing.player, floats: true) }
-            } else if let image { Zoom(onTap: onTap) { Image(uiImage: image).resizable().aspectRatio(contentMode: .fit) } } else { Saved(asset: asset, side: 600, fit: true) }
+            } else if let image { Zoom(onTap: onTap, front: front, onNear: onNear) { Image(uiImage: image).resizable().aspectRatio(contentMode: .fit) } } else { Saved(asset: asset, side: 600, fit: true) }
         }
         .task(id: "\(asset?.localIdentifier ?? "") \(front)") {
             guard let asset else { return }

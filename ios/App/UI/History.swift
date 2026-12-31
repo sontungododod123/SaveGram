@@ -51,12 +51,19 @@ struct HistoryView: View {
             Menu { choices(row, here, bad) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Thêm")
         }
         .contentShape(.rect).onTapGesture { telling = row }.accessibilityAddTraits(.isButton)
+        .swipeActions(edge: .leading) {
+            if bad { Button("Thử lại", systemImage: "arrow.clockwise") { downloads.resume(row.id) }.tint(Paint.good) }
+            else if here { Button("Chia sẻ", systemImage: "square.and.arrow.up") { share(row) }.tint(.blue) }
+            else if let post = again(row), !row.mediaKey.has("#") { Button("Tải lại", systemImage: "arrow.down") { router.queued(downloads.enqueue([post], replacing: [row.mediaKey])) }.tint(Paint.good) }
+        }
         .swipeActions { Button(bad ? "Huỷ" : "Bỏ khỏi lịch sử", systemImage: "xmark", role: .destructive) { bad ? downloads.remove(row.id) : downloads.hide(row.id) } }
     }
 
+    private func share(_ row: DownloadTask) { Task { if let url = await Library.file(row, gallery) { sharing = .init(urls: [url]) } } }
+
     @ViewBuilder private func choices(_ row: DownloadTask, _ here: Bool, _ bad: Bool) -> some View {
         if bad { Button("Thử lại", systemImage: "arrow.clockwise") { downloads.resume(row.id) } }
-        if here { Button("Chia sẻ", systemImage: "square.and.arrow.up") { Task { if let url = await Library.file(row, gallery) { sharing = .init(urls: [url]) } } } }
+        if here { Button("Chia sẻ", systemImage: "square.and.arrow.up") { share(row) } }
         // Parts and copies that were made here cannot be fetched.
         if !here, !bad, !row.mediaKey.has("#"), let post = again(row) { Button("Tải lại", systemImage: "arrow.down.circle") { router.queued(downloads.enqueue([post], replacing: [row.mediaKey])) } }
         Button("Mở trang @\(row.username)", systemImage: "person.crop.circle") { router.push(.profile(row.platform, row.username)) }

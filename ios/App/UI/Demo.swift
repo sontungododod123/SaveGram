@@ -31,6 +31,8 @@ import SwiftUI
             var row = DownloadTask(post.items[0], post.items[0].variants.first)
             (row.id, row.status) = (i + 1, [.PAUSED, .PAUSED, .FAILED, .PAUSED][i])
             if row.status == .FAILED { row.error = .NETWORK }
+            // Nobody answers there, so these stay on their way.
+            if i < 2, ProcessInfo.processInfo.arguments.contains("-going") { (row.status, row.url) = (.QUEUED, "https://10.255.255.1/\(i).jpg") }
             return row
         }
         var done = rows[0]

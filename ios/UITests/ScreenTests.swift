@@ -16,7 +16,96 @@ final class ScreenTests: XCTestCase {
         (picture.name, picture.lifetime) = (name, .keepAlways)
         add(picture)
     }
-    private func tab(_ name: String) { app.tabBars.buttons[name].firstMatch.tap() }
+    /// The bar makes itself small while somebody scrolls down.
+    private func tab(_ name: String) {
+        let button = app.tabBars.buttons[name].firstMatch
+        if !button.waitForExistence(timeout: 2) || !button.isHittable { app.swipeDown() }
+        button.tap()
+    }
+    private func drag(_ from: (Double, Double), _ to: (Double, Double)) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: from.0, dy: from.1)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to.0, dy: to.1)))
+        Thread.sleep(forTimeInterval: 0.9)
+    }
+
+    @MainActor func testSwipes() {
+        // A row that was searched for goes away with one long swipe.
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '@vietnam.travel'")).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 20))
+        for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+        app.swipeUp()
+        shoot("d-home-bottom")
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
+        XCTAssert(row.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["TikTok"].exists) // it was not taken for a tap
+        app.swipeDown(); app.swipeDown()
+
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'nasa, Instagram'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["NASA Space Center"].waitForExistence(timeout: 10))
+        // Only what can be seen is there, or a long page would be asked for as a whole.
+        XCTAssertLessThan(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ảnh' OR label BEGINSWITH 'Video'")).count, 23)
+        drag((0.8, 0.8), (0.2, 0.8))
+        XCTAssert(app.buttons["Reels"].isSelected)
+        XCTAssertFalse(app.buttons["Đóng"].exists) // no picture was opened
+        shoot("d-profile-reels")
+        drag((0.3, 0.8), (0.9, 0.8))
+        XCTAssert(app.buttons["Bài viết"].isSelected)
+        app.swipeUp()
+        shoot("d-profile-scrolled")
+        drag((0.8, 0.5), (0.2, 0.5))
+        XCTAssert(app.buttons["Reels"].isSelected)
+        shoot("d-profile-turned")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssert(app.staticTexts["SaveGram"].waitForExistence(timeout: 5))
+
+        // Pulled up, a picture is downloaded. What the tests have to offer cannot be, so it ends with those that failed.
+        XCTAssert(app.staticTexts["1 file bị lỗi"].exists)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'nasa, Instagram'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bình minh'")).element(boundBy: 1).tap()
+        XCTAssert(app.buttons["Đóng"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        drag((0.5, 0.6), (0.5, 0.25))
+        XCTAssert(app.buttons["Đóng"].exists)
+        shoot("d-viewer-pulled")
+        // And pulled down it closes.
+        drag((0.5, 0.3), (0.5, 0.85))
+        XCTAssert(app.buttons["Đóng"].waitForNonExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssert(app.staticTexts["2 file bị lỗi"].waitForExistence(timeout: 20))
+        starting("3 file đang chờ").tap()
+        XCTAssert(app.navigationBars["Hàng đợi"].waitForExistence(timeout: 5))
+        shoot("d-queue")
+    }
+
+    /// The bar tells on the other screens what is being downloaded.
+    @MainActor func testGoing() {
+        app.terminate()
+        app.launchArguments = ["-demo", "-going"]
+        app.launch()
+        XCTAssert(starting("2 file đang chờ").waitForExistence(timeout: 20) || starting("3 file đang chờ").exists)
+        tab("Cài đặt")
+        shoot("e-going")
+        for _ in 0..<4 { app.swipeUp() }
+        shoot("e-settings-bottom")
+        app.buttons["Thao tác vuốt và chạm"].tap()
+        XCTAssert(app.navigationBars["Thao tác"].waitForExistence(timeout: 5))
+        shoot("e-help")
+    }
+
+    @MainActor func testLargeText() {
+        app.terminate()
+        app.launchArguments = ["-demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssert(app.staticTexts["SaveGram"].waitForExistence(timeout: 20))
+        shoot("f-home-large")
+        starting("3 file đang chờ").tap()
+        XCTAssert(app.navigationBars["Hàng đợi"].waitForExistence(timeout: 5))
+        shoot("f-queue-large")
+        app.navigationBars.buttons.firstMatch.tap()
+        tab("Instagram")
+        shoot("f-instagram-large")
+        tab("Cài đặt")
+        shoot("f-settings-large")
+    }
 
     /// Comes first by its name. The other tests need the access it is given here.
     @MainActor func testAccessAndLibrary() {

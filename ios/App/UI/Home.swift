@@ -18,13 +18,14 @@ struct HomeView: View {
     @AppStorage("news") private var news = ""
     @Environment(Gallery.self) private var gallery
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var space
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 header.tellsTop($high)
-                if let newer = updates.newer { NewVersion(release: newer) } else if news != Updates.version { NewsCard { withAnimation { news = Updates.version } } }
+                if let newer = updates.newer { NewVersion(release: newer) } else if news != Updates.version { NewsCard { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { news = Updates.version } } }
                 resting
                 if !downloads.active.isEmpty { queue }
                 if !pages.all.isEmpty { pinned }
@@ -32,15 +33,9 @@ struct HomeView: View {
                 if !settings.now.searches.isEmpty { searches }
                 if pages.all.isEmpty && settings.now.searches.isEmpty { hints }
             }
-            .padding(.bottom, 32)
+            .padding(.bottom, 32).animation(.spring(response: 0.4, dampingFraction: 0.85), value: [downloads.active.isEmpty, pages.all.isEmpty, settings.now.searches.isEmpty])
         }
         .scrollDismissesKeyboard(.interactively)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { router.push(.changes) } label: { Image(systemName: pages.unseen > 0 ? "bell.badge.fill" : "bell.fill") }.tint(high ? .white : nil)
-                    .accessibilityLabel(pages.unseen > 0 ? "Thông báo, \(pages.unseen) mục mới" : "Thông báo")
-            }
-        }
         .coloredTop(high)
         .onAppear { if news.isEmpty, downloads.tasks.isEmpty, pages.all.isEmpty { news = Updates.version } } // nothing is new to somebody new
         .task(id: downloads.history.count) { await gallery.look(for: downloads.history.compactMap(\.assetId)) }
@@ -77,7 +72,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var recent: some View {
-        let rows = latest
+        let rows = latest, still = still
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 SectionTitle("Vừa tải xong") { Button("Thư viện") { router.tab = .library } }
@@ -88,7 +83,7 @@ struct HomeView: View {
                             Button { open = row.id } label: {
                                 Saved(asset: asset, side: 400).frame(width: 108, height: 144).overlay(alignment: .bottomTrailing) { if let asset, asset.mediaType == .video { Length(seconds: Int(asset.duration.rounded())).padding(6) } }.clipShape(.rect(cornerRadius: 16, style: .continuous))
                             }
-                            .buttonStyle(Press()).zoomSource(row.id, space).accessibilityLabel("\(row.type.label) vừa tải của \(row.username)")
+                            .buttonStyle(Press()).zoomSource(row.id, space).scrollTransition(.interactive, axis: .horizontal) { $0.scaleEffect(still ? 1 : 1 - abs($1.value) * 0.12).opacity(1 - abs($1.value) * 0.4) }.accessibilityLabel("\(row.type.label) vừa tải của \(row.username)")
                         }
                     }
                     .padding(.horizontal, 20)
@@ -100,31 +95,49 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("SaveGram").font(.system(.largeTitle, weight: .black)).tracking(-0.8).accessibilityAddTraits(.isHeader)
-            Text("Dán link TikTok, Instagram, Facebook hoặc gõ tên người dùng").font(.subheadline).opacity(0.9)
-            HStack(spacing: 8) {
+            HStack {
+                Text("SaveGram").font(.system(.largeTitle, weight: .black)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                Spacer()
+                bell
+            }
+            Text("Dán link hoặc gõ tên người dùng").font(.subheadline).opacity(0.9)
+            HStack(alignment: .bottom, spacing: 0) {
                 TextField("Link hoặc @tên", text: $text, prompt: Text("Link hoặc @tên").foregroundStyle(Color(0x6B6875)), axis: .vertical).lineLimit(1...3).focused($typing).submitLabel(.search)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.webSearch).foregroundStyle(.black).tint(accent.field.base)
-                    .onChange(of: text) { _, new in if new.hasSuffix("\n") { text = new.trimmingCharacters(in: .newlines); go() } }.accessibilityIdentifier("link")
-                if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.gray) }.frame(width: 36, height: 44).accessibilityLabel("Xoá") }
+                    .onChange(of: text) { _, new in if new.hasSuffix("\n") { text = new.trimmingCharacters(in: .newlines); go() } }.accessibilityIdentifier("link").frame(minHeight: 44)
+                if !text.isEmpty {
+                    Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.gray).frame(width: 40, height: 44).contentShape(.rect) }.accessibilityLabel("Xoá").transition(.opacity)
+                    // Where the thumb is after typing, and only there while there is something to look at.
+                    Button(action: go) { Image(systemName: "arrow.right").font(.headline.weight(.heavy)).foregroundStyle(.white).frame(width: 44, height: 44).background(accent.field.base, in: .circle) }
+                        .buttonStyle(Press()).accessibilityLabel("Xem").accessibilityIdentifier("look").transition(still ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+                }
             }
-            .padding(.leading, 18).padding(.trailing, 8).frame(minHeight: 54).background(.white, in: .rect(cornerRadius: 27, style: .continuous))
-            if let guess { Label(guess.words, systemImage: guess.platform?.symbol ?? "link").font(.subheadline.weight(.semibold)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 34).background((guess.platform?.field.base ?? .black.opacity(0.25)), in: .capsule).transition(.opacity.combined(with: .move(edge: .top))) }
-            else if clip, text.isEmpty { Label("Bạn vừa chép một link, bấm Dán để xem", systemImage: "arrow.turn.left.down").font(.subheadline.weight(.semibold)) }
-            HStack(spacing: 10) {
+            .padding(.leading, 18).padding(.trailing, 5).padding(.vertical, 5).background(.white, in: .rect(cornerRadius: 27, style: .continuous))
+            HStack(spacing: 12) {
                 // This button is drawn by iOS, which is why it may read the clipboard without asking.
                 PasteButton(payloadType: String.self) { found in Task { @MainActor in clipSeen = UIPasteboard.general.changeCount; clip = false; if let all = found.first { router.open(all, .shared) } } }
                     .buttonBorderShape(.capsule).tint(.white.opacity(0.24)).controlSize(.large)
-                Button(action: go) {
-                    Label("Xem", systemImage: "arrow.right").labelStyle(.titleAndIcon).font(.headline).foregroundStyle(accent.field.base)
-                        .frame(maxWidth: .infinity, minHeight: 50).background(.white, in: .capsule)
+                Group {
+                    if let guess { Label(guess.words, systemImage: guess.platform?.symbol ?? "link").font(.subheadline.weight(.semibold)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 36).background((guess.platform?.field.base ?? .black.opacity(0.25)), in: .capsule).transition(.opacity.combined(with: .move(edge: .leading))) }
+                    else if clip, text.isEmpty { Label("Bạn vừa chép một link", systemImage: "arrow.left").font(.subheadline.weight(.semibold)).transition(.opacity) }
+                    else { HStack(spacing: 14) { ForEach(Platform.allCases) { Image(systemName: $0.symbol) } }.font(.subheadline.weight(.semibold)).opacity(0.75).accessibilityElement().accessibilityLabel("Dùng được với TikTok, Instagram và Facebook").transition(.opacity) }
                 }
-                .buttonStyle(Press()).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).opacity(text.isEmpty ? 0.6 : 1).accessibilityIdentifier("look")
+                Spacer(minLength: 0)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: guess?.words)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: text.isEmpty).animation(.easeOut(duration: 0.2), value: guess?.words)
         .foregroundStyle(.white).padding(20).padding(.bottom, 8)
         .background { FieldBackground(field: accent.field) }
+    }
+
+    private var bell: some View {
+        Button { router.push(.changes) } label: {
+            Image(systemName: "bell.fill").font(.title3).symbolEffect(.bounce, value: pages.unseen).frame(width: 46, height: 46).background(.white.opacity(0.2), in: .circle)
+                .overlay(alignment: .topTrailing) {
+                    if pages.unseen > 0 { Text(pages.unseen > 9 ? "9+" : "\(pages.unseen)").font(.caption2.weight(.heavy)).foregroundStyle(Paint.onNews).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Paint.news, in: .capsule).offset(x: 4, y: -4).transition(.scale) }
+                }
+        }
+        .buttonStyle(Press()).animation(.spring(response: 0.3, dampingFraction: 0.6), value: pages.unseen).accessibilityLabel(pages.unseen > 0 ? "Thông báo, \(pages.unseen) mục mới" : "Thông báo")
     }
 
     private func go() {
@@ -158,7 +171,10 @@ struct HomeView: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
-                    ForEach(pages.all) { page in PinnedFace(page: page) }
+                    ForEach(pages.all) { page in
+                        // Held and pulled a face takes the place of the one it is dropped on.
+                        PinnedFace(page: page).draggable(page.id).dropDestination(for: String.self) { dropped, _ in place(dropped.first, on: page) }
+                    }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 6)
             }
@@ -171,6 +187,12 @@ struct HomeView: View {
                 .buttonStyle(Press()).padding(.horizontal, 16).disabled(pages.checking != nil)
             }
         }
+    }
+
+    private func place(_ id: String?, on page: PinnedPage) -> Bool {
+        guard let from = pages.all.firstIndex(where: { $0.id == id }), let to = pages.all.firstIndex(where: { $0.id == page.id }), from != to else { return false }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { pages.move(IndexSet(integer: from), to > from ? to + 1 : to) }
+        return true
     }
 
     private func check() async {
@@ -192,7 +214,7 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 ForEach(settings.now.searches.prefix(8), id: \.self) { link in
                     Button { if case .handle(let name)? = LinkParser.parse(link) { asked = name } else { router.open(link, .shared) } } label: { SearchRow(link: link) }
-                        .buttonStyle(Press())
+                        .buttonStyle(Press()).swipeAway("Xoá khỏi danh sách", "trash.fill") { withAnimation { settings.now.searches.removeAll { $0 == link } } }
                         .contextMenu { Button("Xoá khỏi danh sách", systemImage: "trash", role: .destructive) { withAnimation { settings.now.searches.removeAll { $0 == link } } } }
                 }
             }
@@ -273,14 +295,14 @@ private struct PinnedFace: View {
 /// What this version can do that the one before could not. Shown once.
 private struct NewsCard: View {
     let close: () -> Void
-    private static let lines = [("square.stack.fill", "Thư viện theo trang, theo tháng, và màn Lướt"), ("scissors", "Cắt video, lưu khung hình, tách hoặc bỏ tiếng"), ("sparkles", "Dọn nhanh và Nhìn lại"), ("switch.2", "Nút Tải link đã chép trong Trung tâm điều khiển")]
+    private static let lines = [("hand.draw.fill", "Vuốt ngang để đổi mục trong trang cá nhân"), ("arrow.up.circle.fill", "Đang xem bài, kéo lên để tải"), ("forward.fill", "Bấm đúp hai bên video để tua 5 giây"), ("circle.dashed", "Nút tải tự hiện phần trăm đã tải")]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Có gì mới trong \(Updates.version)").font(.headline)
             ForEach(Self.lines, id: \.0) { symbol, line in HStack(alignment: .firstTextBaseline, spacing: 12) { Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint).frame(width: 24); Text(line).font(.subheadline) } }
             Button("Đã hiểu", action: close).filled().padding(.top, 2)
         }
-        .padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Paint.quiet, in: .rect(cornerRadius: 22, style: .continuous)).padding(.horizontal, 16)
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Paint.quiet, in: .rect(cornerRadius: 22, style: .continuous)).swipeAway("Đóng", "xmark", close).padding(.horizontal, 16)
     }
 }
 

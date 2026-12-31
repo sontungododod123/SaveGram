@@ -27,6 +27,8 @@ struct LibraryView: View {
     @State private var gone = false
     @State private var busy = false
     @Namespace private var space
+    /// The one all screens share.
+    @Environment(\.space) private var wide
     private struct Opened: Identifiable { var id: Int; var rows: [DownloadTask] }
     private struct Flow: Identifiable { let id = UUID(); var rows: [DownloadTask] }
 
@@ -147,9 +149,9 @@ struct LibraryView: View {
                 .background { ZStack { accent.field.base; RadialGradient(colors: [accent.field.two.opacity(0.8), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 220); RadialGradient(colors: [accent.field.one.opacity(0.6), .clear], center: .topTrailing, startRadius: 0, endRadius: 160) } }
                 .clipShape(.rect(cornerRadius: 24, style: .continuous))
             }
-            .buttonStyle(Press()).padding(.horizontal, 16)
+            .buttonStyle(Press()).swipeAway("Ẩn") { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { settings.now.recapSeen = period.key } }.padding(.horizontal, 16)
         }
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             tool("Dọn nhanh", "sparkles") { router.push(.clean) }
             if !new, count >= Recap.enough { tool("Nhìn lại", "calendar") { looking = true } }
             tool("Lịch sử", "clock.arrow.circlepath") { router.push(.history) }
@@ -158,8 +160,8 @@ struct LibraryView: View {
     }
     private func tool(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) { Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.tint); Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8) }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(Paint.quiet, in: .rect(cornerRadius: 18, style: .continuous))
+            HStack(spacing: 7) { Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.tint); Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7) }
+                .frame(maxWidth: .infinity, minHeight: 48).padding(.horizontal, 8).background(Paint.quiet, in: .rect(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(Press())
     }
@@ -196,7 +198,8 @@ struct LibraryView: View {
     private func albums(_ groups: [Shelf]) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 20) {
             ForEach(groups) { one in
-                Button { if let first = one.files.first { router.push(.album(.init(platform: first.platform, username: first.username))) } } label: { AlbumCard(shelf: one, avatar: one.files.first.flatMap { pages.page($0.platform, $0.username)?.avatarUrl }) }.buttonStyle(Press())
+                Button { if let first = one.files.first { router.push(.album(.init(platform: first.platform, username: first.username))) } } label: { AlbumCard(shelf: one, avatar: one.files.first.flatMap { pages.page($0.platform, $0.username)?.avatarUrl }) }.buttonStyle(Press()).zoomSource("album \(one.id)", wide)
+                    .scrollTransition(.interactive) { $0.opacity(1 - abs($1.value) * 0.35).scaleEffect(1 - abs($1.value) * 0.05) }
                     .contextMenu {
                         Button("Lướt", systemImage: "play.fill") { flow = Flow(rows: one.files) }
                         Button("Chia sẻ \(one.files.count) file", systemImage: "square.and.arrow.up") { share(one.files) }
@@ -247,7 +250,7 @@ struct LibraryView: View {
                 Button("Mở trang @\(row.username)", systemImage: "person.crop.circle") { router.push(.profile(row.platform, row.username)) }
                 Button("Xoá", systemImage: "trash", role: .destructive) { Task { _ = await Library.delete([row], gallery, downloads) } }
             }
-        }
+        } preview: { Peek(asset: asset) }
         .accessibilityLabel("\(row.type == .VIDEO ? "Video" : "Ảnh") của \(row.username)").accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -285,6 +288,15 @@ extension MediaType {
     var label: String { switch self { case .IMAGE: "Ảnh"; case .VIDEO: "Video"; case .AUDIO: "Âm thanh" } }
     /// Apart from each other also for those who see colours differently, on white and on black.
     var paint: Color { switch self { case .IMAGE: Color(light: 0x6D4AFF, dark: 0x9B82FF); case .VIDEO: Color(light: 0xE8590C, dark: 0xE8702F); case .AUDIO: Color(light: 0x008A78, dark: 0x1FAE9C) } }
+}
+
+/// A saved picture or video as large as it fits, in its own proportions.
+private struct Peek: View {
+    let asset: PHAsset?
+    var body: some View {
+        let ratio = asset.map { CGFloat(max(1, $0.pixelWidth)) / CGFloat(max(1, $0.pixelHeight)) } ?? 1
+        Saved(asset: asset, side: 1100).frame(width: min(320, 420 * ratio), height: min(420, 320 / ratio)).overlay { if asset?.mediaType == .video { PlayMark() } }
+    }
 }
 
 private struct AlbumCard: View {

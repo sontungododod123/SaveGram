@@ -18,6 +18,7 @@ struct RecapView: View {
     @State private var told = 0.0
     @State private var held = false
     @State private var sharing: Shared?
+    @State private var pull: CGFloat = 0
 
     private var pages: [Page] {
         guard let recap else { return [] }
@@ -47,16 +48,22 @@ struct RecapView: View {
         .onTapGesture { place in if !held { go(place.x < UIScreen.main.bounds.width / 3 ? -1 : 1) } }
         .onHold { on in if on { held = true } else { Task { try? await Task.sleep(for: .seconds(0.15)); held = false } } }
         .overlay(alignment: .top) { top }
-        .preferredColorScheme(.dark).statusBarHidden()
+        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in
+            let way = drag.translation
+            if abs(way.width) > 50, abs(way.width) > abs(way.height) * 1.5 { go(way.width < 0 ? 1 : -1) }
+        })
+        .offset(y: pull).scaleEffect(1 - min(0.15, pull / 1500))
+        .modifier(PullAway(pull: $pull) { dismiss() })
+        .preferredColorScheme(.dark).statusBarHidden().presentationBackground(.clear).notes()
         .task {
             recap = Recap(downloads.tasks, period) { row in row.assetId.flatMap { gallery.assets[$0]?.isFavorite } ?? false }
             guard let recap else { return dismiss() }
             settings.now.recapSeen = period.key
             for asset in recap.pictures.lazy.compactMap({ $0.assetId.flatMap { gallery.assets[$0] } }).prefix(6) { if let image = await Library.image(asset, 500) { pictures.append(image) } }
         }
-        .task(id: "\(at) \(held) \(sharing == nil) \(recap == nil)") {
+        .task(id: "\(at) \(held || pull > 0) \(sharing == nil) \(recap == nil)") {
             // The last page stays until somebody closes it.
-            guard recap != nil, !held, sharing == nil, at < pages.count - 1, !UIAccessibility.isVoiceOverRunning else { return }
+            guard recap != nil, !held, pull == 0, sharing == nil, at < pages.count - 1, !UIAccessibility.isVoiceOverRunning else { return }
             while told < 1 { guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }; told += 0.05 / Self.stay }
             go(1)
         }
@@ -89,7 +96,7 @@ struct RecapView: View {
         VStack(alignment: .leading, spacing: 14) {
             title("SaveGram của bạn")
             Text("Nhìn lại\n\(recap.period.words)").font(.system(size: 54, weight: .black)).tracking(-1.5).minimumScaleFactor(0.6)
-            Text("Giữ màn hình để dừng, bấm để xem tiếp.").font(.subheadline).opacity(0.8)
+            Text("Giữ màn hình để dừng, bấm hoặc vuốt để xem tiếp.").font(.subheadline).opacity(0.8)
         }
         .frame(maxHeight: .infinity, alignment: .bottomLeading).padding(.bottom, 60)
     }

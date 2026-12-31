@@ -8,8 +8,9 @@ import UserNotifications
 /// The queue and the history. Works through the waiting rows with a few at a time.
 @MainActor @Observable final class Downloads {
     /// Oldest first, so ids go up.
-    private(set) var tasks: [DownloadTask] = [] { didSet { sorted = nil } }
+    private(set) var tasks: [DownloadTask] = [] { didSet { (sorted, open) = (nil, nil) } }
     @ObservationIgnored private var sorted: [DownloadTask]?
+    @ObservationIgnored private var open: [DownloadTask]?
     private(set) var progress: [Int: Progress] = [:]
     /// What was ever saved, also when it is gone from the phone since.
     private(set) var saved: Set<String> = []
@@ -76,7 +77,20 @@ import UserNotifications
 
     // MARK: What the screens see
 
-    var active: [DownloadTask] { tasks.filter(\.open) }
+    var active: [DownloadTask] {
+        let all = tasks
+        if let open { return open }
+        let new = all.filter(\.open)
+        open = new
+        return new
+    }
+    /// How far the files with these keys are together, 0 to 1. Nil when none of them is on its way.
+    func going(_ keys: Set<String>) -> Double? {
+        let rows = active.filter { ($0.status == .QUEUED || $0.status == .RUNNING) && keys.contains($0.mediaKey) }
+        guard !rows.isEmpty else { return nil }
+        let done = Double(saved.intersection(keys).count)
+        return (done + rows.reduce(0) { $0 + (progress[$1.id]?.fraction ?? 0) }) / (done + Double(rows.count))
+    }
     var history: [DownloadTask] {
         let all = tasks
         if let sorted { return sorted }
