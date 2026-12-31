@@ -277,7 +277,8 @@ final class ScreenTests: XCTestCase {
         app.buttons["Tải 1 bài"].tap()
         XCTAssert(app.buttons["Tải xuống"].waitForExistence(timeout: 5))
         shoot("5-plan")
-        app.swipeDown(velocity: .fast)
+        // Next to the sheet, which closes it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
         XCTAssert(app.buttons["Tải xuống"].waitForNonExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 0.6)
         app.buttons["Xong"].firstMatch.tap()
