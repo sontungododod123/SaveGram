@@ -2,14 +2,14 @@ import SwiftUI
 
 /// Downloads something, shows how far that has come, and leads to the queue meanwhile.
 struct SaveButton: View {
-    let keys: Set<String>, title: String, symbol: String, done: Bool
+    let items: [MediaItem], title: String, symbol: String, done: Bool
     @Environment(Downloads.self) private var downloads
     @Environment(Router.self) private var router
     let action: () -> Void
     var body: some View {
-        let share = downloads.going(keys)
+        let share = downloads.going(items)
         BigButton(title: share.map { $0 > 0 ? "Đang tải \(Int($0 * 100))%" : "Đang chờ tải" } ?? (done ? "Đã tải" : title), symbol: share != nil ? "arrow.down.circle.dotted" : done ? "checkmark" : symbol, share: share) { share == nil ? action() : router.showQueue() }
-            .sensoryFeedback(.success, trigger: done) { _, now in now }
+            .sensoryFeedback(.success, trigger: share != nil) { was, now in was && !now && done }
     }
 }
 
@@ -48,7 +48,7 @@ struct ResultView: View {
         .safeAreaInset(edge: .bottom) {
             let posts = all, count = posts.reduce(0) { $0 + $1.fileCount }
             if posts.count > 1 {
-                SaveButton(keys: Set(posts.flatMap(\.keys)), title: "Tải tất cả (\(count) file)", symbol: "arrow.down", done: posts.allSatisfy { $0.saved(in: downloads.saved) }) { router.queued(downloads.begin(downloads.plan(posts), again: true)) }.padding(.horizontal, 16).padding(.bottom, 8)
+                SaveButton(items: posts.flatMap(\.items), title: "Tải tất cả (\(count) file)", symbol: "arrow.down", done: posts.allSatisfy { $0.saved(in: downloads.saved) }) { router.queued(downloads.begin(downloads.plan(posts), again: true)) }.padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
         .task(id: router.logins) {
@@ -125,7 +125,7 @@ struct PostCard: View {
         var part = post
         part.items = chosen
         if picked != nil, chosen.count < post.items.count { part.audio = nil }
-        router.queued(downloads.begin(downloads.plan([part]), again: true), waiting: downloads.going(Set(chosen.map(\.key))) != nil)
+        router.queued(downloads.begin(downloads.plan([part]), again: true), waiting: downloads.going(chosen) != nil)
         withAnimation { picked = nil }
     }
 
@@ -150,7 +150,7 @@ struct PostCard: View {
             let done = picked == nil && post.saved(in: downloads.saved), video = post.items.contains { $0.type == .VIDEO }, count = picked?.count ?? post.fileCount
             let bytes = chosen.reduce(0) { $0 + $1.bytes($1.pick(settings.now.quality, watermark: settings.now.watermark)) * $1.files }
             HStack(spacing: 10) {
-                SaveButton(keys: Set(chosen.map(\.key)), title: count == 0 ? "Chưa chọn file nào" : count > 1 || picked != nil ? "Tải \(count) file" : video ? "Tải video" : "Tải ảnh", symbol: "arrow.down", done: done) { save() }
+                SaveButton(items: chosen, title: count == 0 ? "Chưa chọn file nào" : count > 1 || picked != nil ? "Tải \(count) file" : video ? "Tải video" : "Tải ảnh", symbol: "arrow.down", done: done) { save() }
                     .disabled(count == 0).opacity(count == 0 ? 0.5 : 1).accessibilityHint(done ? "" : "Khoảng \(Say.size(bytes))")
                 if post.items.count == 1, video, let item = post.items.first {
                     Button { router.queued(downloads.enqueue([DownloadTask(item, item.variants.first { $0.audioURL == nil } ?? item.variants.first, extractAudio: true)])) } label: {
@@ -294,7 +294,7 @@ struct HighlightView: View {
         }
         .navigationTitle(highlight.title.isEmpty ? "Highlight" : highlight.title).navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            if let posts, !posts.isEmpty { SaveButton(keys: Set(posts.flatMap(\.keys)), title: "Tải \(posts.count) file", symbol: "arrow.down", done: posts.allSatisfy { $0.saved(in: downloads.saved) }) { router.queued(downloads.begin(downloads.plan(posts), again: true)) }.padding(.horizontal, 16).padding(.bottom, 8) }
+            if let posts, !posts.isEmpty { SaveButton(items: posts.flatMap(\.items), title: "Tải \(posts.count) file", symbol: "arrow.down", done: posts.allSatisfy { $0.saved(in: downloads.saved) }) { router.queued(downloads.begin(downloads.plan(posts), again: true)) }.padding(.horizontal, 16).padding(.bottom, 8) }
         }
         .task(id: router.logins) { if posts == nil { await load() } }
     }
@@ -317,7 +317,7 @@ private struct SavedMark: View {
     let post: MediaPost
     @Environment(Downloads.self) private var downloads
     var body: some View {
-        let share = downloads.active.isEmpty ? nil : downloads.going(Set(post.keys + post.items.map(\.key))), done = post.saved(in: downloads.saved)
+        let share = downloads.going(post.items), done = post.saved(in: downloads.saved)
         ZStack {
             if let share {
                 ZStack { Circle().stroke(.white.opacity(0.35), lineWidth: 3); Circle().trim(from: 0, to: max(0.04, share)).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)) }

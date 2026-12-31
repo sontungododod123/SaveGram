@@ -54,13 +54,20 @@ final class ScreenTests: XCTestCase {
         drag((0.8, 0.5), (0.2, 0.5))
         XCTAssert(app.buttons["Reels"].isSelected)
         shoot("d-profile-turned")
+        drag((0.3, 0.5), (0.9, 0.5))
+        // While choosing, a stroke to the right takes posts and does not go back.
+        app.buttons["more"].firstMatch.tap()
+        app.buttons["Chọn từng bài"].tap()
+        drag((0.15, 0.5), (0.85, 0.5))
+        XCTAssert(starting("Tải 3 bài").exists)
+        app.buttons["Xong"].firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssert(app.staticTexts["SaveGram"].waitForExistence(timeout: 5))
 
         // Pulled up, a picture is downloaded. What the tests have to offer cannot be, so it ends with those that failed.
         XCTAssert(app.staticTexts["1 file bị lỗi"].exists)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'nasa, Instagram'")).firstMatch.tap()
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bình minh'")).element(boundBy: 1).tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bình minh'")).element(boundBy: 2).tap() // the first two are in the queue already
         XCTAssert(app.buttons["Đóng"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
         drag((0.5, 0.6), (0.5, 0.25))

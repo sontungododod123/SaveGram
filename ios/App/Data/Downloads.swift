@@ -84,10 +84,14 @@ import UserNotifications
         open = new
         return new
     }
-    /// How far the files with these keys are together, 0 to 1. Nil when none of them is on its way.
-    func going(_ keys: Set<String>) -> Double? {
-        let rows = active.filter { ($0.status == .QUEUED || $0.status == .RUNNING) && keys.contains($0.mediaKey) }
+    /// How far these files are together, 0 to 1. Nil when none of them is on its way, or when one is left that could still be asked for.
+    func going(_ items: [MediaItem]) -> Double? {
+        let open = active
+        guard !open.isEmpty else { return nil }
+        let keys = Set(items.flatMap(\.keys)), rows = open.filter { ($0.status == .QUEUED || $0.status == .RUNNING) && keys.contains($0.mediaKey) }
         guard !rows.isEmpty else { return nil }
+        let there = Set(rows.map(\.mediaKey)).union(saved)
+        guard items.allSatisfy({ item in item.keys.contains(where: there.contains) }) else { return nil }
         let done = Double(saved.intersection(keys).count)
         return (done + rows.reduce(0) { $0 + (progress[$1.id]?.fraction ?? 0) }) / (done + Double(rows.count))
     }
@@ -151,7 +155,8 @@ import UserNotifications
     func flush() { disk.save(tasks); disk.flush() }
 
     /// Queues what is not saved or waiting already, and returns the number of files.
-    @discardableResult func enqueue(_ new: [DownloadTask], replacing gone: Set<String> = []) -> Int {
+    /// `asked`: by the person, who also means those that stand still.
+    @discardableResult func enqueue(_ new: [DownloadTask], replacing gone: Set<String> = [], asked: Bool = true) -> Int {
         if !gone.isEmpty {
             tasks.removeAll { $0.status == .DONE && gone.contains($0.mediaKey) }
             saved.subtract(gone)
@@ -159,6 +164,10 @@ import UserNotifications
         let known = Set(tasks.filter(\.open).map(\.mediaKey)).union(saved)
         if share == nil { round = (0, 0) }
         var count = 0
+        if asked {
+            let keys = Set(new.map(\.mediaKey))
+            for i in tasks.indices where keys.contains(tasks[i].mediaKey) && (tasks[i].status == .PAUSED || tasks[i].status == .FAILED) { (tasks[i].status, tasks[i].error) = (.QUEUED, nil); count += 1 }
+        }
         for var task in new where !known.contains(task.mediaKey) {
             task.id = newId()
             count += 1
@@ -288,7 +297,7 @@ import UserNotifications
         let items = try await post(target, task).items.filter { task.itemIndex == MediaItem.wholePost || $0.type == task.type }
         guard index(task.id) != nil else { return } // removed meanwhile
         tasks.removeAll { $0.id == task.id }
-        enqueue(items.map { item in var row = DownloadTask(item, pick(item), createdAt: task.createdAt); row.ahead = true; return row })
+        enqueue(items.map { item in var row = DownloadTask(item, pick(item), createdAt: task.createdAt); row.ahead = true; return row }, asked: false)
     }
 
     private func post(_ target: LinkTarget, _ task: DownloadTask) async throws -> MediaPost {

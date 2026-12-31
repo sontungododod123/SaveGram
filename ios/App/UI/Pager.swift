@@ -70,7 +70,7 @@ struct PostPager: View {
             if !bare, !held, let current { VStack(spacing: 0) { top(current, frames); Spacer(); bottom(current) }.opacity(pull < 0 ? 0 : fade(120, 1)).animation(.easeOut(duration: 0.15), value: pull < 0) }
             if let current { UpHint(pull: pull, symbol: "arrow.down", words: current.item.type == .VIDEO ? "tải video" : "tải ảnh") }
         }
-        .modifier(PullAway(pull: $pull, on: !zooms, near: near, up: { if let item = current?.item { save([item]) } }) { dismiss() })
+        .modifier(PullAway(pull: $pull, on: !zooms, near: near || wide, up: { if let item = current?.item { save([item]) } }) { dismiss() })
         .preferredColorScheme(.dark).statusBarHidden(bare).presentationBackground(.clear)
         .modifier(ZoomTo(id: origin(current), space: space))
         .onAppear {
@@ -213,15 +213,19 @@ struct PostPager: View {
     private func bottom(_ frame: Frame) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if !frame.post.caption.isEmpty {
-                Text(frame.post.caption).font(.subheadline).lineLimit(wide ? 12 : 2).foregroundStyle(.white).contentShape(.rect).onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { wide.toggle() } }
+                Group {
+                    if wide { ScrollView { Text(frame.post.caption).frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: UIScreen.main.bounds.height * 0.3).fixedSize(horizontal: false, vertical: true) } else { Text(frame.post.caption).lineLimit(2) }
+                }
+                .font(.subheadline).foregroundStyle(.white).contentShape(.rect).onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { wide.toggle() } }
                     .accessibilityAddTraits(.isButton).accessibilityHint(wide ? "Thu gọn" : "Xem cả caption")
             }
             if !shown.story, frame.post.items.count > 1 { Dots(count: frame.post.items.count, at: frame.post.items.firstIndex { $0.index == frame.item.index } ?? 0) }
             if frame.item.type == .VIDEO, !shown.story { Scrub(share: told) { place, done in (told, jump, scrubbing) = (place, .init(share: place), !done) } }
             HStack(spacing: 10) {
-                SaveButton(keys: [frame.item.key], title: frame.item.type == .VIDEO ? "Tải video" : "Tải ảnh", symbol: "arrow.down", done: downloads.saved.contains(frame.item.key)) { save([frame.item]) }
-                if frame.post.fileCount > 1 { SaveButton(keys: Set(frame.post.keys), title: "Cả bài (\(frame.post.fileCount))", symbol: "square.stack", done: frame.post.saved(in: downloads.saved)) { save(frame.post.items) } }
+                SaveButton(items: [frame.item], title: frame.item.type == .VIDEO ? "Tải video" : "Tải ảnh", symbol: "arrow.down", done: downloads.saved.contains(frame.item.key)) { save([frame.item]) }
+                if frame.post.fileCount > 1 { SaveButton(items: frame.post.items, title: "Cả bài (\(frame.post.fileCount))", symbol: "square.stack", done: frame.post.saved(in: downloads.saved)) { save(frame.post.items) } }
             }
+            .id(frame.id) // another file is no change of this one
         }
         .padding(.horizontal, 16).padding(.bottom, 8)
         .background { LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom).padding(.top, -50).ignoresSafeArea() }
@@ -231,7 +235,7 @@ struct PostPager: View {
         guard var post = posts.first(where: { $0.id == items.first?.postId }) else { return }
         post.items = items
         post.audio = nil
-        router.queued(downloads.begin(downloads.plan([post]), again: true), waiting: downloads.going(Set(items.map(\.key))) != nil)
+        router.queued(downloads.begin(downloads.plan([post]), again: true), waiting: downloads.going(items) != nil)
     }
 }
 

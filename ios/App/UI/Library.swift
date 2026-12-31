@@ -64,7 +64,7 @@ struct LibraryView: View {
         .overlay { if rows.isEmpty { empty(all.isEmpty) } }
         .navigationTitle(album.map { "@" + $0.username } ?? "Thư viện").navigationBarTitleDisplayMode(album == nil ? .automatic : .inline)
         .searchable(text: $text, prompt: "Tên, caption, #hashtag hoặc tên file")
-        .toolbar { bars(all) }
+        .toolbar { bars(all) }.navigationBarBackButtonHidden(picking)
         .toolbar(picking ? .hidden : .automatic, for: .tabBar)
         .safeAreaInset(edge: .bottom) { if picking { actions(order) } }
         .task(id: downloads.history.count) { await gallery.look(for: downloads.history.compactMap(\.assetId)) }

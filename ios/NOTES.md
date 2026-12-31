@@ -1,7 +1,8 @@
 - Vuốt ngang trong trang cá nhân để đổi giữa Bài viết, Reels, Story và Highlight. Thanh mục luôn nằm trên cùng khi cuộn.
 - Đang xem bài: kéo lên để tải ngay, bấm đúp hai bên video để tua 5 giây, kéo được thanh thời gian.
-- Nút tải và ô ảnh tự hiện phần trăm đã tải. Thông báo hiện cả khi đang xem toàn màn hình, bấm vào để mở hàng đợi.
+- Nút tải hiện phần trăm, ô ảnh hiện vòng tiến độ. Thông báo hiện cả khi đang xem toàn màn hình, bấm vào để mở hàng đợi.
 - Ảnh và album phóng to từ đúng ô bạn bấm (iOS 18 trở lên).
 - Màn Tải, Hàng đợi, Thư viện và Cài đặt được sắp xếp lại gọn hơn. Vuốt để xoá dòng đã tìm, giữ rồi kéo để đổi thứ tự trang đã ghim.
 - Sửa lỗi bấm vào ảnh thứ ba của một bài lại mở ảnh đầu tiên, và lỗi màn xem bị kéo đi khi đang phóng to ảnh.
-- Danh sách đầy đủ các thao tác nằm trong Cài đặt, mục Thao tác vuốt và chạm.
+- File bị lỗi hoặc đang tạm dừng tải lại được ngay từ nút tải.
+- Các thao tác chính nằm trong Cài đặt, mục Thao tác vuốt và chạm.

@@ -123,10 +123,11 @@ struct BigButton: View {
     /// How far what it began has come. The button fills up with it.
     var share: Double?
     @Environment(\.accent) private var accent
+    @Environment(\.dynamicTypeSize) private var letters
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) { if busy { ProgressView().tint(.white) } else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }; Text(title).lineLimit(1).minimumScaleFactor(0.7).monospacedDigit().contentTransition(.numericText()) }
+            HStack(spacing: 8) { if busy { ProgressView().tint(.white) } else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }; Text(title).lineLimit(letters.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.7).monospacedDigit().contentTransition(.numericText()) }
                 .font(.headline).foregroundStyle(.white).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 52)
                 .background { accent.field.base.overlay(alignment: .leading) { GeometryReader { area in Color.black.opacity(share == nil ? 0 : 0.28).frame(width: area.size.width * (1 - (share ?? 0))).frame(maxWidth: .infinity, alignment: .trailing) } }.clipShape(.capsule) }
                 .animation(.easeOut(duration: 0.3), value: share).animation(.easeOut(duration: 0.2), value: title)

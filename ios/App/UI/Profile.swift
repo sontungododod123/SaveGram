@@ -203,6 +203,7 @@ struct ProfileView: View {
         }
         .refreshable { await model.refresh() }
         .toolbar { toolbar }.coloredTop(high).navigationTitle("@" + username).navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(model.selecting) // a stroke over the posts is not to go back
         .toolbar(model.selecting ? .hidden : .automatic, for: .tabBar)
         .safeAreaInset(edge: .bottom) { if model.selecting { selection } else if model.scanning { scanning } }
         .sheet(item: Bindable(model).plan) { plan in PlanSheet(plan: plan) { model.selecting = false; model.selected = [] } }
@@ -282,7 +283,7 @@ struct ProfileView: View {
             .background(alignment: shift < 0 ? .topTrailing : .topLeading) {
                 if shift != 0, let next = neighbour(step) { Text(label(next)).font(.headline).foregroundStyle(.secondary).fixedSize().opacity(min(1, abs(shift) / 90)).padding(.horizontal, 18).padding(.top, 40).accessibilityHidden(true) }
             }
-            .background { SidePan(may: { !model.selecting && model.error == nil && neighbour($0) != nil }, move: { shift = $0 }, end: turned) }
+            .background { SidePan(may: { !model.selecting && !model.scanning && model.error == nil && neighbour($0) != nil }, move: { shift = $0 }, end: turned) }
             .sensoryFeedback(.selection, trigger: tab)
     }
     private func turned(_ way: CGFloat, _ speed: CGFloat) {

@@ -61,7 +61,7 @@ enum Tab: Hashable { case home, instagram, library, settings }
     }
     func hush() { withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { note = nil } }
     /// `waiting`: what was asked for is on its way already.
-    func queued(_ count: Int, waiting: Bool = false) { count == 0 && waiting ? say("Đang tải rồi", "arrow.down.circle.fill", queue: true) : count > 0 ? say("Đang tải \(count) file", "arrow.down.circle.fill", queue: true) : say("Tất cả đã được tải trước đó") }
+    func queued(_ count: Int, waiting: Bool = false) { count == 0 && waiting ? say("Đang tải rồi", "arrow.down.circle.fill", queue: true) : count > 0 ? say("Đã thêm \(count) file vào hàng đợi", "arrow.down.circle.fill", queue: true) : say("Tất cả đã được tải trước đó") }
 
     /// iOS asks the person before it hands the copied text over.
     func takeCopied(now: Bool? = nil) {
@@ -181,7 +181,7 @@ struct Root: View {
             Stack(tab: .library) { LibraryView() }.tabItem { Label("Thư viện", systemImage: "square.stack.fill") }.tag(Tab.library)
             Stack(tab: .settings) { SettingsView() }.tabItem { Label("Cài đặt", systemImage: "gearshape.fill") }.tag(Tab.settings)
         }
-        .modifier(TabBar(tells: downloads.share != nil && router.paths[router.tab]?.last != .queue && !(router.tab == .home && router.paths[.home]?.isEmpty != false)))
+        .modifier(TabBar(tells: downloads.active.contains { $0.status == .QUEUED || $0.status == .RUNNING } && router.paths[router.tab]?.last != .queue && !(router.tab == .home && router.paths[.home]?.isEmpty != false)))
         .notes().environment(\.space, space)
         .sheet(item: $router.login) { platform in LoginView(platform: platform) }
         .fullScreenCover(item: $router.viewer) { shown in PostPager(shown: shown, space: space).notes() }
@@ -204,7 +204,7 @@ private struct TabBar: ViewModifier {
             Button { router.showQueue() } label: {
                 HStack(spacing: 12) {
                     Ring(share: downloads.share, size: 28)
-                    Text("Đang tải \(downloads.active.filter { $0.status == .QUEUED || $0.status == .RUNNING }.count) file").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(!downloads.online ? "Đang chờ mạng" : downloads.waitsForWifi ? "Đang chờ Wi-Fi" : "Đang tải \(downloads.active.filter { $0.status == .QUEUED || $0.status == .RUNNING }.count) file").font(.subheadline.weight(.semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                     Text(downloads.speed > 0 ? "\(Say.size(downloads.speed))/s" : (downloads.share ?? 0).formatted(.percent.precision(.fractionLength(0)))).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText())
                 }

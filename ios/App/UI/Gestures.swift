@@ -53,8 +53,8 @@ struct SidePan: UIViewRepresentable {
         }
         /// The list and the swipe back wait until this one has said no, which it does with the first move.
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            guard other is UIPanGestureRecognizer, let mine = gesture.view, let its = other.view else { return false }
-            return mine.isDescendant(of: its)
+            guard other is UIPanGestureRecognizer, let its = other.view else { return false }
+            return isDescendant(of: its)
         }
     }
 
@@ -92,6 +92,7 @@ private struct SwipeAway: ViewModifier {
             .accessibilityAction(named: title, act)
     }
     private func ended(_ moved: CGFloat, _ speed: CGFloat) {
+        if moved == 0, speed == 0 { return settle(rest) } // cut off
         if -way > width * 0.55 || -way > Self.open && speed < -1400 { go() } else { settle(speed > 200 || -way < Self.open * 0.5 ? 0 : -Self.open) }
     }
     private func settle(_ to: CGFloat) { rest = to; withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { way = to } }
@@ -115,22 +116,26 @@ struct PullAway: ViewModifier {
     @GestureState private var drag: DragGesture.Value?
     /// Whether this drag goes up or down, settled by its first move. One that began sideways turns the pages.
     @State private var upright: Bool?
+    /// What `on` was when it began: the page may have become another one meanwhile.
+    @State private var closes = false
+    /// The finger was lifted, rather than the touch taken away by something else.
+    @State private var lifted = false
 
     func body(content: Content) -> some View {
-        content.simultaneousGesture(DragGesture(minimumDistance: 24).updating($drag) { now, state, _ in state = now }, including: near ? .subviews : .all)
+        content.simultaneousGesture(DragGesture(minimumDistance: 24).updating($drag) { now, state, _ in state = now }.onEnded { _ in lifted = true }, including: near ? .subviews : .all)
             .onChange(of: drag) { last, now in
-                guard let now else { return finish(last) } // also when something else took the touch away
+                guard let now else { return finish(last) }
                 let way = now.translation
-                if upright == nil { upright = abs(way.height) > abs(way.width) * 1.5 }
+                if upright == nil { (upright, closes, lifted) = (abs(way.height) > abs(way.width) * 1.5, on, false) }
                 guard upright == true else { return }
-                if way.height > 0 { pull = on ? way.height : 0 } else { pull = up == nil ? 0 : way.height * 0.6 }
+                if way.height > 0 { pull = closes ? way.height : 0 } else { pull = up == nil ? 0 : way.height * 0.6 }
             }
             .sensoryFeedback(.impact, trigger: pull < -Self.far) { _, now in now }
     }
     private func finish(_ last: DragGesture.Value?) {
         upright = nil
-        if pull > 120 || pull > 20 && (last?.predictedEndTranslation.height ?? 0) > 400 { return close() }
-        if pull < -Self.far { up?() }
+        if lifted, pull > 120 || pull > 20 && (last?.predictedEndTranslation.height ?? 0) > 400 { return close() }
+        if lifted, pull < -Self.far { up?() }
         if pull != 0 { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { pull = 0 } }
     }
 }
@@ -220,7 +225,8 @@ struct Scrub: View {
 struct Dots: View {
     let count: Int, at: Int
     var body: some View {
-        HStack(spacing: 6) { ForEach(0..<count, id: \.self) { i in Capsule().fill(.white.opacity(i == at ? 1 : 0.4)).frame(width: i == at ? 18 : 6, height: 6) } }
+        // More than that do not fit next to each other.
+        Group { if count > 20 { Text("\(at + 1)/\(count)").font(.footnote.weight(.bold)).foregroundStyle(.white).monospacedDigit().contentTransition(.numericText()) } else { HStack(spacing: 6) { ForEach(0..<count, id: \.self) { i in Capsule().fill(.white.opacity(i == at ? 1 : 0.4)).frame(width: i == at ? 18 : 6, height: 6) } } } }
             .frame(maxWidth: .infinity).animation(.spring(response: 0.3), value: at).accessibilityElement().accessibilityLabel("File \(at + 1) trên \(count)")
     }
 }

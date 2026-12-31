@@ -56,7 +56,7 @@ struct AssetPager: View {
         .onChange(of: left.count) { _, count in if count == 0 { dismiss() } else if !left.contains(where: { $0.id == at }) { at = left.first?.id } }
         .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
         .sheet(item: $telling) { row in InfoSheet(row: row, asset: row.assetId.flatMap { gallery.assets[$0] }) }
-        .fullScreenCover(item: $cutting) { row in CutView(row: row) }
+        .fullScreenCover(item: $cutting) { row in CutView(row: row).notes() }
         .onChange(of: cutting) { _, now in if now != nil { playing.pause() } }
         .sensoryFeedback(.selection, trigger: at)
     }

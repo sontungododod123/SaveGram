@@ -2,6 +2,7 @@ import SwiftUI
 
 struct QueueView: View {
     @Environment(Downloads.self) private var downloads
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var sure = false
 
     var body: some View {
@@ -40,7 +41,7 @@ struct QueueView: View {
         .padding(18).background(Paint.quiet, in: .rect(cornerRadius: 24, style: .continuous))
     }
     private func all(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).lineLimit(1).frame(maxWidth: .infinity, minHeight: 46).background(Color(uiColor: .systemBackground), in: .capsule).contentShape(.capsule) }.buttonStyle(Press())
+        Button(action: action) { Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).lineLimit(letters.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, minHeight: 46).background(Color(uiColor: .systemBackground), in: .capsule).contentShape(.capsule) }.buttonStyle(Press())
     }
     @ViewBuilder private func part(_ title: String, _ rows: [DownloadTask]) -> some View {
         if !rows.isEmpty { Section { ForEach(rows) { row in QueueRow(task: row, progress: downloads.progress[row.id]) } } header: { Text(title).font(.headline).foregroundStyle(.primary) } }

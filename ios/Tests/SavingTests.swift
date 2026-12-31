@@ -153,6 +153,23 @@ import XCTest
         XCTAssertGreaterThan(downloads.tasks[0].id, ids[1])
     }
 
+    /// What the download buttons show, and that they start again what stands still.
+    func testButtonsKnowWhatIsOnItsWay() {
+        let downloads = queue(), one = item("a", .IMAGE), two = item("a", .VIDEO, 1)
+        XCTAssertNil(downloads.going([one]))
+        downloads.enqueue([DownloadTask(one, nil)])
+        XCTAssertEqual(downloads.going([one]), 0)
+        XCTAssertNil(downloads.going([one, two]), "the second one can still be asked for")
+        var whole = one
+        (whole.index, whole.files) = (MediaItem.wholePost, 2)
+        XCTAssertEqual(downloads.going([whole]), 0)
+        downloads.pauseAll()
+        XCTAssertNil(downloads.going([one]))
+        XCTAssertEqual(downloads.enqueue([DownloadTask(one, nil), DownloadTask(two, nil)]), 2)
+        XCTAssertEqual(downloads.tasks.map(\.status), [.QUEUED, .QUEUED])
+        XCTAssertEqual(downloads.enqueue([DownloadTask(one, nil)]), 0)
+    }
+
     func testPlanSkipsWhatIsSaved() {
         let downloads = queue(), one = item("a", .IMAGE), two = item("a", .VIDEO, 1)
         var saved = DownloadTask(one, nil)

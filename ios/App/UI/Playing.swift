@@ -62,7 +62,7 @@ import SwiftUI
     /// The picture follows the finger, and goes on once it is lifted.
     func scrub(_ on: Bool) { scrubbing = on; if on { player.pause() } else if going { player.rate = speed } }
     /// Twice as fast for as long as a finger rests on the picture.
-    func hurry(_ on: Bool) { if going { player.rate = on ? 2 : speed } }
+    func hurry(_ on: Bool) { if going, !scrubbing { player.rate = on ? 2 : speed } }
     func stop() {
         wanted += 1
         pause()

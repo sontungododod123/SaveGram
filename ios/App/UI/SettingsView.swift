@@ -145,6 +145,7 @@ private struct GestureHelp: View {
     private static let parts: [(title: String, rows: [(symbol: String, what: String, does: String)])] = [
         ("Trang cá nhân", [("arrow.left.and.right", "Vuốt ngang trên các bài", "Sang Reels, Story, Highlight"), ("hand.tap.fill", "Giữ một bài", "Xem trước, tải nhanh hoặc chọn"), ("square.grid.3x3.fill", "Đang chọn, vuốt ngang", "Chọn nhiều bài một lượt")]),
         ("Khi xem bài", [("arrow.up", "Kéo lên", "Tải ngay"), ("arrow.down", "Kéo xuống", "Đóng"), ("goforward.5", "Bấm đúp nửa trái, phải", "Lùi hoặc tới 5 giây"), ("plus.magnifyingglass", "Chụm hai ngón hoặc bấm đúp ảnh", "Phóng to"), ("slider.horizontal.below.rectangle", "Kéo thanh thời gian", "Tới đoạn muốn xem")]),
+        ("Instagram", [("arrow.down.circle.fill", "Bấm đúp một bài", "Tải ngay"), ("pause.fill", "Giữ story", "Tạm dừng"), ("hand.tap.fill", "Bấm mép trái, phải của story", "Lùi hoặc sang story sau")]),
         ("Thư viện", [("arrow.up", "Kéo lên khi xem file", "Thông tin của file"), ("arrow.up.left.and.arrow.down.right", "Chụm hai ngón trên lưới", "Đổi cỡ ô"), ("forward.fill", "Giữ trên video", "Chạy nhanh gấp đôi"), ("heart.fill", "Bấm đúp trong màn Lướt", "Yêu thích")]),
         ("Màn Tải", [("arrow.left", "Vuốt trái một dòng đã tìm", "Xoá dòng đó"), ("hand.point.up.left.fill", "Giữ rồi kéo trang đã ghim", "Đổi thứ tự"), ("arrow.right", "Hàng đợi, vuốt phải", "Tạm dừng, tiếp tục hoặc thử lại"), ("arrow.up", "Vuốt thông báo lên", "Cất thông báo đi")]),
     ]

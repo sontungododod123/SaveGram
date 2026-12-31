@@ -60,6 +60,8 @@ struct MediaItem: Hashable, Identifiable {
 
     var key: String { Self.key(platform, postId, index, type) }
     var id: String { key }
+    /// What its files may be saved as: a stand-in does not know their types.
+    var keys: [String] { index >= 0 ? [key] : [key] + (0..<files).flatMap { i in [MediaType.IMAGE, .VIDEO].map { Self.key(platform, postId, i, $0) } } }
     static func key(_ platform: Platform, _ post: String, _ index: Int, _ type: MediaType) -> String { "\(platform.rawValue):\(post):\(index):\(type.rawValue)" }
 
     func pick(_ quality: Quality, watermark: Bool) -> Variant? {
