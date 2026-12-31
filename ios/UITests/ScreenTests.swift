@@ -19,7 +19,12 @@ final class ScreenTests: XCTestCase {
     /// The bar makes itself small while somebody scrolls down.
     private func tab(_ name: String) {
         let button = app.tabBars.buttons[name].firstMatch
-        if !button.waitForExistence(timeout: 2) || !button.isHittable { app.swipeDown() }
+        if !button.waitForExistence(timeout: 2) || !button.isHittable {
+            app.swipeDown()
+            // What is left of the bar opens it again.
+            if !button.waitForExistence(timeout: 2) { app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1)).withOffset(CGVector(dx: 49, dy: app.frame.height < 700 ? -52 : -48)).tap() }
+            XCTAssert(button.waitForExistence(timeout: 5))
+        }
         button.tap()
         // The first tap on a phone that was just made gets lost at times.
         if !button.isSelected { Thread.sleep(forTimeInterval: 2); if !button.isSelected { button.tap() } }
