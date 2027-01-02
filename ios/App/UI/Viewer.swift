@@ -39,7 +39,7 @@ struct AssetPager: View {
                 }
                 .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).padding(room.beside).ignoresSafeArea().offset(y: pull).scaleEffect(fade(2500, 0.15))
+            .scrollTargetBehavior(.paging).scrollPosition(id: $at).clipped().padding(room.beside).ignoresSafeArea().offset(y: pull).scaleEffect(fade(2500, 0.15))
             .onHold { on in
                 playing.hurry(on)
                 if on { held = true } else { Task { try? await Task.sleep(for: .seconds(0.15)); held = false } } // the lifted finger is no tap

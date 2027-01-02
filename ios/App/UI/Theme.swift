@@ -97,18 +97,27 @@ struct FieldBackground: View {
 private struct ColoredTop: ViewModifier {
     let high: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.room) private var room
     func body(content: Content) -> some View {
         content.toolbarBackground(.hidden, for: .navigationBar).toolbarColorScheme(high ? .dark : scheme, for: .navigationBar)
+            // In the column of an iPhone Duo the tabs would turn white together with the buttons above them.
+            .toolbarColorScheme(room.column == nil ? nil : scheme, for: .tabBar)
             .overlay(alignment: .top) { if !high { Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top).transition(.opacity) } }
             .animation(.easeOut(duration: 0.2), value: high)
     }
 }
+private struct TellsTop: ViewModifier {
+    @Binding var high: Bool
+    @Environment(\.room) private var room
+    func body(content: Content) -> some View {
+        // Down to where the clock is: in the column of an iPhone Duo it stands lower.
+        content.onGeometryChange(for: Bool.self) { [line = room.column == nil ? 80.0 : 150.0] in $0.frame(in: .global).maxY > line } action: { high = $0 }
+            .onAppear { high = true }.onDisappear { high = false } // a lazy list takes the block away before it is told
+    }
+}
 extension View {
     func coloredTop(_ high: Bool) -> some View { modifier(ColoredTop(high: high)) }
-    func tellsTop(_ high: Binding<Bool>) -> some View {
-        onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY > 80 } action: { high.wrappedValue = $0 }
-            .onAppear { high.wrappedValue = true }.onDisappear { high.wrappedValue = false } // a lazy list takes the block away before it is told
-    }
+    func tellsTop(_ high: Binding<Bool>) -> some View { modifier(TellsTop(high: high)) }
 }
 
 /// Shrinks a little while it is pressed.

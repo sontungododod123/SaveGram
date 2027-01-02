@@ -55,7 +55,7 @@ jobs:
   duo:
     runs-on: xcode-27
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { pose: [Closed, Tent, Open, Upright, Folding, More, Library] } }
+    strategy: { fail-fast: false, matrix: { part: [Closed Tent Open Upright, Folding More, Library] } }
     defaults: { run: { working-directory: ios } }
     env: { DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer }
     steps:
@@ -70,13 +70,13 @@ jobs:
       - name: Test
         run: |
           phone=$(xcrun simctl create Duo 'iPhone Duo' com.apple.CoreSimulator.SimRuntime.iOS-27-3)
-          xcodebuild test-without-building -project SaveGram.xcodeproj -scheme SaveGram -only-testing:UITests/DuoTests/test${{ matrix.pose }} -destination "id=$phone" -derivedDataPath build/test -parallel-testing-enabled NO -resultBundlePath build/UITests.xcresult > test.log 2>&1 || bad=1
+          xcodebuild test-without-building -project SaveGram.xcodeproj -scheme SaveGram $(printf -- '-only-testing:UITests/DuoTests/test%s ' ${{ matrix.part }}) -destination "id=$phone" -derivedDataPath build/test -parallel-testing-enabled NO -resultBundlePath build/UITests.xcresult > test.log 2>&1 || bad=1
           grep -E "DUO|error:|Test Case.*(failed|passed|skipped)|Executed|TEST (SUCC|FAIL)" test.log | head -100 || true
           xcrun xcresulttool export attachments --path build/UITests.xcresult --output-path build/pictures || true
           exit ${bad:-0}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'pictures-${{ matrix.pose }}', path: "ios/build/pictures\nios/build.log\nios/test.log", retention-days: 5 }
+        with: { name: 'pictures-${{ matrix.part }}', path: "ios/build/pictures\nios/build.log\nios/test.log", retention-days: 5 }
 
   ipa:
     runs-on: xcode-27

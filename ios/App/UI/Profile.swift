@@ -267,7 +267,7 @@ struct ProfileView: View {
                 }
             }
         }
-        .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
+        .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, room.column != nil && !room.wide ? -32 : 8).padding(.bottom, 24) // the name that fades in later is all that stands above it there
     }
 
     private func pin(_ profile: Profile, _ pinned: Bool) {

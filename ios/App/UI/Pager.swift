@@ -67,7 +67,7 @@ struct PostPager: View {
                 }
                 .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { span = $0 }.padding(room.beside).ignoresSafeArea()
+            .scrollTargetBehavior(.paging).scrollPosition(id: $at).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { span = $0 }.clipped().padding(room.beside).ignoresSafeArea()
             .offset(y: pull).scaleEffect(fade(2500, 0.15))
             if !bare, !held, let current {
                 ZStack { VStack(spacing: 0) { top(current, frames); Spacer(); bottom(current) }; if room.column != nil { ColumnKeys { keys(current); Spacer() }.foregroundStyle(.white) } }

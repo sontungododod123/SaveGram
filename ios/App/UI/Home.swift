@@ -141,7 +141,7 @@ struct HomeView: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: text.isEmpty).animation(.easeOut(duration: 0.2), value: guess?.words)
-        .foregroundStyle(.white).padding(20).padding(.bottom, 8)
+        .foregroundStyle(.white).padding(20).padding(.bottom, 8).padding(.top, room.column != nil && !room.wide ? -24 : 0) // as high as on the other tabs, which have no button up there
     }
 
     private var bell: some View {

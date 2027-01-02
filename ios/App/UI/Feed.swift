@@ -130,7 +130,7 @@ private struct FeedPage: View {
                 }
                 .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).scrollDisabled(post.files.count == 1).padding(room.beside)
+            .scrollTargetBehavior(.paging).scrollPosition(id: $at).scrollDisabled(post.files.count == 1).clipped().padding(room.beside)
             Image(systemName: "heart.fill").font(.system(size: 110, weight: .bold)).foregroundStyle(Paint.heart).shadow(radius: 12)
                 .keyframeAnimator(initialValue: Beat(), trigger: beats) { heart, now in heart.scaleEffect(now.size).opacity(now.seen) } keyframes: { _ in
                     KeyframeTrack(\.size) { SpringKeyframe(1.15, duration: 0.25, spring: .bouncy); SpringKeyframe(1, duration: 0.3); CubicKeyframe(1.3, duration: 0.25) }
