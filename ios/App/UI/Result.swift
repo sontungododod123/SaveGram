@@ -133,7 +133,7 @@ struct PostCard: View {
     var body: some View {
         // The pictures on one half of an open iPhone Duo, and what can be done with them on the other.
         if room.wide {
-            HStack(spacing: 0) { pictures.frame(width: room.half); VStack(alignment: .leading, spacing: 16) { author; words; actions }.frame(maxWidth: .infinity, alignment: .leading) }
+            HStack(spacing: 0) { pictures.frame(width: room.left(0.5)); VStack(alignment: .leading, spacing: 16) { author; words; actions }.frame(maxWidth: .infinity, alignment: .leading) }
         } else { VStack(alignment: .leading, spacing: 12) { author; pictures; words; actions } }
     }
 

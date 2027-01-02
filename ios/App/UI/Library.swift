@@ -49,7 +49,7 @@ struct LibraryView: View {
                 if !all.isEmpty {
                     if words.isEmpty {
                         let more = album == nil && !picking
-                        if room.wide { HStack(spacing: 0) { summary(all); if more { VStack(spacing: 14) { tools(all) }.frame(width: room.width - room.half) } } } else { summary(all); if more { tools(all) } }
+                        if room.wide { HStack(spacing: 0) { summary(all); if more { VStack(spacing: 14) { tools(all) }.frame(width: room.width - room.left(0.5)) } } } else { summary(all); if more { tools(all) } }
                     } else { tags(all, words) }
                     bar(order)
                 }

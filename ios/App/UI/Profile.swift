@@ -185,7 +185,7 @@ struct ProfileView: View {
     private var capped: Bool { high && !room.wide }
     /// How much of an open iPhone Duo tells about the page, and what is left for the posts.
     private static let share = 0.36
-    private var span: CGFloat { room.wide ? room.beside(room.glass * Self.share - room.sides.leading).width : room.width }
+    private var span: CGFloat { room.wide ? room.width - room.left(Self.share) : room.width }
 
     init(platform: Platform, username: String) {
         (self.platform, self.username) = (platform, username)

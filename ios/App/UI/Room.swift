@@ -16,6 +16,8 @@ struct Room: Equatable {
     var wide: Bool { width >= 700 }
     /// The whole display, with the column.
     var glass: CGFloat { width + sides.leading + sides.trailing }
+    /// As wide as the left part has to be to end at this share of the display. An iPhone Duo folds at a half.
+    func left(_ share: CGFloat) -> CGFloat { glass * share - sides.leading }
     /// Pictures in a row: three as on every iPhone, and an even number where there is more room, so that the fold runs between them.
     var cells: Int { width < 500 ? 3 : 2 * Int((width / 250).rounded()) }
     /// How much of the column is free for buttons.
@@ -91,13 +93,12 @@ extension View {
 /// What a screen is about stands in its colour on the left, and what belongs to it scrolls on the right.
 struct Halves<Left: View, Right: View>: View {
     let field: Field
-    /// Of the whole display. An iPhone Duo folds at a half.
     var share = 0.5
     @ViewBuilder let left: Left
     @ViewBuilder let right: Right
     @Environment(\.room) private var room
     var body: some View {
-        let taken = room.glass * share - room.sides.leading
+        let taken = room.left(share)
         HStack(spacing: 0) {
             ScrollView { left.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white).tint(.white) }.scrollBounceBehavior(.basedOnSize)
                 .frame(width: taken).background { FieldBackground(field: field, tall: true).ignoresSafeArea() }
