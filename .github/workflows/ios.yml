@@ -16,6 +16,7 @@ env: { HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' }
 
 jobs:
   test:
+    if: github.ref != 'refs/heads/iphone-duo'
     runs-on: macos-26
     timeout-minutes: 45
     # Side by side, as they take long. The smallest iPhone only gets the screens.
@@ -51,7 +52,42 @@ jobs:
         if: always()
         with: { name: 'pictures-${{ matrix.phone }}', path: "ios/build/pictures\nios/build.log\nios/test.log", retention-days: 5 }
 
+  # The iPhone with two displays. Only Xcode 27.3 folds it, and only the simulator of iOS 27.3 lets itself be folded.
+  duo:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    defaults: { run: { working-directory: ios } }
+    env: { DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: xcodebuild -version && swift --version; brew install -q xcodegen; xcodegen generate -q
+      - name: Simulator
+        timeout-minutes: 40
+        run: |
+          xcodebuild -downloadPlatform iOS -buildVersion 27.3 > download.log 2>&1 || { tail -c 1500 download.log; exit 1; }
+          xcrun simctl list runtimes
+      - name: Build
+        run: |
+          xcodebuild build-for-testing -project SaveGram.xcodeproj -scheme SaveGram -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath build/test CODE_SIGN_IDENTITY=- > build.log 2>&1 || { grep -E 'error:' build.log | sort -u | head -80; tail -5 build.log; exit 1; }
+      - name: Test
+        timeout-minutes: 50
+        run: |
+          phone=$(xcrun simctl create Duo 'iPhone Duo' com.apple.CoreSimulator.SimRuntime.iOS-27-3)
+          run() { xcodebuild test-without-building -project SaveGram.xcodeproj -scheme SaveGram "${@:2}" -destination "id=$phone" -derivedDataPath build/test -parallel-testing-enabled NO -resultBundlePath build/$1.xcresult >> test.log 2>&1 || bad=1; xcrun xcresulttool export attachments --path build/$1.xcresult --output-path build/pictures/$1 || true; }
+          run now -only-testing:UITests/DuoTests
+          # The same app, said to be made with Xcode 26: what iOS does with 1.0.3.
+          app=build/test/Build/Products/Debug-iphonesimulator/SaveGram.app
+          xcrun vtool -set-build-version iossim 17.0 26.2 -replace -output $app/SaveGram $app/SaveGram && codesign -f -s - --preserve-metadata=entitlements $app && xcrun vtool -show-build $app/SaveGram
+          run before -only-testing:UITests/DuoTests/testClosed -only-testing:UITests/DuoTests/testOpen
+          grep -E "DUO|error:|Test Case.*(failed|passed|skipped)|Executed|TEST (SUCC|FAIL)" test.log | head -150 || true
+          exit ${bad:-0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures-duo, path: "ios/build/pictures\nios/build.log\nios/test.log\nios/download.log", retention-days: 5 }
+
   ipa:
+    if: github.ref != 'refs/heads/iphone-duo'
     runs-on: macos-15 # another kind of machine than the tests, as GitHub sometimes runs out of one
     timeout-minutes: 30
     steps:
