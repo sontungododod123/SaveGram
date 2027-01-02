@@ -118,6 +118,7 @@ struct PostCard: View {
     @State private var drops = 0
     @State private var wide = false
     @Environment(\.space) private var space
+    @Environment(\.room) private var room
     private func show(_ item: MediaItem) { let scope = scope; router.viewer = .init(posts: all, start: post.id, item: item.index) { _, item in "\(scope) \(item.key)" } }
 
     private var chosen: [MediaItem] { post.items.filter { picked?.contains($0.key) != false } }
@@ -130,47 +131,55 @@ struct PostCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button { router.push(.profile(post.platform, post.username)) } label: {
-                HStack(spacing: 10) {
-                    if let avatar = post.avatar { Avatar(address: avatar, platform: post.platform, size: 36, ring: nil) } else {
-                        Image(systemName: post.platform.symbol).font(.footnote.weight(.bold)).foregroundStyle(.white).frame(width: 36, height: 36).background(post.platform.field.base, in: .circle)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("@" + post.username).font(.headline).lineLimit(1)
-                        if post.takenAt > 0 { Text(Say.ago(seconds: post.takenAt)).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain).padding(.horizontal, 20)
-            pictures
-            if !post.caption.isEmpty { Text(post.caption).font(.subheadline).lineLimit(wide ? nil : 3).contentShape(.rect).onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { wide.toggle() } }.accessibilityAddTraits(.isButton).accessibilityHint(wide ? "Thu gọn" : "Xem cả caption").padding(.horizontal, 20) }
-            let done = picked == nil && post.saved(in: downloads.saved), video = post.items.contains { $0.type == .VIDEO }, count = picked?.count ?? post.fileCount
-            let bytes = chosen.reduce(0) { $0 + $1.bytes($1.pick(settings.now.quality, watermark: settings.now.watermark)) * $1.files }
+        // The pictures on one half of an open iPhone Duo, and what can be done with them on the other.
+        if room.wide {
+            HStack(spacing: 0) { pictures.frame(width: room.half); VStack(alignment: .leading, spacing: 16) { author; words; actions }.frame(maxWidth: .infinity, alignment: .leading) }
+        } else { VStack(alignment: .leading, spacing: 12) { author; pictures; words; actions } }
+    }
+
+    private var author: some View {
+        Button { router.push(.profile(post.platform, post.username)) } label: {
             HStack(spacing: 10) {
-                SaveButton(items: chosen, title: count == 0 ? "Chưa chọn file nào" : count > 1 || picked != nil ? "Tải \(count) file" : video ? "Tải video" : "Tải ảnh", symbol: "arrow.down", done: done) { save() }
-                    .disabled(count == 0).opacity(count == 0 ? 0.5 : 1).accessibilityHint(done ? "" : "Khoảng \(Say.size(bytes))")
-                if post.items.count == 1, video, let item = post.items.first {
-                    Button { router.queued(downloads.enqueue([DownloadTask(item, item.variants.first { $0.audioURL == nil } ?? item.variants.first, extractAudio: true)])) } label: {
-                        Image(systemName: "waveform").font(.headline).frame(width: 52, height: 52).background(Paint.quiet, in: .circle)
-                    }
-                    .buttonStyle(Press()).accessibilityLabel("Chỉ tải âm thanh")
+                if let avatar = post.avatar { Avatar(address: avatar, platform: post.platform, size: 36, ring: nil) } else {
+                    Image(systemName: post.platform.symbol).font(.footnote.weight(.bold)).foregroundStyle(.white).frame(width: 36, height: 36).background(post.platform.field.base, in: .circle)
                 }
-                Menu {
-                    if post.items.count > 1 { Button(picked == nil ? "Chọn từng file" : "Chọn tất cả", systemImage: "checkmark.circle") { withAnimation { picked = picked == nil ? [] : nil } } }
-                    PostMenu(post: post, item: post.items.count == 1 ? post.items.first : nil)
-                } label: { Image(systemName: "ellipsis").font(.headline).foregroundStyle(Color.primary).frame(width: 52, height: 52).background(Paint.quiet, in: .circle) }.accessibilityLabel("Thêm")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("@" + post.username).font(.headline).lineLimit(1)
+                    if post.takenAt > 0 { Text(Say.ago(seconds: post.takenAt)).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer()
             }
-            .padding(.horizontal, 16)
-            if !done, bytes > 0, !feed { Text("Khoảng \(Say.size(bytes))" + (picked != nil ? ", bấm vào ảnh để chọn" : "")).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 22).accessibilityHidden(true) }
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain).padding(.horizontal, 20)
+    }
+    @ViewBuilder private var words: some View {
+        if !post.caption.isEmpty { Text(post.caption).font(.subheadline).lineLimit(wide ? nil : room.wide ? 8 : 3).contentShape(.rect).onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { wide.toggle() } }.accessibilityAddTraits(.isButton).accessibilityHint(wide ? "Thu gọn" : "Xem cả caption").padding(.horizontal, 20) }
+    }
+    @ViewBuilder private var actions: some View {
+        let done = picked == nil && post.saved(in: downloads.saved), video = post.items.contains { $0.type == .VIDEO }, count = picked?.count ?? post.fileCount
+        let bytes = chosen.reduce(0) { $0 + $1.bytes($1.pick(settings.now.quality, watermark: settings.now.watermark)) * $1.files }
+        HStack(spacing: 10) {
+            SaveButton(items: chosen, title: count == 0 ? "Chưa chọn file nào" : count > 1 || picked != nil ? "Tải \(count) file" : video ? "Tải video" : "Tải ảnh", symbol: "arrow.down", done: done) { save() }
+                .disabled(count == 0).opacity(count == 0 ? 0.5 : 1).accessibilityHint(done ? "" : "Khoảng \(Say.size(bytes))")
+            if post.items.count == 1, video, let item = post.items.first {
+                Button { router.queued(downloads.enqueue([DownloadTask(item, item.variants.first { $0.audioURL == nil } ?? item.variants.first, extractAudio: true)])) } label: {
+                    Image(systemName: "waveform").font(.headline).frame(width: 52, height: 52).background(Paint.quiet, in: .circle)
+                }
+                .buttonStyle(Press()).accessibilityLabel("Chỉ tải âm thanh")
+            }
+            Menu {
+                if post.items.count > 1 { Button(picked == nil ? "Chọn từng file" : "Chọn tất cả", systemImage: "checkmark.circle") { withAnimation { picked = picked == nil ? [] : nil } } }
+                PostMenu(post: post, item: post.items.count == 1 ? post.items.first : nil)
+            } label: { Image(systemName: "ellipsis").font(.headline).foregroundStyle(Color.primary).frame(width: 52, height: 52).background(Paint.quiet, in: .circle) }.accessibilityLabel("Thêm")
+        }
+        .padding(.horizontal, 16)
+        if !done, bytes > 0, !feed { Text("Khoảng \(Say.size(bytes))" + (picked != nil ? ", bấm vào ảnh để chọn" : "")).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 22).accessibilityHidden(true) }
     }
 
     @ViewBuilder private var pictures: some View {
         if post.items.count == 1, let item = post.items.first {
-            tile(item, side: 1100).aspectRatio(ratio(item), contentMode: .fit).frame(maxHeight: 480).clipShape(.rect(cornerRadius: 20, style: .continuous)).frame(maxWidth: .infinity).padding(.horizontal, 16)
+            tile(item, side: 1100).aspectRatio(ratio(item), contentMode: .fit).frame(maxHeight: tallest).clipShape(.rect(cornerRadius: 20, style: .continuous)).frame(maxWidth: .infinity).padding(.horizontal, 16)
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 8) { ForEach(post.items) { item in tile(item, side: 800).frame(width: 220, height: 290).clipShape(.rect(cornerRadius: 16, style: .continuous)).scrollTransition(.interactive, axis: .horizontal) { $0.scaleEffect(1 - abs($1.value) * 0.06) } } }.scrollTargetLayout().padding(.horizontal, 16)
@@ -178,6 +187,9 @@ struct PostCard: View {
             .scrollTargetBehavior(.viewAligned).frame(height: 290)
         }
     }
+
+    /// The button below it should be seen without scrolling, also on the short display of an iPhone Duo.
+    private var tallest: CGFloat { room.wide ? room.height - 40 : min(480, max(280, room.height - 200)) }
 
     private func ratio(_ item: MediaItem) -> CGFloat {
         guard let size = item.variants.first, size.width > 0, size.height > 0 else { return item.type == .VIDEO ? 9 / 16 : 4 / 5 }
@@ -267,7 +279,7 @@ private struct KnownCard: View {
         }
         .padding(.horizontal, 20).padding(.top, 8)
         .task { await gallery.look(for: Hub.shared.downloads.history.compactMap(\.assetId) + rows.compactMap(\.assetId)); assets = Library.here(rows, gallery).filter { $0.type != .AUDIO } }
-        .fullScreenCover(item: $open) { AssetPager(rows: assets, start: $0.id) }
+        .fullScreenCover(item: $open) { AssetPager(rows: assets, start: $0.id).measured() }
         .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
     }
 }
@@ -307,8 +319,9 @@ struct HighlightView: View {
 
 /// Where the pictures will be.
 struct GridWaiting: View {
+    @Environment(\.room) private var room
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) { ForEach(0..<9, id: \.self) { _ in Rectangle().fill(Paint.quiet).aspectRatio(3 / 4, contentMode: .fit) } }.pulse().accessibilityElement().accessibilityLabel("Đang tải")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: room.cells), spacing: 2) { ForEach(0..<room.cells * 3, id: \.self) { _ in Rectangle().fill(Paint.quiet).aspectRatio(3 / 4, contentMode: .fit) } }.pulse().accessibilityElement().accessibilityLabel("Đang tải")
     }
 }
 
@@ -328,7 +341,7 @@ private struct SavedMark: View {
     }
 }
 
-/// Posts as three pictures in a row.
+/// Posts as pictures, three in a row or more where there is room.
 struct Grid3: View {
     let posts: [MediaPost]
     var story = false
@@ -344,9 +357,10 @@ struct Grid3: View {
     @Environment(Router.self) private var router
     @Environment(Downloads.self) private var downloads
     @Environment(\.accent) private var accent
+    @Environment(\.room) private var room
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: room.cells), spacing: 2) {
             ForEach(posts) { post in
                 let on = selected.wrappedValue.contains(post.id)
                 Button { selecting ? toggle(post) : show(post) } label: { cell(post, on) }
@@ -362,7 +376,7 @@ struct Grid3: View {
                     .onAppear { if post.id == posts.last?.id { onEnd() } }
             }
         }
-        .stroke(posts.map(\.id), columns: 3, ratio: 3 / 4, on: selecting, picked: selected)
+        .stroke(posts.map(\.id), columns: room.cells, ratio: 3 / 4, on: selecting, picked: selected)
     }
     private func show(_ post: MediaPost) { let scope = scope; router.viewer = .init(posts: posts, start: post.id, story: story) { post, _ in "\(scope) \(post.id)" } }
     private func toggle(_ post: MediaPost) { if selected.wrappedValue.remove(post.id) == nil { selected.wrappedValue.insert(post.id) } }

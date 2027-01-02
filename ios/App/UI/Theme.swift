@@ -67,6 +67,9 @@ extension EnvironmentValues { var accent: Accent { get { self[AccentKey.self] } 
 /// The coloured block at the top of a screen. It goes on behind the status bar, also while the list is pulled down.
 struct FieldBackground: View {
     let field: Field
+    /// It stands at the left over the whole height instead.
+    var tall = false
+    @Environment(\.room) private var room
     @Environment(\.accessibilityReduceTransparency) private var plain
     var body: some View {
         GeometryReader { area in
@@ -82,10 +85,11 @@ struct FieldBackground: View {
                     .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)], startPoint: .top, endPoint: .bottom) }
                 }
             }
-            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 30, bottomTrailingRadius: 30, style: .continuous))
-            .background(alignment: .top) { field.base.frame(height: 1200).offset(y: -1170) }
+            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: tall ? 0 : 30, bottomTrailingRadius: 30, topTrailingRadius: tall ? 30 : 0, style: .continuous))
+            .background(alignment: .top) { if !tall { field.base.frame(height: 1200).offset(y: -1170) } }
         }
-        .padding(.top, -130) // behind the bars
+        .padding(.top, tall ? 0 : -130) // behind the bars, wherever they are
+        .padding(.leading, tall ? 0 : -room.sides.leading).padding(.trailing, tall ? 0 : -room.sides.trailing)
     }
 }
 
@@ -128,7 +132,7 @@ struct BigButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) { if busy { ProgressView().tint(.white) } else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }; Text(title).lineLimit(letters.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.7).monospacedDigit().contentTransition(.numericText()) }
-                .font(.headline).foregroundStyle(.white).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 52)
+                .font(.headline).foregroundStyle(.white).padding(.horizontal, 10).frame(maxWidth: 560, minHeight: 52)
                 .background { accent.field.base.overlay(alignment: .leading) { GeometryReader { area in Color.black.opacity(share == nil ? 0 : 0.28).frame(width: area.size.width * (1 - (share ?? 0))).frame(maxWidth: .infinity, alignment: .trailing) } }.clipShape(.capsule) }
                 .animation(.easeOut(duration: 0.3), value: share).animation(.easeOut(duration: 0.2), value: title)
         }

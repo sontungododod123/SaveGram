@@ -173,10 +173,11 @@ struct Skips: ViewModifier {
     let skip: (Double) -> Void
     @State private var side = 1.0
     @State private var count = 0
+    @State private var width: CGFloat = 390
     private struct Now { var seen = 0.0; var size = 0.7; var turn = 0.0 }
     func body(content: Content) -> some View {
-        content.onTapGesture(count: 2) { place in
-            side = place.x < UIScreen.main.bounds.width / 2 ? -1 : 1
+        content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }.onTapGesture(count: 2) { place in
+            side = place.x < width / 2 ? -1 : 1
             count += 1
             skip(5 * side)
         }

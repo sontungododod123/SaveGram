@@ -28,6 +28,7 @@ struct FeedView: View {
     @State private var playing = Playing()
     @State private var music = Playing()
     @State private var pull: CGFloat = 0
+    @Environment(\.room) private var room
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -49,7 +50,8 @@ struct FeedView: View {
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea().background(Color.black.ignoresSafeArea())
-        .overlay(alignment: .top) { if !bare { top } }
+        // In the column when there is room above the buttons of the post.
+        .overlay { if !bare { if room.free >= 372 { ColumnKeys { close; options; Spacer() }.foregroundStyle(.white) } else { HStack { close; Spacer(); options }.foregroundStyle(.white).padding(.horizontal, 14).padding(.top, 6).frame(maxHeight: .infinity, alignment: .top) } } }
         .scaleEffect(1 - min(0.15, pull / 1200))
         // Above the first post there is nothing more, so pulling it down leaves.
         .modifier(PullAway(pull: $pull, on: at == posts.first?.id) { dismiss() })
@@ -68,17 +70,13 @@ struct FeedView: View {
         .sensoryFeedback(.selection, trigger: at)
     }
 
-    private var top: some View {
-        HStack {
-            Button { dismiss() } label: { Image(systemName: "xmark").font(.headline).frame(width: 46, height: 46).glass(.circle) }.accessibilityLabel("Đóng")
-            Spacer()
-            Menu {
-                Toggle("Tự chuyển bài", systemImage: "forward.end.fill", isOn: Bindable(settings).now.feedAuto)
-                Button("Trộn ngẫu nhiên", systemImage: "shuffle") { posts.shuffle(); at = posts.first?.id }
-                Button("Ẩn các nút", systemImage: "eye.slash") { withAnimation { bare = true } }
-            } label: { Image(systemName: "slider.horizontal.3").font(.headline).frame(width: 46, height: 46).glass(.circle) }.accessibilityLabel("Tuỳ chọn")
-        }
-        .foregroundStyle(.white).padding(.horizontal, 14).padding(.top, 6)
+    private var close: some View { Button { dismiss() } label: { Image(systemName: "xmark").font(.headline).frame(width: 46, height: 46).glass(.circle) }.accessibilityLabel("Đóng") }
+    private var options: some View {
+        Menu {
+            Toggle("Tự chuyển bài", systemImage: "forward.end.fill", isOn: Bindable(settings).now.feedAuto)
+            Button("Trộn ngẫu nhiên", systemImage: "shuffle") { posts.shuffle(); at = posts.first?.id }
+            Button("Ẩn các nút", systemImage: "eye.slash") { withAnimation { bare = true } }
+        } label: { Image(systemName: "slider.horizontal.3").font(.headline).frame(width: 46, height: 46).glass(.circle) }.accessibilityLabel("Tuỳ chọn")
     }
 
     private func next() {
@@ -110,6 +108,7 @@ private struct FeedPage: View {
     @State private var held = false
     /// Goes up with every double tap.
     @State private var beats = 0
+    @Environment(\.room) private var room
 
     private var row: DownloadTask { post.files.first { $0.id == at } ?? post.files[0] }
     private func asset(_ row: DownloadTask) -> PHAsset? { row.assetId.flatMap { gallery.assets[$0] } }
@@ -131,7 +130,7 @@ private struct FeedPage: View {
                 }
                 .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).scrollDisabled(post.files.count == 1)
+            .scrollTargetBehavior(.paging).scrollPosition(id: $at).scrollDisabled(post.files.count == 1).padding(room.beside)
             Image(systemName: "heart.fill").font(.system(size: 110, weight: .bold)).foregroundStyle(Paint.heart).shadow(radius: 12)
                 .keyframeAnimator(initialValue: Beat(), trigger: beats) { heart, now in heart.scaleEffect(now.size).opacity(now.seen) } keyframes: { _ in
                     KeyframeTrack(\.size) { SpringKeyframe(1.15, duration: 0.25, spring: .bouncy); SpringKeyframe(1, duration: 0.3); CubicKeyframe(1.3, duration: 0.25) }
@@ -184,31 +183,43 @@ private struct FeedPage: View {
     }
 
     private func chrome(_ row: DownloadTask, _ asset: PHAsset?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let column = room.column
+        return VStack(alignment: .leading, spacing: 12) {
             Spacer()
             HStack(alignment: .bottom, spacing: 14) {
+                if column == .leading { keys(row, asset) }
                 VStack(alignment: .leading, spacing: 6) {
                     Button { act(.page, row) } label: { Label("@" + row.username, systemImage: row.platform.symbol).font(.headline).lineLimit(1) }
                     if !row.caption.isEmpty { Text(row.caption).font(.subheadline).lineLimit(3).opacity(0.95) }
                     if row.takenAt > 0 { Text(Say.day(Date(timeIntervalSince1970: TimeInterval(row.takenAt)))).font(.caption).opacity(0.75) }
+                    if column != nil { place(row) }
                 }
+                .padding(column == .leading ? .leading : .trailing, column == nil ? 0 : 16)
                 Spacer(minLength: 0)
-                VStack(spacing: 14) {
-                    key(asset?.isFavorite == true ? "heart.fill" : "heart", "Yêu thích", asset?.isFavorite == true ? Paint.heart : .white) { if let asset { if !asset.isFavorite { beats += 1 }; Task { await gallery.like(asset, !asset.isFavorite) } } }
-                    key("arrow.2.squarepath", "Đăng lại") { act(.repost, row) }
-                    key("square.and.arrow.up", "Chia sẻ") { act(.share, row) }
-                    Menu {
-                        Button("Thông tin", systemImage: "info.circle") { act(.info, row) }
-                        Button("Mở trang", systemImage: "person.crop.circle") { act(.page, row) }
-                        Button("Xoá", systemImage: "trash", role: .destructive) { act(.delete, row) }
-                    } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 48, height: 48).contentShape(.rect) }.accessibilityLabel("Thêm")
-                }
+                if column != .leading { keys(row, asset) }
             }
-            if post.files.count > 1 { Dots(count: post.files.count, at: post.files.firstIndex { $0.id == row.id } ?? 0) }
-            if row.type == .VIDEO { Scrub(share: playing.length > 0 ? playing.time / playing.length : 0) { place, done in playing.scrub(!done); playing.seek(place * playing.length) } }
+            if column == nil { place(row) }
         }
-        .foregroundStyle(.white).padding(.horizontal, 18).safeAreaPadding(.bottom, 24)
+        // In the column the buttons stand where the bars would.
+        .foregroundStyle(.white).padding(.leading, column == .leading ? 24 : 18).padding(.trailing, column == .trailing ? 24 : 18).safeAreaPadding(.bottom, 24)
         .background { LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false) }
+    }
+    /// Which file of the post it is, and how far the video is.
+    @ViewBuilder private func place(_ row: DownloadTask) -> some View {
+        if post.files.count > 1 { Dots(count: post.files.count, at: post.files.firstIndex { $0.id == row.id } ?? 0) }
+        if row.type == .VIDEO { Scrub(share: playing.length > 0 ? playing.time / playing.length : 0) { place, done in playing.scrub(!done); playing.seek(place * playing.length) } }
+    }
+    private func keys(_ row: DownloadTask, _ asset: PHAsset?) -> some View {
+        VStack(spacing: 14) {
+            key(asset?.isFavorite == true ? "heart.fill" : "heart", "Yêu thích", asset?.isFavorite == true ? Paint.heart : .white) { if let asset { if !asset.isFavorite { beats += 1 }; Task { await gallery.like(asset, !asset.isFavorite) } } }
+            key("arrow.2.squarepath", "Đăng lại") { act(.repost, row) }
+            key("square.and.arrow.up", "Chia sẻ") { act(.share, row) }
+            Menu {
+                Button("Thông tin", systemImage: "info.circle") { act(.info, row) }
+                Button("Mở trang", systemImage: "person.crop.circle") { act(.page, row) }
+                Button("Xoá", systemImage: "trash", role: .destructive) { act(.delete, row) }
+            } label: { Image(systemName: "ellipsis").font(.title2.weight(.semibold)).frame(width: 48, height: 48).contentShape(.rect) }.accessibilityLabel("Thêm")
+        }
     }
     private func key(_ symbol: String, _ label: String, _ color: Color = .white, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundStyle(color).contentTransition(.symbolEffect(.replace)).frame(width: 48, height: 48).shadow(color: .black.opacity(0.4), radius: 4).contentShape(.rect) }.buttonStyle(Press()).accessibilityLabel(label)

@@ -20,31 +20,46 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var space
+    @Environment(\.room) private var room
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                header.tellsTop($high)
-                if let newer = updates.newer { NewVersion(release: newer) } else if news != Updates.version { NewsCard { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { news = Updates.version } } }
-                resting
-                if !downloads.active.isEmpty { queue }
-                if !pages.all.isEmpty { pinned }
-                recent
-                if !settings.now.searches.isEmpty { searches }
-                if pages.all.isEmpty && settings.now.searches.isEmpty { hints }
+        Group {
+            if room.wide {
+                Halves(field: accent.field) {
+                    VStack(alignment: .leading, spacing: 24) { header; if !pages.all.isEmpty { pinned } }.padding(.bottom, 24)
+                } right: { ScrollView { rest.padding(.top, 24) } }
+            } else {
+                ScrollView { VStack(alignment: .leading, spacing: 28) { header.background { FieldBackground(field: accent.field) }.tellsTop($high); rest } }
             }
-            .padding(.bottom, 32).animation(.spring(response: 0.4, dampingFraction: 0.85), value: [downloads.active.isEmpty, pages.all.isEmpty, settings.now.searches.isEmpty])
         }
         .scrollDismissesKeyboard(.interactively)
-        .coloredTop(high)
+        .coloredTop(high && !room.wide)
+        .toolbar {
+            // Under the clock there is room for it, and the block at the top becomes smaller.
+            if room.column != nil { ToolbarItem(placement: .topBarTrailing) { Button("Thông báo", systemImage: "bell.fill") { router.push(.changes) }.badge(pages.unseen) } }
+        }
         .onAppear { if news.isEmpty, downloads.tasks.isEmpty, pages.all.isEmpty { news = Updates.version } } // nothing is new to somebody new
         .task(id: downloads.history.count) { await gallery.look(for: downloads.history.compactMap(\.assetId)) }
         .task(id: phase) { if phase == .active { await feel() } }
-        .fullScreenCover(item: Binding { open.map { Opened(id: $0) } } set: { open = $0?.id }) { AssetPager(rows: latest, start: $0.id, space: space) }
+        .fullScreenCover(item: Binding { open.map { Opened(id: $0) } } set: { open = $0?.id }) { AssetPager(rows: latest, start: $0.id, space: space).measured() }
         .confirmationDialog("@\(asked ?? "") ở đâu?", isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, titleVisibility: .visible) {
             ForEach(Platform.allCases) { platform in Button(platform.label) { if let asked { router.push(.profile(platform, asked)) } } }
         }
         .sheet(item: $plan) { plan in PlanSheet(plan: plan) { pages.visitAll() } }
+    }
+
+    /// Everything below the block at the top, or beside it.
+    private var rest: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            if let newer = updates.newer { NewVersion(release: newer) } else if news != Updates.version { NewsCard { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { news = Updates.version } } }
+            resting
+            if !downloads.active.isEmpty { queue }
+            if !pages.all.isEmpty { if room.wide { fresh } else { pinned } }
+            recent
+            if !settings.now.searches.isEmpty { searches }
+            if pages.all.isEmpty && settings.now.searches.isEmpty { hints }
+        }
+        .padding(.bottom, 32).animation(.spring(response: 0.4, dampingFraction: 0.85), value: [downloads.active.isEmpty, pages.all.isEmpty, settings.now.searches.isEmpty])
     }
 
     private struct Opened: Identifiable { var id: Int }
@@ -98,7 +113,7 @@ struct HomeView: View {
             HStack {
                 Text("SaveGram").font(.system(.largeTitle, weight: .black)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 Spacer()
-                bell
+                if room.column == nil { bell }
             }
             Text("Dán link hoặc gõ tên người dùng").font(.subheadline).opacity(0.9)
             HStack(alignment: .bottom, spacing: 0) {
@@ -127,7 +142,6 @@ struct HomeView: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: text.isEmpty).animation(.easeOut(duration: 0.2), value: guess?.words)
         .foregroundStyle(.white).padding(20).padding(.bottom, 8)
-        .background { FieldBackground(field: accent.field) }
     }
 
     private var bell: some View {
@@ -169,23 +183,26 @@ struct HomeView: View {
             SectionTitle("Trang đã ghim") {
                 if let checking = pages.checking { HStack(spacing: 12) { Text("\(checking.done + 1)/\(checking.of)").foregroundStyle(.secondary).monospacedDigit(); Button("Dừng") { pages.stop() } } } else { Button("Tìm bài mới") { Task { await check() } } }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(pages.all) { page in
-                        // Held and pulled a face takes the place of the one it is dropped on.
-                        PinnedFace(page: page).draggable(page.id).dropDestination(for: String.self) { dropped, _ in place(dropped.first, on: page) }
-                    }
-                }
-                .padding(.horizontal, 20).padding(.vertical, 6)
+            if room.wide { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 18) { faces }.padding(.horizontal, 20).padding(.top, 6) } else {
+                ScrollView(.horizontal, showsIndicators: false) { HStack(alignment: .top, spacing: 14) { faces }.padding(.horizontal, 20).padding(.vertical, 6) }
+                fresh
             }
-            let new = pages.all.reduce(0) { $0 + $1.fresh + $1.freshStories }
-            if new > 0 {
-                Button { Task { await takeAll() } } label: {
-                    HStack { Text("\(new) mục mới").font(.headline); Spacer(); Label("Tải hết", systemImage: "arrow.down") .font(.headline) }
-                        .foregroundStyle(Paint.onNews).padding(.horizontal, 20).frame(minHeight: 54).background(Paint.news, in: .capsule)
-                }
-                .buttonStyle(Press()).padding(.horizontal, 16).disabled(pages.checking != nil)
+        }
+    }
+    private var faces: some View {
+        ForEach(pages.all) { page in
+            // Held and pulled a face takes the place of the one it is dropped on.
+            PinnedFace(page: page).draggable(page.id).dropDestination(for: String.self) { dropped, _ in place(dropped.first, on: page) }
+        }
+    }
+    @ViewBuilder private var fresh: some View {
+        let new = pages.all.reduce(0) { $0 + $1.fresh + $1.freshStories }
+        if new > 0 {
+            Button { Task { await takeAll() } } label: {
+                HStack { Text("\(new) mục mới").font(.headline); Spacer(); Label("Tải hết", systemImage: "arrow.down") .font(.headline) }
+                    .foregroundStyle(Paint.onNews).padding(.horizontal, 20).frame(minHeight: 54).background(Paint.news, in: .capsule)
             }
+            .buttonStyle(Press()).padding(.horizontal, 16).disabled(pages.checking != nil)
         }
     }
 
@@ -231,7 +248,7 @@ struct HomeView: View {
     }
 }
 
-private struct Hint: View {
+struct Hint: View {
     let symbol: String, title: String, text: String
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -295,7 +312,7 @@ private struct PinnedFace: View {
 /// What this version can do that the one before could not. Shown once.
 private struct NewsCard: View {
     let close: () -> Void
-    private static let lines = [("hand.draw.fill", "Vuốt ngang để đổi mục trong trang cá nhân"), ("arrow.up.circle.fill", "Đang xem bài, kéo lên để tải"), ("forward.fill", "Bấm đúp hai bên video để tua 5 giây"), ("circle.dashed", "Nút tải tự hiện phần trăm đã tải")]
+    private static let lines = [("sidebar.right", "iPhone Duo: các nút đứng ở cột bên phải, dưới đồng hồ"), ("rectangle.split.2x1.fill", "Mở máy ra: màn hình chia hai nửa"), ("square.grid.3x3.fill", "Màn rộng hiện nhiều ảnh hơn mỗi hàng"), ("play.rectangle.fill", "Xem video không bị các nút che")]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Có gì mới trong \(Updates.version)").font(.headline)

@@ -1,8 +1,6 @@
-- Vuốt ngang trong trang cá nhân để đổi giữa Bài viết, Reels, Story và Highlight. Thanh mục luôn nằm trên cùng khi cuộn.
-- Đang xem bài: kéo lên để tải ngay, bấm đúp hai bên video để tua 5 giây, kéo được thanh thời gian.
-- Nút tải hiện phần trăm, ô ảnh hiện vòng tiến độ. Thông báo hiện cả khi đang xem toàn màn hình, bấm vào để mở hàng đợi.
-- Ảnh và album phóng to từ đúng ô bạn bấm (iOS 18 trở lên).
-- Màn Tải, Hàng đợi, Thư viện và Cài đặt được sắp xếp lại gọn hơn. Vuốt để xoá dòng đã tìm, giữ rồi kéo để đổi thứ tự trang đã ghim.
-- Sửa lỗi bấm vào ảnh thứ ba của một bài lại mở ảnh đầu tiên, và lỗi màn xem bị kéo đi khi đang phóng to ảnh.
-- File bị lỗi hoặc đang tạm dừng tải lại được ngay từ nút tải.
-- Các thao tác chính nằm trong Cài đặt, mục Thao tác vuốt và chạm.
+- iPhone Duo: các nút Tải, Instagram, Thư viện và Cài đặt đứng trong cột bên phải, ngay dưới đồng hồ và Wi-Fi. App dùng hết cả hai màn hình, không còn dải trống bên cạnh.
+- Nút quay lại, thông báo, chọn và tải cả trang cũng nằm trong cột đó, nên phần nội dung cao hơn.
+- Mở máy ra: màn Tải, Instagram và trang cá nhân chia hai nửa. Bên trái là thông tin và các trang đã ghim, bên phải là nội dung để cuộn.
+- Màn rộng hiện nhiều ảnh hơn mỗi hàng, số cột luôn chẵn để nếp gập không cắt qua ảnh.
+- Xem ảnh, video, story và chế độ Lướt: các nút đứng trong cột bên cạnh, không che hình nữa.
+- iPhone thường xoay ngang cũng được sắp xếp lại theo cách này.

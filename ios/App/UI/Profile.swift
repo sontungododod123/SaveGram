@@ -180,6 +180,12 @@ struct ProfileView: View {
     @Environment(Pages.self) private var pages
     @Environment(\.space) private var space
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.room) private var room
+    /// The coloured block is under the bars. Beside the posts it never is.
+    private var capped: Bool { high && !room.wide }
+    /// How much of an open iPhone Duo tells about the page, and what is left for the posts.
+    private static let share = 0.36
+    private var span: CGFloat { room.wide ? room.beside(room.glass * Self.share - room.sides.leading).width : room.width }
 
     init(platform: Platform, username: String) {
         (self.platform, self.username) = (platform, username)
@@ -187,10 +193,23 @@ struct ProfileView: View {
     }
 
     var body: some View {
+        Group {
+            if room.wide { Halves(field: platform.field, share: Self.share) { header.padding(.top, 20) } right: { list } } else { list }
+        }
+        .toolbar { toolbar }.coloredTop(capped).navigationTitle("@" + username).navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(model.selecting) // a stroke over the posts is not to go back
+        .toolbar(model.selecting ? .hidden : .automatic, for: .tabBar)
+        .sheet(item: Bindable(model).plan) { plan in PlanSheet(plan: plan) { model.selecting = false; model.selected = [] } }
+        .sheet(isPresented: $dating) { DatesSheet(filter: Bindable(model).filter) }
+        .task(id: router.logins) { if model.profile == nil || model.error != nil || model.list.error != nil { await model.refresh() } }
+        .animation(.easeOut(duration: 0.2), value: model.selecting)
+    }
+
+    private var list: some View {
         ScrollViewReader { list in
             ScrollView {
                 LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
-                    header.tellsTop($high)
+                    if !room.wide { header.background { FieldBackground(field: platform.field) }.tellsTop($high) }
                     if let error = model.error { Problem(error: error, platform: platform) { Task { await model.refresh() } } }
                     else if model.profile != nil {
                         Color.clear.frame(height: 0).id("tabs")
@@ -199,32 +218,26 @@ struct ProfileView: View {
                 }
             }
             // Another tab begins with its first posts, not somewhere in the middle.
-            .onChange(of: model.tab) { if !high { list.scrollTo("tabs", anchor: .top) } }
+            .onChange(of: model.tab) { if !capped { list.scrollTo("tabs", anchor: .top) } }
         }
         .refreshable { await model.refresh() }
-        .toolbar { toolbar }.coloredTop(high).navigationTitle("@" + username).navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(model.selecting) // a stroke over the posts is not to go back
-        .toolbar(model.selecting ? .hidden : .automatic, for: .tabBar)
         .safeAreaInset(edge: .bottom) { if model.selecting { selection } else if model.scanning { scanning } }
-        .sheet(item: Bindable(model).plan) { plan in PlanSheet(plan: plan) { model.selecting = false; model.selected = [] } }
-        .sheet(isPresented: $dating) { DatesSheet(filter: Bindable(model).filter) }
-        .task(id: router.logins) { if model.profile == nil || model.error != nil || model.list.error != nil { await model.refresh() } }
-        .animation(.easeOut(duration: 0.2), value: model.selecting)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         // The coloured block says the name as long as it is there.
-        ToolbarItem(placement: .principal) { Text("@" + (model.profile?.username ?? username)).font(.headline).lineLimit(1).opacity(high ? 0 : 1).offset(y: high ? 8 : 0).animation(.easeOut(duration: 0.2), value: high).accessibilityHidden(high) }
+        ToolbarItem(placement: .principal) { Text("@" + (model.profile?.username ?? username)).font(.headline).lineLimit(1).opacity(high || room.wide ? 0 : 1).offset(y: high ? 8 : 0).animation(.easeOut(duration: 0.2), value: high).accessibilityHidden(high || room.wide) }
         ToolbarItem(placement: .topBarTrailing) {
-            if model.selecting { Button("Xong") { model.selecting = false; model.selected = [] }.tint(high ? .white : nil) } else {
-                Menu {
+            if model.selecting { Button("Xong", systemImage: "checkmark") { model.selecting = false; model.selected = [] }.tint(capped ? .white : nil) } else {
+                Menu("Tải cả trang", systemImage: "square.and.arrow.down.on.square") {
                     if model.tab == .highlights { if !model.highlights.isEmpty { Button("Tải tất cả highlight", systemImage: "square.and.arrow.down.on.square") { model.planAll() } } } else {
                         Button("Tải tất cả", systemImage: "square.and.arrow.down.on.square") { model.planAll() }
                         if model.tab != .story { Menu(model.filter.popular ? "Tải bài nổi bật nhất" : "Tải bài mới nhất", systemImage: "clock.arrow.circlepath") { ForEach([10, 30, 100, 300], id: \.self) { count in Button("\(count) bài") { model.planAll(count) } } } }
                         Button("Chọn từng bài", systemImage: "checkmark.circle") { model.selecting = true }
                     }
                     if let url = URL(string: platform == .TIKTOK ? "\(platform.home)@\(username)" : platform.home + username) { ShareLink(item: url) { Label("Chia sẻ trang", systemImage: "square.and.arrow.up") } }
-                } label: { Image(systemName: "ellipsis") }.tint(high ? .white : nil).accessibilityLabel("Thêm").accessibilityIdentifier("more")
+                }
+                .tint(capped ? .white : nil).accessibilityIdentifier("more")
             }
         }
     }
@@ -254,7 +267,7 @@ struct ProfileView: View {
                 }
             }
         }
-        .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24).background { FieldBackground(field: platform.field) }
+        .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
     }
 
     private func pin(_ profile: Profile, _ pinned: Bool) {
@@ -267,7 +280,7 @@ struct ProfileView: View {
     /// Stays at the top while the posts scroll under it.
     private var tabs: some View {
         Picker("Mục", selection: Bindable(model).tab) { ForEach(platform.tabs, id: \.self) { Text(label($0)).tag($0) } }.pickerStyle(.segmented)
-            .padding(.horizontal, 16).padding(.top, high ? 16 : 8).padding(.bottom, 10).background { if !high { Rectangle().fill(.bar).padding(.top, -1) } }.animation(.easeOut(duration: 0.2), value: high)
+            .padding(.horizontal, 16).padding(.top, capped ? 16 : 8).padding(.bottom, 10).background { if !capped { Rectangle().fill(.bar).padding(.top, -1) } }.animation(.easeOut(duration: 0.2), value: high)
     }
 
     /// The tab next to this one, if there is one on that side.
@@ -290,7 +303,7 @@ struct ProfileView: View {
         Text(name).font(Font.headline).foregroundStyle(.secondary).fixedSize().opacity(seen).padding(.horizontal, 18).padding(.top, 40).accessibilityHidden(true)
     }
     private func turned(_ way: CGFloat, _ speed: CGFloat) {
-        let width = UIScreen.main.bounds.width, step = way < 0 ? 1 : -1
+        let width = span, step = way < 0 ? 1 : -1
         guard way != 0, let next = neighbour(step), abs(way) > width * 0.3 || abs(speed) > 500 && (speed < 0) == (way < 0) else { return withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { shift = 0 } }
         guard !still else { shift = 0; model.tab = next; return }
         withAnimation(.easeOut(duration: 0.14)) { shift = way < 0 ? -width : width } completion: {
@@ -345,7 +358,7 @@ struct ProfileView: View {
     @ViewBuilder private var content: some View {
         let list = model.list
         if model.tab == .highlights {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 20) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 14)], spacing: 20) {
                 ForEach(model.highlights) { one in
                     Button { router.push(.highlight(platform, one)) } label: {
                         VStack(spacing: 8) { Avatar(address: one.cover, platform: platform, size: 84); Text(one.title.isEmpty ? "Highlight" : one.title).font(.footnote.weight(.medium)).lineLimit(1) }
@@ -402,7 +415,7 @@ private struct DatesSheet: View {
                 }
                 if filter.from != nil || filter.to != nil { Button("Bỏ lọc ngày", role: .destructive) { (filter.from, filter.to) = (nil, nil); dismiss() } }
             }
-            .navigationTitle("Ngày đăng").navigationBarTitleDisplayMode(.inline).toolbar { Button("Xong") { dismiss() }.fontWeight(.bold) }
+            .navigationTitle("Ngày đăng").navigationBarTitleDisplayMode(.inline).toolbar { Button("Xong") { dismiss() }.fontWeight(.bold) }.barsOnTop()
         }
         .presentationDetents([.medium, .large])
     }

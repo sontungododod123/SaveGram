@@ -19,11 +19,12 @@ struct CleanView: View {
     @State private var busy = false
     /// A card is on its way out.
     @State private var flying = false
+    @Environment(\.room) private var room
 
     var body: some View {
         Group { if let pile, let files = piles[pile] { if over || decided.count >= files.count { review(files) } else { deck(files) } } else { choice } }
             .navigationTitle("Dọn nhanh").navigationBarTitleDisplayMode(.inline)
-            .toolbar { if pile != nil, !over { ToolbarItem(placement: .topBarTrailing) { Button("Xong") { withAnimation { over = true } }.disabled(decided.isEmpty) } } }
+            .toolbar { if pile != nil, !over { ToolbarItem(placement: .topBarTrailing) { Button("Xong", systemImage: "checkmark") { withAnimation { over = true } }.disabled(decided.isEmpty) } } }
             .toolbar(pile == nil ? .automatic : .hidden, for: .tabBar)
             .task { if piles.isEmpty { await sort() } }
     }
@@ -60,6 +61,7 @@ struct CleanView: View {
             }
             .padding(20)
         }
+        .readable()
     }
 
     private func deck(_ files: [DownloadTask]) -> some View {
@@ -91,7 +93,7 @@ struct CleanView: View {
                 key("Giữ", "checkmark", Paint.good) { decide(false) }
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: 560)
         .sensoryFeedback(trigger: decided.count) { old, new in new > old ? (decided.last == true ? .impact(weight: .heavy) : .impact(weight: .light)) : .selection }
     }
     private func key(_ title: String, _ symbol: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
@@ -110,7 +112,7 @@ struct CleanView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Xoá \(going.count) file này?").font(.title.weight(.heavy))
                     Text("Bấm vào file muốn giữ lại.").foregroundStyle(.secondary)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: room.cells), spacing: 4) {
                         ForEach(heap) { row in
                             let safe = rescued.contains(row.id)
                             Button { withAnimation { if rescued.remove(row.id) == nil { rescued.insert(row.id) } } } label: {

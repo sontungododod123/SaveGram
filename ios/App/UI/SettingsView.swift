@@ -24,7 +24,7 @@ struct SettingsView: View {
             looks
             about
         }
-        .navigationTitle("Cài đặt")
+        .readable().navigationTitle("Cài đặt")
         .confirmationDialog("Đăng xuất \(leaving?.username ?? "")?", isPresented: Binding { leaving != nil } set: { if !$0 { leaving = nil } }, titleVisibility: .visible, presenting: leaving) { account in
             Button("Đăng xuất", role: .destructive) { do { try Hub.shared.media.logout(account); router.logins += 1 } catch { router.say("Không xoá được phiên khỏi Keychain", "exclamationmark.triangle.fill", bad: true) } }
         } message: { _ in Text("Phiên đăng nhập bị xoá khỏi iPhone này. File đã tải vẫn còn.") }
@@ -163,7 +163,7 @@ private struct GestureHelp: View {
                 }
             }
         }
-        .navigationTitle("Thao tác").navigationBarTitleDisplayMode(.inline)
+        .readable().navigationTitle("Thao tác").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -180,7 +180,7 @@ private struct NameView: View {
             }
             Button("Dùng mẫu mặc định") { settings.now.nameTemplate = FileNamer.defaultTemplate }
         }
-        .navigationTitle("Tên file").navigationBarTitleDisplayMode(.inline)
+        .readable().navigationTitle("Tên file").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -204,7 +204,7 @@ private struct BackupView: View {
             } header: { Text("Sao lưu") } footer: { Text(withAccounts ? "Tài khoản được khoá bằng mật khẩu này. Quên mật khẩu thì không mở lại được phần tài khoản." : "Gồm cài đặt, trang đã ghim, thông báo và lịch sử tải. Không có ảnh hay video.") }
             Section { Button("Chọn file sao lưu") { choosing = true }.disabled(busy) } header: { Text("Khôi phục") } footer: { Text("Đọc được cả file sao lưu của SaveGram trên Android. Những gì đang có không bị mất.") }
         }
-        .navigationTitle("Sao lưu").navigationBarTitleDisplayMode(.inline)
+        .readable().navigationTitle("Sao lưu").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.json, .data]) { result in
             guard case .success(let url) = result else { return }

@@ -22,6 +22,7 @@ struct LoginView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Huỷ") { dismiss() } }
                 ToolbarItem(placement: .principal) { VStack(spacing: 0) { Text("Đăng nhập \(platform.label)").font(.headline); Text(host).font(.caption2).foregroundStyle(.secondary) } }
             }
+            .barsOnTop()
         }
         .interactiveDismissDisabled()
         .task { await wait() }

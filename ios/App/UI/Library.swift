@@ -33,7 +33,10 @@ struct LibraryView: View {
     private struct Flow: Identifiable { let id = UUID(); var rows: [DownloadTask] }
 
     private var sorted: Order { album != nil ? inside : picking && order == .page ? .month : order } // files are chosen, not pages
-    private var columns: Int { [2, 3, 4, 6][settings.now.cells] }
+    @Environment(\.room) private var room
+    /// How many times as wide as an iPhone it is here.
+    private var times: Int { max(1, Int((room.width / 390).rounded())) }
+    private var columns: Int { [2, 3, 4, 6][settings.now.cells] * times }
 
     var body: some View {
         // Everything of this screen, what passes the filters, and that in groups.
@@ -44,9 +47,10 @@ struct LibraryView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 if !all.isEmpty {
-                    if words.isEmpty { summary(all) }
-                    if !words.isEmpty { tags(all, words) }
-                    if words.isEmpty, album == nil, !picking { tools(all) }
+                    if words.isEmpty {
+                        let more = album == nil && !picking
+                        if room.wide { HStack(spacing: 0) { summary(all); if more { VStack(spacing: 14) { tools(all) }.frame(width: room.width - room.half) } } } else { summary(all); if more { tools(all) } }
+                    } else { tags(all, words) }
                     bar(order)
                 }
                 if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited {
@@ -68,9 +72,9 @@ struct LibraryView: View {
         .toolbar(picking ? .hidden : .automatic, for: .tabBar)
         .safeAreaInset(edge: .bottom) { if picking { actions(order) } }
         .task(id: downloads.history.count) { await gallery.look(for: downloads.history.compactMap(\.assetId)) }
-        .fullScreenCover(item: $open) { one in AssetPager(rows: one.rows, start: one.id, space: space) }
-        .fullScreenCover(item: $flow) { FeedView(rows: $0.rows) }
-        .fullScreenCover(isPresented: $looking) { RecapView(period: period) }
+        .fullScreenCover(item: $open) { one in AssetPager(rows: one.rows, start: one.id, space: space).measured() }
+        .fullScreenCover(item: $flow) { FeedView(rows: $0.rows).measured() }
+        .fullScreenCover(isPresented: $looking) { RecapView(period: period).measured() }
         .quickLookPreview($listen)
         .sheet(item: $sharing) { ShareSheet(urls: $0.urls).presentationDetents([.medium, .large]) }
         .alert("Lấy lại file đã xoá", isPresented: $gone) {
@@ -173,7 +177,7 @@ struct LibraryView: View {
                     .buttonStyle(Press()).disabled(rows.isEmpty)
                 Menu {
                     Picker("Sắp xếp", selection: album == nil ? $order : $inside) { ForEach(album == nil ? Order.allCases : [.month, .size], id: \.self) { Label($0.label, systemImage: $0.symbol).tag($0) } }
-                    if sorted != .page { Picker("Cỡ ô", selection: Bindable(settings).now.cells) { ForEach(0..<4, id: \.self) { Text("\([2, 3, 4, 6][$0]) cột").tag($0) } } }
+                    if sorted != .page { Picker("Cỡ ô", selection: Bindable(settings).now.cells) { ForEach(0..<4, id: \.self) { Text("\([2, 3, 4, 6][$0] * times) cột").tag($0) } } }
                 } label: { HStack(spacing: 6) { Image(systemName: sorted.symbol).imageScale(.small); Text(sorted.label); Image(systemName: "chevron.down").font(.caption2.weight(.bold)) }.font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minHeight: 36).foregroundStyle(Color.primary).background(Paint.quiet, in: .capsule).frame(minHeight: 44).contentShape(.rect) }
                 Chip(title: "Yêu thích", symbol: "heart.fill", on: liked) { withAnimation(.easeOut(duration: 0.2)) { liked.toggle() } }
             }
@@ -183,20 +187,21 @@ struct LibraryView: View {
 
     @ToolbarContentBuilder private func bars(_ all: [DownloadTask]) -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if picking { Button("Xong") { stop() } } else if !all.isEmpty {
-                Menu {
+            // With a symbol each, so that iOS can stand them in the column of an iPhone Duo.
+            if picking { Button("Xong", systemImage: "checkmark") { stop() } } else if !all.isEmpty {
+                Menu("File cũ", systemImage: "clock.arrow.circlepath") {
                     Button("Lịch sử tải", systemImage: "clock.arrow.circlepath") { router.push(.history) }
                     Button("Lấy lại file đã xoá", systemImage: "trash.slash") { gone = true }
-                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Thêm")
-                Button("Chọn") { withAnimation { picking = true } }
-            } else { Button { router.push(.history) } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Lịch sử tải") }
+                }
+                Button("Chọn", systemImage: "checkmark.circle") { withAnimation { picking = true } }
+            } else { Button("Lịch sử tải", systemImage: "clock.arrow.circlepath") { router.push(.history) } }
         }
     }
 
     // MARK: The files
 
     private func albums(_ groups: [Shelf]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 20) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 2 * times), spacing: 20) {
             ForEach(groups) { one in
                 Button { if let first = one.files.first { router.push(.album(.init(platform: first.platform, username: first.username))) } } label: { AlbumCard(shelf: one, avatar: one.files.first.flatMap { pages.page($0.platform, $0.username)?.avatarUrl }) }.buttonStyle(Press()).zoomSource("album \(one.id)", wide)
                     .scrollTransition(.interactive) { $0.opacity(1 - abs($1.value) * 0.35).scaleEffect(1 - abs($1.value) * 0.05) }

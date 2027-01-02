@@ -21,6 +21,7 @@ struct AssetPager: View {
     @State private var held = false
     @State private var near = false
     @State private var playing = Playing()
+    @Environment(\.room) private var room
 
     var body: some View {
         // What is deleted here leaves the pages, too.
@@ -38,7 +39,7 @@ struct AssetPager: View {
                 }
                 .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea().offset(y: pull).scaleEffect(fade(2500, 0.15))
+            .scrollTargetBehavior(.paging).scrollPosition(id: $at).padding(room.beside).ignoresSafeArea().offset(y: pull).scaleEffect(fade(2500, 0.15))
             .onHold { on in
                 playing.hurry(on)
                 if on { held = true } else { Task { try? await Task.sleep(for: .seconds(0.15)); held = false } } // the lifted finger is no tap
@@ -61,37 +62,38 @@ struct AssetPager: View {
         .sensoryFeedback(.selection, trigger: at)
     }
     private func tapped() { if !held { withAnimation(.easeOut(duration: 0.2)) { bare.toggle() } } }
-    /// From iOS 18 on the system itself lets go of the page, and it shrinks into its cell.
-
     /// From 1 down to `1 - most` as the page is pulled away.
     private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, max(0, Double(pull)) / distance) }
 
     private func chrome(_ row: DownloadTask) -> some View {
-        let asset = row.assetId.flatMap { gallery.assets[$0] }
+        let asset = row.assetId.flatMap { gallery.assets[$0] }, all = room.free >= 372 // six buttons, one below the other
         return VStack {
             HStack(spacing: 12) {
-                button("xmark", "Đóng") { dismiss() }
+                if room.column == nil { close }
                 VStack(alignment: .leading, spacing: 1) { Text("@" + row.username).font(.headline).lineLimit(1); Text(row.takenAt > 0 ? Say.day(Date(timeIntervalSince1970: TimeInterval(row.takenAt))) : row.platform.label).font(.caption).opacity(0.8) }
                 Spacer()
-                button("info", "Thông tin") { telling = row }
+                if room.column == nil { info(row) }
             }
             Spacer()
             VStack(spacing: 10) {
                 if row.type == .VIDEO { PlayingControls(playing: playing).padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2).glass(.rect(cornerRadius: 26)) }
-                HStack(spacing: 12) {
-                    button("square.and.arrow.up", "Chia sẻ") { Task { await share(row) } }
-                    button(asset?.isFavorite == true ? "heart.fill" : "heart", "Yêu thích") { if let asset { Task { await gallery.like(asset, !asset.isFavorite) } } }
-                    tools(row)
-                    Spacer()
-                    button("trash", "Xoá") { Task { _ = await Library.delete([row], gallery, downloads) } }
-                }
+                if !all { HStack(spacing: 12) { keys(row, asset); Spacer(); delete(row) } }
             }
         }
-        .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 6)
+        .padding(.horizontal, 14).padding(.vertical, 6).overlay { if room.column != nil { ColumnKeys { close; info(row); Spacer(); if all { keys(row, asset); delete(row) } } } }.foregroundStyle(.white)
         .background {
             VStack { LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: 130); Spacer(); LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom).frame(height: 190) }
                 .ignoresSafeArea().allowsHitTesting(false)
         }
+    }
+
+    private var close: some View { button("xmark", "Đóng") { dismiss() } }
+    private func info(_ row: DownloadTask) -> some View { button("info", "Thông tin") { telling = row } }
+    private func delete(_ row: DownloadTask) -> some View { button("trash", "Xoá") { Task { _ = await Library.delete([row], gallery, downloads) } } }
+    @ViewBuilder private func keys(_ row: DownloadTask, _ asset: PHAsset?) -> some View {
+        button("square.and.arrow.up", "Chia sẻ") { Task { await share(row) } }
+        button(asset?.isFavorite == true ? "heart.fill" : "heart", "Yêu thích") { if let asset { Task { await gallery.like(asset, !asset.isFavorite) } } }
+        tools(row)
     }
 
     private func tools(_ row: DownloadTask) -> some View {
@@ -205,7 +207,7 @@ struct InfoSheet: View {
                 if !row.caption.isEmpty { Section("Caption") { Text(row.caption).textSelection(.enabled); Button("Chép caption", systemImage: "text.quote") { UIPasteboard.general.string = row.caption; router.say("Đã chép caption") } } }
                 if let url = URL(string: row.sourceUrl) { Section { Button("Chép link", systemImage: "link") { UIPasteboard.general.string = row.sourceUrl; router.say("Đã chép link") }; Link(destination: url) { Label("Mở trong \(row.platform.label)", systemImage: "arrow.up.forward.app") } } }
             }
-            .navigationTitle("Thông tin").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Thông tin").navigationBarTitleDisplayMode(.inline).barsOnTop()
         }
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }

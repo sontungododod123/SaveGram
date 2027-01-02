@@ -15,10 +15,10 @@ struct QueueView: View {
             part("Đang tải", going)
             part("Đang chờ", waiting)
         }
-        .listStyle(.plain).animation(.spring(response: 0.4, dampingFraction: 0.9), value: [failed.map(\.id), going.map(\.id), waiting.map(\.id)])
+        .listStyle(.plain).readable().animation(.spring(response: 0.4, dampingFraction: 0.9), value: [failed.map(\.id), going.map(\.id), waiting.map(\.id)])
         .overlay { if rows.isEmpty { ContentUnavailableView("Hàng đợi trống", systemImage: "checkmark.circle", description: Text("File đã tải nằm trong Thư viện và app Ảnh.")) } }
         .navigationTitle("Hàng đợi").navigationBarTitleDisplayMode(.inline)
-        .toolbar { if !rows.isEmpty { ToolbarItem(placement: .topBarTrailing) { Button("Huỷ hết") { sure = true } } } }
+        .toolbar { if !rows.isEmpty { ToolbarItem(placement: .topBarTrailing) { Button("Huỷ hết", systemImage: "trash") { sure = true } } } }
         .confirmationDialog("Huỷ \(rows.count) file đang chờ?", isPresented: $sure, titleVisibility: .visible) { Button("Huỷ tất cả", role: .destructive) { downloads.removeAll() } }
     }
 
@@ -96,7 +96,7 @@ struct ChangesView: View {
                 Section { ForEach(day.all) { entry($0) } } header: { Text(day.key).font(.headline).foregroundStyle(.primary) }
             }
         }
-        .listStyle(.plain).navigationTitle("Thông báo")
+        .listStyle(.plain).readable().navigationTitle("Thông báo")
         .overlay { if pages.changes.isEmpty { ContentUnavailableView("Chưa có thay đổi nào", systemImage: "bell", description: Text("Ghim một trang, app sẽ báo ở đây khi trang đó có bài mới, story mới hoặc đổi thông tin.")) } }
         .refreshable { await pages.check(stories: Hub.shared.settings.now.checkStories) }
         .onAppear { unseen.formUnion(pages.changes.filter { !$0.seen }.map(\.id)); pages.seeChanges() }

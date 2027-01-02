@@ -19,6 +19,7 @@ struct RecapView: View {
     @State private var held = false
     @State private var sharing: Shared?
     @State private var pull: CGFloat = 0
+    @Environment(\.room) private var room
 
     private var pages: [Page] {
         guard let recap else { return [] }
@@ -45,7 +46,7 @@ struct RecapView: View {
             } else { Color.black.ignoresSafeArea() }
         }
         .contentShape(.rect)
-        .onTapGesture { place in if !held { go(place.x < UIScreen.main.bounds.width / 3 ? -1 : 1) } }
+        .onTapGesture { place in if !held { go(place.x < room.width / 3 ? -1 : 1) } }
         .onHold { on in if on { held = true } else { Task { try? await Task.sleep(for: .seconds(0.15)); held = false } } }
         .overlay(alignment: .top) { top }
         .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in

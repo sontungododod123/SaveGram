@@ -32,9 +32,12 @@ struct PostPager: View {
     /// The whole caption is shown.
     @State private var wide = false
 
+    @Environment(\.room) private var room
+    /// Of one page.
+    @State private var span: CGFloat = 390
+
     /// From 1 down to `1 - most` as the page is pulled away.
     private func fade(_ distance: Double, _ most: Double) -> Double { 1.0 - min(most, max(0, Double(pull)) / distance) }
-    /// The page grew out of a picture, and the system lets it shrink back when it is pulled down.
 
     private struct Frame: Identifiable { var post: MediaPost; var item: MediaItem; var id: String { "\(post.platform.rawValue) \(post.id) \(max(0, item.index))" } }
     private var frames: [Frame] { posts.flatMap { post in post.items.map { Frame(post: post, item: $0) } } }
@@ -64,9 +67,12 @@ struct PostPager: View {
                 }
                 .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).ignoresSafeArea()
+            .scrollTargetBehavior(.paging).scrollPosition(id: $at).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { span = $0 }.padding(room.beside).ignoresSafeArea()
             .offset(y: pull).scaleEffect(fade(2500, 0.15))
-            if !bare, !held, let current { VStack(spacing: 0) { top(current, frames); Spacer(); bottom(current) }.opacity(pull < 0 ? 0 : fade(120, 1)).animation(.easeOut(duration: 0.15), value: pull < 0) }
+            if !bare, !held, let current {
+                ZStack { VStack(spacing: 0) { top(current, frames); Spacer(); bottom(current) }; if room.column != nil { ColumnKeys { keys(current); Spacer() }.foregroundStyle(.white) } }
+                    .opacity(pull < 0 ? 0 : fade(120, 1)).animation(.easeOut(duration: 0.15), value: pull < 0)
+            }
             if let current { UpHint(pull: pull, symbol: "arrow.down", words: current.item.type == .VIDEO ? "tải video" : "tải ảnh") }
         }
         .modifier(PullAway(pull: $pull, near: near || wide, up: { if let item = current?.item { save([item]) } }) { dismiss() })
@@ -158,8 +164,7 @@ struct PostPager: View {
         .modifier(Maybe(on: item.type == .VIDEO && !shown.story, then: Skips { jump = .init(by: $0) }))
         .onTapGesture { place in
             guard !held else { return } // the lifted finger is no tap
-            let width = UIScreen.main.bounds.width
-            if shown.story { place.x < width * 0.3 ? next(-1) : place.x > width * 0.7 ? next(1) : (paused.toggle()) }
+            if shown.story { place.x < span * 0.3 ? next(-1) : place.x > span * 0.7 ? next(1) : (paused.toggle()) }
             else if item.type == .VIDEO { withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { paused.toggle() } }
         }
         // Has to stay outside of the tap: further in it keeps every touch to itself.
@@ -187,7 +192,7 @@ struct PostPager: View {
                 .accessibilityHidden(true)
             }
             HStack(spacing: 12) {
-                Button { dismiss() } label: { Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel("Đóng")
+                if room.column == nil { close }
                 Button { dismiss(); router.open(frame.post.platform, frame.post.username) } label: {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("@" + frame.post.username).font(.headline).lineLimit(1)
@@ -195,15 +200,17 @@ struct PostPager: View {
                     }
                 }
                 Spacer()
-                if frame.item.type == .VIDEO { Button { muted.toggle() } label: { Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel(muted ? "Bật tiếng" : "Tắt tiếng") }
-                menu(frame)
+                if room.column == nil { more(frame) }
             }
         }
         .foregroundStyle(.white).padding(.horizontal, 14).padding(.top, 6)
         .background { LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom).padding(.bottom, -40).ignoresSafeArea() }
     }
 
-    private func menu(_ frame: Frame) -> some View {
+    private var close: some View { Button { dismiss() } label: { Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel("Đóng") }
+    @ViewBuilder private func keys(_ frame: Frame) -> some View { close; more(frame) }
+    @ViewBuilder private func more(_ frame: Frame) -> some View {
+        if frame.item.type == .VIDEO { Button { muted.toggle() } label: { Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel(muted ? "Bật tiếng" : "Tắt tiếng") }
         Menu {
             PostMenu(post: frame.post, item: frame.item)
         } label: { Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44).glass(.circle) }.accessibilityLabel("Thêm")
@@ -213,7 +220,7 @@ struct PostPager: View {
         VStack(alignment: .leading, spacing: 14) {
             if !frame.post.caption.isEmpty {
                 Group {
-                    if wide { ScrollView { Text(frame.post.caption).frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: UIScreen.main.bounds.height * 0.3).fixedSize(horizontal: false, vertical: true) } else { Text(frame.post.caption).lineLimit(2) }
+                    if wide { ScrollView { Text(frame.post.caption).frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: room.height * 0.3).fixedSize(horizontal: false, vertical: true) } else { Text(frame.post.caption).lineLimit(2) }
                 }
                 .font(.subheadline).foregroundStyle(.white).contentShape(.rect).onTapGesture { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { wide.toggle() } }
                     .accessibilityAddTraits(.isButton).accessibilityHint(wide ? "Thu gọn" : "Xem cả caption")

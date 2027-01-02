@@ -184,7 +184,7 @@ struct Root: View {
         .modifier(TabBar(tells: downloads.active.contains { $0.status == .QUEUED || $0.status == .RUNNING } && router.paths[router.tab]?.last != .queue && !(router.tab == .home && router.paths[.home]?.isEmpty != false)))
         .notes().environment(\.space, space)
         .sheet(item: $router.login) { platform in LoginView(platform: platform) }
-        .fullScreenCover(item: $router.viewer) { shown in PostPager(shown: shown, space: space).notes(below: 56) }
+        .fullScreenCover(item: $router.viewer) { shown in PostPager(shown: shown, space: space).measured().notes(below: 56) }
         .sensoryFeedback(.selection, trigger: router.tab)
     }
 }
@@ -192,8 +192,10 @@ struct Root: View {
 /// From iOS 26 on the tab bar makes room while somebody scrolls down, and carries what is being downloaded wherever the home screen does not show it.
 private struct TabBar: ViewModifier {
     let tells: Bool
+    @Environment(\.barEdge) private var edge
     func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) { content.tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory(isEnabled: tells) { Going() } }
+        // Upright at the side it is in nobody's way.
+        if #available(iOS 26.1, *) { content.tabBarMinimizeBehavior(edge == nil ? .onScrollDown : .never).tabViewBottomAccessory(isEnabled: tells) { Going() } }
         else if #available(iOS 26, *) { content.tabBarMinimizeBehavior(.onScrollDown) } else { content }
     }
 
@@ -222,17 +224,17 @@ private struct Stack<Content: View>: View {
     @Environment(\.space) private var space
     var body: some View {
         NavigationStack(path: Binding { router.paths[tab] ?? [] } set: { router.paths[tab] = $0 }) {
-            content.navigationDestination(for: Route.self) { route in
+            content.measured().navigationDestination(for: Route.self) { route in
                 switch route {
-                case .links(let links): ResultView(links: links)
-                case .profile(let platform, let name): ProfileView(platform: platform, username: name)
-                case .highlight(let platform, let highlight): HighlightView(platform: platform, highlight: highlight).modifier(ZoomTo(id: "highlight \(highlight.id)", space: space))
-                case .changes: ChangesView()
-                case .queue: QueueView()
-                case .people(let followers): PeopleView(followers: followers)
-                case .album(let album): LibraryView(album: album).modifier(ZoomTo(id: "album \(album.platform.rawValue) \(album.username.lowercased())", space: space))
-                case .history: HistoryView()
-                case .clean: CleanView()
+                case .links(let links): ResultView(links: links).measured()
+                case .profile(let platform, let name): ProfileView(platform: platform, username: name).measured()
+                case .highlight(let platform, let highlight): HighlightView(platform: platform, highlight: highlight).measured().modifier(ZoomTo(id: "highlight \(highlight.id)", space: space))
+                case .changes: ChangesView().measured()
+                case .queue: QueueView().measured()
+                case .people(let followers): PeopleView(followers: followers).measured()
+                case .album(let album): LibraryView(album: album).measured().modifier(ZoomTo(id: "album \(album.platform.rawValue) \(album.username.lowercased())", space: space))
+                case .history: HistoryView().measured()
+                case .clean: CleanView().measured()
                 }
             }
         }

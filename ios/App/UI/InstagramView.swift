@@ -80,12 +80,27 @@ struct InstagramView: View {
     @State private var middle: String?
     @Environment(Downloads.self) private var downloads
     @Environment(\.space) private var space
+    @Environment(\.room) private var room
 
     var body: some View {
-        let account = accounts.active(.INSTAGRAM)
+        let account = accounts.active(.INSTAGRAM), field = Platform.INSTAGRAM.field
+        Group {
+            if room.wide {
+                Halves(field: field) { if let account { VStack(alignment: .leading, spacing: 26) { header(account); tray }.padding(.bottom, 24) } else { welcome } } right: { if account == nil { promises } else { feed(account) { EmptyView() } } }
+            } else {
+                feed(account) {
+                    Group { if let account { VStack(alignment: .leading, spacing: 18) { header(account).background { FieldBackground(field: field) }; tray } } else { welcome.background { FieldBackground(field: field) } } }.tellsTop($high)
+                }
+            }
+        }
+        .coloredTop(high && !room.wide)
+        .task(id: "\(account?.id ?? "") \(router.logins)") { await model.start(account?.userId) }
+    }
+
+    private func feed(_ account: Account?, @ViewBuilder above: () -> some View) -> some View {
         ScrollView {
             LazyVStack(spacing: 26) {
-                if let account { header(account).tellsTop($high) } else { welcome.tellsTop($high) }
+                above()
                 if let error = model.trayError { Problem(error: error, platform: .INSTAGRAM) { Task { await model.refresh() } } }
                 if account != nil, model.trayError?.kind != .RATE_LIMITED {
                     ForEach(model.posts) { post in PostCard(post: post, all: model.posts, scope: "feed", feed: true, plays: post.id == middle && mayPlay).id(post.id).onAppear { if post.id == model.posts.suffix(3).first?.id { Task { await model.more() } } } }
@@ -93,46 +108,55 @@ struct InstagramView: View {
                     else if model.ended, !model.posts.isEmpty { VStack(spacing: 12) { Text("Bạn đã xem hết").font(.headline); Button("Tải lại bảng tin") { Task { await model.refresh() } }.buttonStyle(.bordered).buttonBorderShape(.capsule) }.padding(24) }
                 }
             }
-            .padding(.bottom, 24).scrollTargetLayout()
+            .padding(.top, room.wide ? 20 : 0).padding(.bottom, 24).scrollTargetLayout()
         }
         .scrollPosition(id: $middle, anchor: .center)
         .refreshable { await model.refresh() }
-        .coloredTop(high)
-        .task(id: "\(account?.id ?? "") \(router.logins)") { await model.start(account?.userId) }
+    }
+
+    /// What an account is good for, while there is none.
+    private var promises: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Hint(symbol: "circle.dashed", title: "Story của người bạn theo dõi", text: "Xem lần lượt từng người, kéo lên để lưu.")
+            Hint(symbol: "rectangle.stack", title: "Bảng tin không quảng cáo", text: "Bấm đúp vào bài để tải.")
+            Hint(symbol: "lock.fill", title: "Trang riêng tư bạn được xem", text: "Mở được trong app nếu tài khoản của bạn đã theo dõi.")
+        }
+        .padding(28).frame(maxHeight: .infinity)
     }
 
     /// Videos start by themselves only where that costs nothing, and not under the viewer.
     private var mayPlay: Bool { downloads.wifi && downloads.online && router.viewer == nil && router.tab == .instagram && !ProcessInfo.processInfo.isLowPowerModeEnabled }
 
     private func header(_ account: Account) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Instagram").font(.system(.largeTitle, weight: .black)).tracking(-0.8).accessibilityAddTraits(.isHeader)
-                Text("@\(account.username), không quảng cáo").font(.subheadline).opacity(0.9)
-                HStack(spacing: 10) {
-                    FieldButton(title: "Đang theo dõi", symbol: "person.2.fill") { router.push(.people(followers: false)) }
-                    FieldButton(title: "Người theo dõi", symbol: "person.fill") { router.push(.people(followers: true)) }
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Instagram").font(.system(.largeTitle, weight: .black)).tracking(-0.8).accessibilityAddTraits(.isHeader)
+            Text("@\(account.username), không quảng cáo").font(.subheadline).opacity(0.9)
+            HStack(spacing: 10) {
+                FieldButton(title: "Đang theo dõi", symbol: "person.2.fill") { router.push(.people(followers: false)) }
+                FieldButton(title: "Người theo dõi", symbol: "person.fill") { router.push(.people(followers: true)) }
+            }
+        }
+        .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).padding(20).padding(.bottom, 6)
+    }
+
+    /// Who has a story: all at once where there is room, otherwise in a row.
+    @ViewBuilder private var tray: some View {
+        if let tray = model.tray, !tray.isEmpty {
+            if room.wide { LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 18) { faces(tray) }.padding(.horizontal, 20) } else {
+                ScrollView(.horizontal, showsIndicators: false) { LazyHStack(alignment: .top, spacing: 14) { faces(tray) }.padding(.horizontal, 18) }.frame(height: 110)
+            }
+        }
+    }
+    private func faces(_ tray: [Person]) -> some View {
+        ForEach(tray) { person in
+            Button { Task { await model.stories(person, router) } } label: {
+                VStack(spacing: 6) {
+                    Avatar(address: person.avatar, platform: .INSTAGRAM, size: 70, ring: person.storyAt > Watched.shared.until(person)).overlay { if model.opening == person.id { ProgressView().tint(.white).frame(width: 70, height: 70).background(.black.opacity(0.45), in: .circle) } }
+                    Text(person.username).font(.caption).lineLimit(1).frame(width: 80)
                 }
             }
-            .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading).padding(20).padding(.bottom, 6).background { FieldBackground(field: Platform.INSTAGRAM.field) }
-            if let tray = model.tray, !tray.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(tray) { person in
-                            Button { Task { await model.stories(person, router) } } label: {
-                                VStack(spacing: 6) {
-                                    Avatar(address: person.avatar, platform: .INSTAGRAM, size: 70, ring: person.storyAt > Watched.shared.until(person)).overlay { if model.opening == person.id { ProgressView().tint(.white).frame(width: 70, height: 70).background(.black.opacity(0.45), in: .circle) } }
-                                    Text(person.username).font(.caption).lineLimit(1).frame(width: 80)
-                                }
-                            }
-                            .buttonStyle(Press()).zoomSource("tray \(person.username.lowercased())", space).accessibilityLabel("Story của \(person.username)")
-                            .contextMenu { Button("Mở trang", systemImage: "person.crop.circle") { router.push(.profile(.INSTAGRAM, person.username)) } }
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                }
-                .frame(height: 110)
-            }
+            .buttonStyle(Press()).zoomSource("tray \(person.username.lowercased())", space).accessibilityLabel("Story của \(person.username)")
+            .contextMenu { Button("Mở trang", systemImage: "person.crop.circle") { router.push(.profile(.INSTAGRAM, person.username)) } }
         }
     }
 
@@ -143,7 +167,7 @@ struct InstagramView: View {
             Button { router.login = .INSTAGRAM } label: { Text("Đăng nhập Instagram").font(.headline).foregroundStyle(Platform.INSTAGRAM.field.base).frame(maxWidth: .infinity, minHeight: 52).background(.white, in: .capsule) }.buttonStyle(Press())
             Text("Mật khẩu chỉ nhập trên trang của Instagram, app không thấy.").font(.footnote).opacity(0.85)
         }
-        .foregroundStyle(.white).padding(22).padding(.vertical, 16).background { FieldBackground(field: Platform.INSTAGRAM.field) }
+        .foregroundStyle(.white).padding(22).padding(.vertical, 16)
     }
 }
 
@@ -189,7 +213,7 @@ struct PeopleView: View {
             }
             if let error { Problem(error: error, platform: .INSTAGRAM) { Task { await load(next) } }.listRowSeparator(.hidden) } else if loading { ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden) }
         }
-        .listStyle(.plain).navigationTitle(followers ? "Người theo dõi" : "Đang theo dõi")
+        .listStyle(.plain).readable().navigationTitle(followers ? "Người theo dõi" : "Đang theo dõi")
         .searchable(text: $text, prompt: "Tìm theo tên").textInputAutocapitalization(.never).autocorrectionDisabled()
         .overlay { if people.isEmpty, !loading, error == nil { ContentUnavailableView.search(text: text) } }
         .task(id: "\(text) \(router.logins)") {

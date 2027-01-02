@@ -24,10 +24,10 @@ struct HistoryView: View {
                 Section { ForEach(day.all) { row($0) } } header: { Text(day.key).font(.headline).foregroundStyle(.primary) }
             }
         }
-        .listStyle(.plain).navigationTitle("Lịch sử tải").navigationBarTitleDisplayMode(.inline)
+        .listStyle(.plain).readable().navigationTitle("Lịch sử tải").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $text, prompt: "Tên, caption hoặc tên file")
         .overlay { if rows.isEmpty { ContentUnavailableView(words.isEmpty && platform == nil ? "Chưa tải gì" : "Không có gì khớp", systemImage: "clock") } }
-        .toolbar { if !downloads.history.isEmpty { ToolbarItem(placement: .topBarTrailing) { Button("Xoá hết") { sure = true } } } }
+        .toolbar { if !downloads.history.isEmpty { ToolbarItem(placement: .topBarTrailing) { Button("Xoá hết", systemImage: "trash") { sure = true } } } }
         .confirmationDialog("Xoá lịch sử tải?", isPresented: $sure, titleVisibility: .visible) { Button("Xoá lịch sử", role: .destructive) { downloads.clearHistory() } } message: { Text("Thư viện trong app sẽ trống. File trong app Ảnh không bị xoá.") }
         .task(id: downloads.history.count) { await gallery.look(for: downloads.history.compactMap(\.assetId)) }
         .sheet(item: $telling) { row in InfoSheet(row: row, asset: row.assetId.flatMap { gallery.assets[$0] }) }

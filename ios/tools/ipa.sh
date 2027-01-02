@@ -2,6 +2,8 @@
 # Packs an unsigned build as an IPA. Sideloadly signs it again with the Apple ID of whoever installs it, so an ad-hoc signature is enough.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Made with an older SDK, the app is kept out of the column with the clock on an iPhone Duo, and its tabs stay at the bottom.
+[ "$(printf '27.1\n%s\n' "$(xcrun --sdk iphoneos --show-sdk-version)" | sort -V | head -1)" = 27.1 ]
 xcodegen generate -q
 xcodebuild -project SaveGram.xcodeproj -scheme SaveGram -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ipa CODE_SIGNING_ALLOWED=NO build > build-ipa.log 2>&1 || { grep -E 'error:' build-ipa.log | sort -u | head -60; exit 1; }
 rm -rf build/out && mkdir -p build/out/Payload
