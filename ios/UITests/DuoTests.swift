@@ -18,11 +18,14 @@ final class DuoTests: XCTestCase {
         try XCTSkipIf(hinge == nil, "only an iPhone Duo has two displays")
     }
 
-    @MainActor private func begin(_ pose: Pose, _ arguments: [String] = ["-demo"]) {
-        app.terminate()
+    @MainActor private func hold(_ pose: Pose) {
         XCUIDevice.shared.hinge?.angle = pose.angle
         XCUIDevice.shared.orientation = pose.held
         Thread.sleep(forTimeInterval: 4)
+    }
+    @MainActor private func begin(_ pose: Pose, _ arguments: [String] = ["-demo"]) {
+        app.terminate()
+        hold(pose)
         app.launchArguments = arguments
         app.launch()
         XCTAssert(app.staticTexts["SaveGram"].waitForExistence(timeout: 60))
@@ -41,12 +44,19 @@ final class DuoTests: XCTestCase {
         let inBar = app.tabBars.buttons[name].firstMatch
         return inBar.exists ? inBar : app.buttons[name].firstMatch
     }
+    @MainActor private func starting(_ words: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch }
     @MainActor private func walk(_ pose: Pose) {
         begin(pose)
         let tree = XCTAttachment(string: app.debugDescription)
         (tree.name, tree.lifetime) = ("tree-\(pose.rawValue)", .keepAlways)
         add(tree)
-        for name in ["Tải", "Instagram", "Thư viện", "Cài đặt"] { print("DUO \(pose.rawValue) \(name) \(button(name).frame)") }
+        let window = app.windows.firstMatch.frame
+        for name in ["Tải", "Instagram", "Thư viện", "Cài đặt"] {
+            let place = button(name).frame
+            print("DUO \(pose.rawValue) \(name) \(place)")
+            // Under the clock in the column at the side, which only an upright open display does not have.
+            if pose != .upright { XCTAssert(place.width > 0 && (place.minX >= window.maxX - 84 || place.maxX <= window.minX + 84), "\(name) is not in the column") }
+        }
         shoot("\(pose.rawValue)-1-home")
         button("Instagram").tap(); shoot("\(pose.rawValue)-2-instagram")
         button("Thư viện").tap(); shoot("\(pose.rawValue)-3-library")
@@ -60,6 +70,65 @@ final class DuoTests: XCTestCase {
         post.tap()
         XCTAssert(app.buttons["Đóng"].waitForExistence(timeout: 10))
         shoot("\(pose.rawValue)-6-viewer")
+    }
+
+    /// Folding in the middle of something must not lose it.
+    @MainActor func testFolding() {
+        begin(.closed)
+        starting("nasa, Instagram").tap()
+        XCTAssert(app.staticTexts["NASA Space Center"].waitForExistence(timeout: 10))
+        for (i, pose) in [Pose.open, .closed, .upright, .open].enumerated() {
+            hold(pose)
+            XCTAssert(app.staticTexts["NASA Space Center"].waitForExistence(timeout: 15), "after \(pose.rawValue)")
+            shoot("fold-\(i)-\(pose.rawValue)")
+        }
+        app.buttons["Reels"].tap(); shoot("fold-5-reels")
+    }
+
+    /// What the walk does not show: a link, a story, and a download that goes on elsewhere.
+    @MainActor func testMore() {
+        for pose in [Pose.closed, .open] {
+            begin(pose, ["-demo", "-going"])
+            button("Cài đặt").tap(); shoot("\(pose.rawValue)-a-going")
+            button("Instagram").tap()
+            app.buttons["Story của nasa"].tap()
+            XCTAssert(app.buttons["Đóng"].waitForExistence(timeout: 10))
+            shoot("\(pose.rawValue)-b-story")
+            app.buttons["Đóng"].firstMatch.tap()
+            button("Tải").tap()
+            let field = app.textFields["link"].exists ? app.textFields["link"] : app.textViews["link"]
+            field.tap(); field.typeText("https://www.instagram.com/p/C1abcdef/"); shoot("\(pose.rawValue)-c-typing")
+            app.buttons["look"].tap()
+            XCTAssert(app.buttons["Tải 3 file"].waitForExistence(timeout: 10))
+            shoot("\(pose.rawValue)-d-result")
+        }
+    }
+
+    @MainActor func testLibrary() {
+        begin(.closed, ["-demo", "-photos"])
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Full Access"]
+        XCTAssert(allow.waitForExistence(timeout: 240))
+        allow.tap()
+        button("Thư viện").tap()
+        XCTAssert(starting("18 file").waitForExistence(timeout: 120))
+        for pose in [Pose.closed, .open, .tent] {
+            hold(pose)
+            shoot("\(pose.rawValue)-l-pages")
+            app.buttons.matching(NSPredicate(format: "label CONTAINS '@nasa'")).firstMatch.tap()
+            XCTAssert(app.buttons["Video của nasa"].firstMatch.waitForExistence(timeout: 10))
+            shoot("\(pose.rawValue)-m-page")
+            app.buttons["Video của nasa"].firstMatch.tap()
+            XCTAssert(app.buttons["Công cụ"].waitForExistence(timeout: 15))
+            shoot("\(pose.rawValue)-n-video")
+            app.buttons["Đóng"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1)
+            app.buttons["Lướt"].firstMatch.tap()
+            XCTAssert(app.buttons["Đăng lại"].waitForExistence(timeout: 10))
+            shoot("\(pose.rawValue)-o-feed")
+            app.buttons["Đóng"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1)
+            app.buttons["Chọn"].firstMatch.tap(); shoot("\(pose.rawValue)-p-choosing")
+            app.buttons["Xong"].firstMatch.tap()
+            app.buttons["Thư viện"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1)
+        }
     }
 
     @MainActor func testClosed() { walk(.closed) }

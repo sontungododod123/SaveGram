@@ -55,7 +55,7 @@ jobs:
   duo:
     runs-on: xcode-27
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { pose: [Closed, Tent, Open, Upright] } }
+    strategy: { fail-fast: false, matrix: { pose: [Closed, Tent, Open, Upright, Folding, More, Library] } }
     defaults: { run: { working-directory: ios } }
     env: { DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer }
     steps:
